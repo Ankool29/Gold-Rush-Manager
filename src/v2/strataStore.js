@@ -1,0 +1,357 @@
+import { TOLERANCE } from "./constants.js";
+
+const DEFAULT_INITIAL_CAPACITY = 1024;
+const UINT32_MAX = 0xffffffff;
+const UINT8_MAX = 0xff;
+
+export class StrataStore {
+  constructor({ size, cellMeters = 1, initialCapacity = DEFAULT_INITIAL_CAPACITY } = {}) {
+    if (!Number.isInteger(size) || size <= 0) {
+      throw new RangeError("size doit être un entier positif");
+    }
+    if (!Number.isFinite(cellMeters) || cellMeters <= 0) {
+      throw new RangeError("cellMeters doit être un nombre fini > 0");
+    }
+    if (!Number.isInteger(initialCapacity) || initialCapacity < 1) {
+      throw new RangeError("initialCapacity doit être un entier >= 1");
+    }
+
+    this.size = size;
+    this.cellCount = size * size;
+    this.cellMeters = cellMeters;
+    this.cellArea = cellMeters * cellMeters;
+    this.capacity = 0;
+    this.count = 0;
+    this.freeTop = -1;
+    this.top = new Int32Array(this.cellCount).fill(-1);
+
+    this.eventId = new Uint32Array(0);
+    this.period = new Uint32Array(0);
+    this.process = new Uint8Array(0);
+    this.litho = new Uint8Array(0);
+    this.thickness = new Float32Array(0);
+    this.porosity = new Float32Array(0);
+    this.goldFine = new Float32Array(0);
+    this.goldCoarse = new Float32Array(0);
+    this.next = new Int32Array(0);
+
+    this._grow(initialCapacity);
+  }
+
+  push(cell, stratum) {
+    this._validateCell(cell);
+    this._validateStratum(stratum);
+
+    const top = this.top[cell];
+    if (top >= 0 && stratum.period < this.period[top]) {
+      throw new RangeError(
+        `période ${stratum.period} antérieure à la période ${this.period[top]} de la strate sommitale`
+      );
+    }
+
+    const index = this._alloc();
+    this.eventId[index] = stratum.eventId;
+    this.period[index] = stratum.period;
+    this.process[index] = stratum.process;
+    this.litho[index] = stratum.litho;
+    this.thickness[index] = stratum.thickness;
+    this.porosity[index] = stratum.porosity;
+    this.goldFine[index] = stratum.goldFine;
+    this.goldCoarse[index] = stratum.goldCoarse;
+    this.next[index] = top;
+    this.top[cell] = index;
+
+    return this._record(index);
+  }
+
+  peek(cell) {
+    this._validateCell(cell);
+    const index = this.top[cell];
+    return index >= 0 ? this._record(index) : null;
+  }
+
+  pop(cell) {
+    this._validateCell(cell);
+    const index = this.top[cell];
+    if (index < 0) return null;
+    const record = this._record(index);
+    this.top[cell] = this.next[index];
+    this._free(index);
+    return record;
+  }
+
+  column(cell) {
+    this._validateCell(cell);
+    const indices = [];
+    for (let index = this.top[cell]; index >= 0; index = this.next[index]) {
+      indices.push(index);
+    }
+    indices.reverse();
+
+    const strata = [];
+    let offset = 0;
+    for (let position = 0; position < indices.length; position++) {
+      const index = indices[position];
+      const thickness = this.thickness[index];
+      strata.push({
+        ...this._record(index),
+        position,
+        bottomOffset: offset,
+        topOffset: offset + thickness,
+      });
+      offset += thickness;
+    }
+    return strata;
+  }
+
+  totalThickness(cell) {
+    this._validateCell(cell);
+    let total = 0;
+    for (let index = this.top[cell]; index >= 0; index = this.next[index]) {
+      total += this.thickness[index];
+    }
+    return total;
+  }
+
+  totalGold(cell) {
+    this._validateCell(cell);
+    let fine = 0;
+    let coarse = 0;
+    for (let index = this.top[cell]; index >= 0; index = this.next[index]) {
+      fine += this.goldFine[index];
+      coarse += this.goldCoarse[index];
+    }
+    return { fine, coarse };
+  }
+
+  stratumCount(cell) {
+    this._validateCell(cell);
+    let count = 0;
+    for (let index = this.top[cell]; index >= 0; index = this.next[index]) count++;
+    return count;
+  }
+
+  erode(cell, amount) {
+    this._validateCell(cell);
+    if (!Number.isFinite(amount) || amount < 0) {
+      throw new RangeError("amount doit être un nombre fini >= 0");
+    }
+
+    let remaining = amount;
+    let removedThickness = 0;
+    let removedGoldFine = 0;
+    let removedGoldCoarse = 0;
+    let removedSolidVolume = 0;
+    let fullyRemovedCount = 0;
+    const removedStrata = [];
+
+    let index = this.top[cell];
+    while (remaining > TOLERANCE.thickness && index >= 0) {
+      const next = this.next[index];
+      const thickness = this.thickness[index];
+
+      if (thickness <= TOLERANCE.thickness) {
+        this.top[cell] = next;
+        this._free(index);
+        index = next;
+        continue;
+      }
+
+      const porosity = this.porosity[index];
+      const take = Math.min(remaining, thickness);
+
+      if (take >= thickness - TOLERANCE.thickness) {
+        const fine = this.goldFine[index];
+        const coarse = this.goldCoarse[index];
+        removedStrata.push({
+          eventId: this.eventId[index],
+          period: this.period[index],
+          process: this.process[index],
+          litho: this.litho[index],
+          thickness,
+          porosity,
+          goldFine: fine,
+          goldCoarse: coarse,
+          partial: false,
+        });
+        removedThickness += thickness;
+        removedGoldFine += fine;
+        removedGoldCoarse += coarse;
+        removedSolidVolume += thickness * this.cellArea * (1 - porosity);
+        fullyRemovedCount++;
+        this.top[cell] = next;
+        this._free(index);
+        remaining = Math.max(0, remaining - thickness);
+        index = next;
+      } else {
+        const fraction = take / thickness;
+        const fine = this.goldFine[index] * fraction;
+        const coarse = this.goldCoarse[index] * fraction;
+        this.thickness[index] = Math.max(0, thickness - take);
+        this.goldFine[index] = Math.max(0, this.goldFine[index] - fine);
+        this.goldCoarse[index] = Math.max(0, this.goldCoarse[index] - coarse);
+        removedStrata.push({
+          eventId: this.eventId[index],
+          period: this.period[index],
+          process: this.process[index],
+          litho: this.litho[index],
+          thickness: take,
+          porosity,
+          goldFine: fine,
+          goldCoarse: coarse,
+          partial: true,
+        });
+        removedThickness += take;
+        removedGoldFine += fine;
+        removedGoldCoarse += coarse;
+        removedSolidVolume += take * this.cellArea * (1 - porosity);
+        remaining = Math.max(0, remaining - take);
+        break;
+      }
+    }
+
+    return {
+      requestedThickness: amount,
+      removedThickness,
+      removedGoldFine,
+      removedGoldCoarse,
+      removedBulkVolume: removedThickness * this.cellArea,
+      removedSolidVolume,
+      removedStrata,
+      removedStratumCount: removedStrata.length,
+      fullyRemovedCount,
+      unmetThickness: remaining > TOLERANCE.thickness ? remaining : 0,
+    };
+  }
+
+  forEachStratum(callback) {
+    for (let cell = 0; cell < this.cellCount; cell++) {
+      for (let index = this.top[cell]; index >= 0; index = this.next[index]) {
+        callback(index, cell);
+      }
+    }
+  }
+
+  totals() {
+    let strataCount = 0;
+    let thickness = 0;
+    let bulkVolume = 0;
+    let solidVolume = 0;
+    let goldFine = 0;
+    let goldCoarse = 0;
+
+    this.forEachStratum((index) => {
+      const t = this.thickness[index];
+      const porosity = this.porosity[index];
+      strataCount++;
+      thickness += t;
+      bulkVolume += t * this.cellArea;
+      solidVolume += t * this.cellArea * (1 - porosity);
+      goldFine += this.goldFine[index];
+      goldCoarse += this.goldCoarse[index];
+    });
+
+    return {
+      strataCount,
+      thickness,
+      bulkVolume,
+      solidVolume,
+      goldFine,
+      goldCoarse,
+    };
+  }
+
+  _record(index) {
+    return {
+      eventId: this.eventId[index],
+      period: this.period[index],
+      process: this.process[index],
+      litho: this.litho[index],
+      thickness: this.thickness[index],
+      porosity: this.porosity[index],
+      goldFine: this.goldFine[index],
+      goldCoarse: this.goldCoarse[index],
+    };
+  }
+
+  _alloc() {
+    let index;
+    if (this.freeTop >= 0) {
+      index = this.freeTop;
+      this.freeTop = this.next[index];
+    } else {
+      if (this.count >= this.capacity) this._grow(this.count + 1);
+      index = this.count++;
+    }
+    return index;
+  }
+
+  _free(index) {
+    this.thickness[index] = 0;
+    this.goldFine[index] = 0;
+    this.goldCoarse[index] = 0;
+    this.next[index] = this.freeTop;
+    this.freeTop = index;
+  }
+
+  _grow(required) {
+    let newCapacity = this.capacity || 1;
+    while (newCapacity < required) newCapacity *= 2;
+    if (newCapacity === this.capacity) return;
+
+    this.eventId = growArray(this.eventId, Uint32Array, newCapacity);
+    this.period = growArray(this.period, Uint32Array, newCapacity);
+    this.process = growArray(this.process, Uint8Array, newCapacity);
+    this.litho = growArray(this.litho, Uint8Array, newCapacity);
+    this.thickness = growArray(this.thickness, Float32Array, newCapacity);
+    this.porosity = growArray(this.porosity, Float32Array, newCapacity);
+    this.goldFine = growArray(this.goldFine, Float32Array, newCapacity);
+    this.goldCoarse = growArray(this.goldCoarse, Float32Array, newCapacity);
+    this.next = growArray(this.next, Int32Array, newCapacity);
+    this.capacity = newCapacity;
+  }
+
+  _validateCell(cell) {
+    if (!Number.isInteger(cell) || cell < 0 || cell >= this.cellCount) {
+      throw new RangeError(`cellule invalide: ${cell}`);
+    }
+  }
+
+  _validateStratum(stratum) {
+    if (!stratum || typeof stratum !== "object") {
+      throw new TypeError("strate invalide");
+    }
+    validateUint32(stratum.eventId, "eventId");
+    validateUint32(stratum.period, "period");
+    validateUint8(stratum.process, "process");
+    validateUint8(stratum.litho, "litho");
+    validateFinite(stratum.thickness, "thickness", 0, Infinity);
+    validateFinite(stratum.porosity, "porosity", 0, 1);
+    validateFinite(stratum.goldFine, "goldFine", 0, Infinity);
+    validateFinite(stratum.goldCoarse, "goldCoarse", 0, Infinity);
+  }
+}
+
+function growArray(oldArray, Constructor, capacity) {
+  const next = new Constructor(capacity);
+  next.set(oldArray);
+  return next;
+}
+
+function validateUint32(value, name) {
+  if (!Number.isInteger(value) || value < 0 || value > UINT32_MAX) {
+    throw new RangeError(`${name} doit être un entier uint32`);
+  }
+}
+
+function validateUint8(value, name) {
+  if (!Number.isInteger(value) || value < 0 || value > UINT8_MAX) {
+    throw new RangeError(`${name} doit être un entier uint8`);
+  }
+}
+
+function validateFinite(value, name, min, max) {
+  if (!Number.isFinite(value) || value < min || value > max) {
+    throw new RangeError(`${name} doit être un nombre fini dans [${min}, ${max}]`);
+  }
+}

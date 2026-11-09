@@ -3,8 +3,9 @@
 **Projet** : Gold Rush Manager — générateur de placers aurifères
 **Version de référence** : prototype GÉO-01 / 0.1.0, après audits GÉO-01A,
 GÉO-01B et GÉO-02A.
-**Statut** : conception validée par GÉO-02C/M0. Le moteur V2 n'est pas
-implémenté ; le générateur legacy reste la référence.
+**Statut** : conception validée par GÉO-02C/M0. Les fondations M1 sont
+réalisées (GÉO-02D/M1) ; le générateur V2 n'est pas implémenté et le générateur
+legacy reste la référence.
 **Objectif** : remplacer progressivement l'assemblage actuel de chenaux
 indépendants par une **succession de périodes géologiques héritées**, avec
 conservation de l'histoire dans le sous-sol, bilans de matière et gisements
@@ -424,10 +425,13 @@ Chaque mission est indépendante, testable et conserve la référence legacy.
 
 ### M1 — État stratigraphique et colonnes dynamiques
 
-- Introduire `StrataStore`, `GeologyState` et `getColumn()` dynamique.
-- Adaptateur legacy → strates synthétiques pour l'interface et les tests.
-- Tests : push/truncate/query, ordre des âges, somme des épaisseurs.
-- Aucun changement géologique attendu.
+- Réalisé en GÉO-02D/M1 : `StrataStore`, `GeologyState`, `getColumn()`
+  dynamique, dépôts datés, érosion, discordances et budgets.
+- Reporté : adaptateur legacy → strates synthétiques pour l'interface et les
+  tests d'affichage.
+- Tests : push/query, ordre des âges, somme des épaisseurs, croissance sans
+  limite arbitraire, conservation des volumes et de l'or.
+- Aucun changement géologique legacy attendu ; générateur V2 non branché.
 
 ### M2 — Hydrologie évolutive
 
@@ -553,4 +557,5 @@ voxels 3D coûteux et sans physique inutilement lourde.
 
 La mise en œuvre doit être **progressive** (M0–M7), avec conservation du
 générateur legacy et comparaison A/B à chaque étape. La conception a été
-validée par M0 ; les étapes M1 à M7 restent à réaliser une par une.
+validée par M0 et les fondations M1 sont réalisées ; les étapes M2 à M7 restent
+à réaliser une par une.

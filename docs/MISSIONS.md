@@ -14,6 +14,7 @@ limites connues.
 | GÉO-02A | Audit de réalisme géologique | Terminé (diagnostic, lecture seule) |
 | GÉO-02B | Conception d'un générateur géologique chronologique | Terminé (conception validée par M0) |
 | GÉO-02C / M0 | Référence legacy, sélection legacy/v2 et outils de comparaison | Terminé |
+| GÉO-02D / M1 | Fondations du sous-sol chronologique V2 (strates, état, érosion datée) | Terminé |
 | H-01 | Harnais de développement (règles, décisions, historique, commandes) | Terminé |
 
 ## GÉO-01 — Générateur géologique de placers
@@ -150,6 +151,40 @@ au baseline sur 5 graines. Aucun moteur V2 implémenté.
   `--strict` échoue tant que V2 n'existe pas ; interface tactile non modifiée
   et non revalidée sur Android (aucun changement visuel).
 
+## GÉO-02D / M1 — Fondations du sous-sol chronologique V2
+
+**Statut** : terminé. 28/28 tests ; empreintes legacy strictement identiques
+sur les 5 graines ; générateur V2 toujours indisponible.
+
+- `src/v2/strataStore.js` : stockage SoA compact et dynamique
+  (`eventId`, `period`, `process`, `litho`, `thickness`, `porosity`,
+  `goldFine`, `goldCoarse`, `next`, `top`), pool extensible et liste libre,
+  sans limite arbitraire de strates par cellule. Périodes et événements en
+  uint32.
+- `src/v2/geologyState.js` : roche mère, surface, strates, événements,
+  période courante, budgets sédiments/or ; `advanceTo`, `addDeposit`, `erode`,
+  `recordUnconformity`, `getColumn`, `computeSurface`,
+  `recomputeAllSurfaces`, `totals`, `validate`.
+- `src/v2/events.js` : `EventLog` déterministe (`deposit`, `erosion`,
+  `unconformity`), identifiants séquentiels et enregistrement des identifiants
+  explicites pour éviter les collisions.
+- `src/v2/constants.js` : `PROCESS`, `LITHO`, `EVENT_TYPE`, `TOLERANCE`.
+- Érosion partielle : épaisseur et or réduits proportionnellement, sans
+  discordance. Érosion complète : suppression des strates, marqueur de
+  discordance d'épaisseur nulle, reliquat non satisfait retourné dans
+  `unmetThickness`. La roche mère n'est pas érodée.
+- 6 tests V2 ajoutés : croissance jusqu'à 4 096 strates avec périodes
+  > 65 535 ; colonne et surface ; érosion partielle ; érosion complète
+  multiple + discordance + reliquat ; chronologie et entrées invalides ;
+  conservation des budgets et déterminisme.
+- Documentation : `docs/V2-STRATES-M1.md` ; contrat `docs/INTERFACE-V2.md`
+  actualisé.
+- Limites : pas de générateur V2, pas d'hydrologie/sédimentation/transport
+  d'or V2, pas d'adaptateur legacy → strates pour l'interface, pas de mesure
+  Android. Les marqueurs de discordance à épaisseur nulle rencontrés par une
+  érosion sont retirés. `audit/legacy-reference.json` n'a pas été régénéré
+  (SHA-256 inchangé).
+
 ## H-01 — Harnais de développement
 
 **Statut** : terminé.
@@ -162,14 +197,15 @@ au baseline sur 5 graines. Aucun moteur V2 implémenté.
 
 ## Prochaines étapes suggérées
 
-1. Valider M0 : architecture legacy/v2, référence multi-graines et outils de
-   comparaison (`docs/INTERFACE-V2.md`, `audit/legacy-reference.json`).
-2. Après validation, lancer M1 : `StrataStore`, `GeologyState`, `getColumn()`
-   dynamique et adaptateur legacy → strates synthétiques, sans changement
-   géologique attendu.
-3. Enchaîner M2 à M7 une mission à la fois, avec validation et comparaison A/B
+1. Valider M1 : structures, érosion datée, budgets et documentation
+   (`docs/V2-STRATES-M1.md`), avec les 28 tests et les 5 graines legacy.
+2. Lancer M2 une fois M1 validé : hydrologie évolutive, sans brancher encore le
+   générateur V2 sur `pipeline.js`.
+3. Enchaîner M3 à M7 une mission à la fois, avec validation et comparaison A/B
    à chaque étape.
-4. Revalider le rendu tactile sur Android après les changements d'affichage
+4. Définir l'adaptateur legacy → strates synthétiques avant toute exposition
+   des strates dans l'interface.
+5. Revalider le rendu tactile sur Android après les changements d'affichage
    de GÉO-01B et les futures modifications géologiques.
-5. Préparer le futur système de connaissance du joueur au-dessus de
+6. Préparer le futur système de connaissance du joueur au-dessus de
    `pipeline.js` (lecture seule via `getColumn()`).

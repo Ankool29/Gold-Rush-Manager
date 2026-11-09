@@ -1,7 +1,9 @@
-# Interface du moteur géologique V2 — GÉO-02C / M0
+# Interface du moteur géologique V2 — GÉO-02C / M0 et fondations M1
 
-**Statut** : contrat préparé en M0. Le moteur V2 n'est **pas implémenté**.
-Le moteur `legacy` reste le moteur par défaut et la référence de comparaison.
+**Statut** : contrat préparé en M0, complété par les fondations M1
+(`StrataStore`, `GeologyState`, événements, érosion datée). Le **générateur V2
+n'est toujours pas implémenté**. Le moteur `legacy` reste le moteur par défaut et
+la référence de comparaison. Détails M1 : `docs/V2-STRATES-M1.md`.
 
 Ce document définit ce qu'un futur moteur V2 devra respecter pour être
 utilisable sans modifier l'interface tactile, les tests de non-régression ni le
@@ -23,7 +25,7 @@ import {
 
 generateWorld({ seed: "yukon-1901" });                 // legacy (défaut)
 generateWorld({ seed: "yukon-1901", engine: "legacy" }); // explicite
-generateWorld({ seed: "yukon-1901", engine: "v2" });     // lève une erreur en M0
+generateWorld({ seed: "yukon-1901", engine: "v2" });     // lève une erreur (M0/M1)
 ```
 
 - `DEFAULT_ENGINE` vaut `"legacy"`.
@@ -34,9 +36,10 @@ generateWorld({ seed: "yukon-1901", engine: "v2" });     // lève une erreur en 
   aux paramètres géologiques**. Les paramètres legacy restent identiques.
 - Le monde retourné porte `world.engine = "legacy" | "v2"`.
 
-En M0, `engine: "v2"` lève une erreur `Moteur V2 non implémenté` : c'est
-volontaire. Aucun algorithme V2 n'est développé en M0 ; l'implémentation
-commencera avec M1, après validation de M0.
+En M0 et M1, `engine: "v2"` lève une erreur `Moteur V2 non implémenté` : c'est
+volontaire. M1 fournit les fondations de stockage et d'érosion, mais aucune
+génération complète. Le générateur V2 sera branché dans une mission ultérieure,
+après validation des fondations.
 
 ---
 
@@ -124,7 +127,7 @@ casser ce contrat.
 Un moteur V2 peut remplacer les 5 couches par des strates datées, mais doit
 fournir un **adaptateur** produisant ces champs pour l'interface actuelle. Une
 future mission d'interface pourra exposer directement les strates, mais ce
-n'est pas dans le périmètre M0.
+n'est pas dans le périmètre M0/M1.
 
 ### 3.5 Audit et bilans
 
@@ -161,7 +164,9 @@ empreintes par période, strates) et des étapes d'audit supplémentaires.
 ### Colonnes
 
 - `bedrockTop + Σ épaisseurs = surface` (tolérance numérique).
-- Âges strictement croissants du bas vers le haut pour les strates datées.
+- Périodes non décroissantes du bas vers le haut pour les strates datées ; les
+  sous-événements d'une même période restent ordonnés par `eventId` et par
+  l'ordre d'appel déterministe.
 
 ### Compatibilité legacy
 
@@ -210,8 +215,8 @@ Le rapport indique, pour chaque graine :
 - les erreurs de moteur indisponible ;
 - les comparaisons d'empreintes et le nombre de divergences.
 
-En M0, `v2` est volontairement indisponible. `--strict` échoue donc tant que V2
-n'est pas implémenté ; le mode par défaut reste informatif.
+En M0/M1, `v2` est volontairement indisponible. `--strict` échoue donc tant que
+le générateur V2 n'est pas implémenté ; le mode par défaut reste informatif.
 
 ### Tests
 
@@ -223,7 +228,10 @@ n'est pas implémenté ; le mode par défaut reste informatif.
 - l'absence de fuite de `engine` dans les paramètres ;
 - l'égalité stricte du legacy courant avec `audit/legacy-reference.json` sur
   les cinq graines ;
-- le comparateur d'empreintes.
+- le comparateur d'empreintes ;
+- depuis M1, le stockage dynamique des strates, l'ordre des périodes, la
+  surface, l'érosion partielle/complète, les discordances, les budgets et le
+  déterminisme.
 
 ---
 
@@ -239,10 +247,33 @@ Inclus :
 - tests de non-régression ;
 - documentation du contrat V2.
 
-Exclus :
+Exclus en M0 :
 
 - tout algorithme V2 (strates, périodes, hydrologie évolutive, érosion,
   transport, or couplé) ;
 - les étapes M1 à M7 ;
+- toute modification du gameplay ou de l'interface tactile ;
+- toute modification de la distribution d'or legacy.
+
+---
+
+## 7. Périmètre M1
+
+Inclus :
+
+- `src/v2/constants.js` : processus, lithologies, types d'événements, tolérances ;
+- `src/v2/events.js` : journal déterministe des événements ;
+- `src/v2/strataStore.js` : stockage SoA dynamique, érosion, colonnes ;
+- `src/v2/geologyState.js` : état global, dépôts, érosion, discordances,
+  surface, budgets, validation ;
+- `src/v2/index.js` : exports publics des fondations ;
+- 6 tests V2, soit 28/28 au total ;
+- documentation `docs/V2-STRATES-M1.md`.
+
+Exclus en M1 :
+
+- branchement du générateur V2 dans `src/pipeline.js` ;
+- hydrologie évolutive, sédimentation automatique, transport d'or V2 ;
+- adaptateur legacy → strates synthétiques pour l'interface ;
 - toute modification du gameplay ou de l'interface tactile ;
 - toute modification de la distribution d'or legacy.

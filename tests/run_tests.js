@@ -2,6 +2,14 @@ import { generateWorld, DEFAULT_ENGINE, listEngines, resolveEngine } from "../sr
 import { generateWorldLegacy } from "../src/legacy/generator.js";
 import { fingerprintWorld, compareFingerprints } from "../src/audit/fingerprint.js";
 import { LEGACY_REFERENCE_SEEDS } from "../src/audit/reference.js";
+import {
+  StrataStore,
+  GeologyState,
+  PROCESS,
+  LITHO,
+  TOLERANCE,
+  EVENT_TYPE,
+} from "../src/v2/index.js";
 import { getColumn } from "../src/geo/columns.js";
 import { meanOffset } from "../src/sim/channels.js";
 import { hashArray } from "../src/audit/ledger.js";
@@ -261,6 +269,302 @@ test("Comparateur: identités et divergences d'empreintes", () => {
   assert.equal(different.equal, false);
   assert.ok(different.differences.length > 0, "aucune différence détectée entre graines");
 });
+
+test("V2 StrataStore: empilement, lecture et croissance sans limite arbitraire", () => {
+  const store = new StrataStore({ size: 2, cellMeters: 4, initialCapacity: 2 });
+  const cell = 1;
+  const count = 4096;
+  const basePeriod = 100000;
+
+  for (let i = 0; i < count; i++) {
+    store.push(cell, {
+      eventId: basePeriod + i,
+      period: basePeriod + i,
+      process: PROCESS.CHANNEL,
+      litho: LITHO.GRAVEL,
+      thickness: 0.01,
+      porosity: 0.3,
+      goldFine: 0.001,
+      goldCoarse: 0.002,
+    });
+  }
+
+  assert.equal(store.stratumCount(cell), count);
+  assert.ok(store.capacity >= count, "capacité non étendue");
+  const column = store.column(cell);
+  assert.equal(column.length, count);
+  assert.equal(column[0].position, 0);
+  assert.equal(column[0].period, basePeriod);
+  assert.equal(column[count - 1].position, count - 1);
+  assert.equal(column[count - 1].period, basePeriod + count - 1);
+
+  for (let i = 1; i < column.length; i++) {
+    assert.ok(column[i].period >= column[i - 1].period, "ordre chronologique rompu");
+    assert.ok(column[i].bottomOffset >= column[i - 1].bottomOffset, "empilement incohérent");
+  }
+
+  assert.ok(
+    Math.abs(column[count - 1].topOffset - store.totalThickness(cell)) <= TOLERANCE.altitude
+  );
+  assert.ok(Math.abs(store.totalThickness(cell) - count * 0.01) < 0.01);
+});
+
+test("V2 GeologyState: ajout, empilement, surface et colonne complète", () => {
+  const state = makeGeologyState(3);
+  const cell = 4;
+  addThreeStrata(state, cell);
+
+  const column = state.getColumn(cell);
+  assert.equal(column.strata.length, 3);
+  assert.equal(column.bedrockTop, 100);
+  assert.ok(Math.abs(column.surface - 106) <= TOLERANCE.altitude);
+  assert.ok(Math.abs(state.computeSurface(cell) - 106) <= TOLERANCE.altitude);
+  assert.equal(state.currentPeriod, 3);
+  assert.deepEqual(column.strata.map((s) => s.period), [1, 2, 3]);
+  assert.deepEqual(column.strata.map((s) => s.position), [0, 1, 2]);
+  assert.ok(Math.abs(column.strata[0].bottomAltitude - 100) <= TOLERANCE.altitude);
+  assert.ok(Math.abs(column.strata[0].topAltitude - 101) <= TOLERANCE.altitude);
+  assert.ok(Math.abs(column.strata[2].topAltitude - 106) <= TOLERANCE.altitude);
+
+  const validation = state.validate();
+  assert.ok(validation.ok, JSON.stringify(validation.issues));
+  assert.ok(
+    Math.abs(state.budgets.sediment.depositedBulkVolume - 96) <= TOLERANCE.volume
+  );
+
+  const preloaded = new StrataStore({ size: 1, cellMeters: 4 });
+  preloaded.push(0, {
+    eventId: 42,
+    period: 7,
+    process: PROCESS.CHANNEL,
+    litho: LITHO.GRAVEL,
+    thickness: 1,
+    porosity: 0.25,
+    goldFine: 0.2,
+    goldCoarse: 0.1,
+  });
+  const restored = new GeologyState({ size: 1, cellMeters: 4, strata: preloaded });
+  assert.equal(restored.currentPeriod, 7);
+  assert.equal(restored.events.nextId, 43);
+  assert.ok(
+    Math.abs(restored.budgets.gold.depositedFine - 0.2) <= TOLERANCE.gold
+  );
+});
+
+test("V2 érosion partielle: quantités retirées et conservation", () => {
+  const state = makeGeologyState(2);
+  const cell = 0;
+  state.addDeposit(cell, {
+    period: 1,
+    process: PROCESS.CHANNEL,
+    litho: LITHO.GRAVEL,
+    thickness: 2,
+    porosity: 0.25,
+    goldFine: 4,
+    goldCoarse: 2,
+  });
+
+  const result = state.erode(cell, 0.5, { period: 2 });
+  assert.ok(Math.abs(result.removedThickness - 0.5) <= TOLERANCE.thickness);
+  assert.ok(Math.abs(result.removedGoldFine - 1) <= TOLERANCE.gold);
+  assert.ok(Math.abs(result.removedGoldCoarse - 0.5) <= TOLERANCE.gold);
+  assert.ok(Math.abs(result.removedBulkVolume - 8) <= TOLERANCE.volume);
+  assert.ok(Math.abs(result.removedSolidVolume - 6) <= TOLERANCE.volume);
+  assert.equal(result.fullyRemovedCount, 0);
+  assert.equal(result.unconformityEventId, null);
+  assert.equal(result.removedStrata.length, 1);
+  assert.equal(result.removedStrata[0].partial, true);
+
+  const column = state.getColumn(cell);
+  assert.ok(Math.abs(column.strata[0].thickness - 1.5) <= TOLERANCE.thickness);
+  assert.ok(Math.abs(column.strata[0].goldFine - 3) <= TOLERANCE.gold);
+  assert.ok(Math.abs(column.strata[0].goldCoarse - 1.5) <= TOLERANCE.gold);
+  assert.ok(Math.abs(column.surface - 101.5) <= TOLERANCE.altitude);
+
+  const validation = state.validate();
+  assert.ok(validation.ok, JSON.stringify(validation.issues));
+});
+
+test("V2 érosion complète de plusieurs strates, discordance et reliquat", () => {
+  const state = makeGeologyState(2);
+  const cell = 1;
+  addThreeStrata(state, cell);
+
+  const result = state.erode(cell, 5, { period: 4 });
+  assert.ok(Math.abs(result.removedThickness - 5) <= TOLERANCE.thickness);
+  assert.equal(result.fullyRemovedCount, 2);
+  assert.equal(result.removedStrata.length, 2);
+  assert.ok(result.removedStrata.every((stratum) => !stratum.partial));
+  assert.ok(result.unconformityEventId !== null);
+  assert.equal(
+    state.events.get(result.unconformityEventId).type,
+    EVENT_TYPE.UNCONFORMITY
+  );
+
+  let column = state.getColumn(cell);
+  assert.equal(column.strata.length, 2);
+  assert.ok(Math.abs(column.strata[0].thickness - 1) <= TOLERANCE.thickness);
+  assert.equal(column.strata[1].process, PROCESS.UNCONFORMITY);
+  assert.equal(column.strata[1].thickness, 0);
+  assert.equal(column.strata[1].period, 4);
+  assert.ok(Math.abs(column.surface - 101) <= TOLERANCE.altitude);
+
+  const second = state.erode(cell, 2, { period: 5 });
+  assert.ok(Math.abs(second.removedThickness - 1) <= TOLERANCE.thickness);
+  assert.ok(Math.abs(second.unmetThickness - 1) <= TOLERANCE.thickness);
+  assert.equal(second.fullyRemovedCount, 1);
+  column = state.getColumn(cell);
+  assert.equal(column.strata.length, 1);
+  assert.equal(column.strata[0].process, PROCESS.UNCONFORMITY);
+  assert.equal(column.strata[0].period, 5);
+  assert.ok(Math.abs(column.surface - 100) <= TOLERANCE.altitude);
+
+  const manual = state.recordUnconformity(cell, { period: 6 });
+  assert.equal(manual.process, PROCESS.UNCONFORMITY);
+  column = state.getColumn(cell);
+  assert.equal(column.strata.length, 2);
+  assert.equal(column.strata[1].period, 6);
+
+  const validation = state.validate();
+  assert.ok(validation.ok, JSON.stringify(validation.issues));
+});
+
+test("V2 chronologie et validations d'entrée", () => {
+  const state = makeGeologyState(2);
+  const cell = 0;
+  state.addDeposit(cell, {
+    period: 2,
+    process: PROCESS.CHANNEL,
+    litho: LITHO.GRAVEL,
+    thickness: 1,
+    porosity: 0.3,
+    goldFine: 0,
+    goldCoarse: 0,
+  });
+
+  assert.throws(
+    () => state.addDeposit(cell, {
+      period: 1,
+      process: PROCESS.CHANNEL,
+      litho: LITHO.GRAVEL,
+      thickness: 1,
+      porosity: 0.3,
+      goldFine: 0,
+      goldCoarse: 0,
+    }),
+    /antérieure/
+  );
+  assert.throws(
+    () => state.addDeposit(cell, {
+      period: 3,
+      process: PROCESS.CHANNEL,
+      litho: LITHO.GRAVEL,
+      thickness: -1,
+      porosity: 0.3,
+      goldFine: 0,
+      goldCoarse: 0,
+    }),
+    /thickness/
+  );
+  assert.throws(
+    () => state.addDeposit(cell, {
+      period: 3,
+      process: PROCESS.CHANNEL,
+      litho: LITHO.GRAVEL,
+      thickness: 1,
+      porosity: 0.3,
+      goldFine: -1,
+      goldCoarse: 0,
+    }),
+    /goldFine/
+  );
+  assert.throws(() => state.erode(cell, 0.1, { period: 1 }), /antérieure/);
+  assert.throws(() => state.recordUnconformity(cell, { period: 1 }), /antérieure/);
+  assert.throws(() => state.advanceTo(1), /antérieure/);
+  assert.throws(() => new StrataStore({ size: 0 }), /size/);
+});
+
+test("V2 conservation, budgets et déterminisme", () => {
+  const build = () => {
+    const state = makeGeologyState(3);
+    addThreeStrata(state, 0);
+    addThreeStrata(state, 1);
+    state.erode(0, 1.5, { period: 4 });
+    state.erode(1, 5, { period: 4 });
+    state.erode(1, 2, { period: 5 });
+    return state;
+  };
+
+  const a = build();
+  const b = build();
+  const va = a.validate();
+  const vb = b.validate();
+  assert.ok(va.ok, JSON.stringify(va.issues));
+  assert.ok(vb.ok, JSON.stringify(vb.issues));
+  assert.deepEqual(a.getColumn(0).strata, b.getColumn(0).strata);
+  assert.deepEqual(a.getColumn(1).strata, b.getColumn(1).strata);
+  assert.deepEqual(a.totals(), b.totals());
+  assert.deepEqual(a.budgets, b.budgets);
+
+  const totals = a.totals();
+  const sediment = a.budgets.sediment;
+  assert.ok(
+    Math.abs(
+      sediment.depositedBulkVolume - sediment.erodedBulkVolume - totals.bulkVolume
+    ) <= TOLERANCE.volume
+  );
+  const gold = a.budgets.gold;
+  assert.ok(
+    Math.abs(gold.depositedFine - gold.erodedFine - totals.goldFine) <= TOLERANCE.gold
+  );
+  assert.ok(
+    Math.abs(gold.depositedCoarse - gold.erodedCoarse - totals.goldCoarse) <= TOLERANCE.gold
+  );
+
+  for (const cell of [0, 1]) {
+    const column = a.getColumn(cell);
+    for (const stratum of column.strata) {
+      assert.ok(stratum.thickness >= -TOLERANCE.thickness);
+      assert.ok(stratum.goldFine >= -TOLERANCE.gold);
+      assert.ok(stratum.goldCoarse >= -TOLERANCE.gold);
+    }
+  }
+});
+
+function makeGeologyState(size) {
+  const bedrockTop = new Float32Array(size * size).fill(100);
+  return new GeologyState({ size, cellMeters: 4, bedrockTop });
+}
+
+function addThreeStrata(state, cell) {
+  state.addDeposit(cell, {
+    period: 1,
+    process: PROCESS.CHANNEL,
+    litho: LITHO.GRAVEL,
+    thickness: 1,
+    porosity: 0.25,
+    goldFine: 1,
+    goldCoarse: 0.5,
+  });
+  state.addDeposit(cell, {
+    period: 2,
+    process: PROCESS.OVERBANK,
+    litho: LITHO.SILT,
+    thickness: 2,
+    porosity: 0.4,
+    goldFine: 0.5,
+    goldCoarse: 0.25,
+  });
+  state.addDeposit(cell, {
+    period: 3,
+    process: PROCESS.BAR,
+    litho: LITHO.SAND,
+    thickness: 3,
+    porosity: 0.3,
+    goldFine: 0.1,
+    goldCoarse: 0.4,
+  });
+}
 
 test("Affichage: cohérence masse/volume/teneur sur toutes les cellules", () => {
   const c = worldA.columns;
