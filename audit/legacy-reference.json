@@ -1,0 +1,656 @@
+{
+  "schemaVersion": 1,
+  "engine": "legacy",
+  "seeds": {
+    "yukon-1901": {
+      "seed": "yukon-1901",
+      "size": 256,
+      "cellMeters": 4,
+      "stages": [
+        {
+          "name": "relief",
+          "stats": {
+            "zMin": 100.47212219238281,
+            "zMax": 134.275146484375
+          },
+          "hashes": {
+            "elev": "8fb3e26f"
+          }
+        },
+        {
+          "name": "hydro",
+          "stats": {
+            "maxAccum": 58776
+          },
+          "hashes": {
+            "accum": "d64a3c46"
+          }
+        },
+        {
+          "name": "erosion",
+          "stats": {
+            "iterations": 30,
+            "zMin": 91.94792938232422,
+            "zMax": 145.7221221923828
+          },
+          "hashes": {
+            "bedrockTop": "d65b74ca"
+          }
+        },
+        {
+          "name": "channels",
+          "stats": {
+            "count": 3,
+            "offsets": [
+              7.976720541715622,
+              3.4670997262001038
+            ]
+          },
+          "hashes": {
+            "y0": "450cf2d6",
+            "y1": "3ecbbff7",
+            "y2": "24983b16"
+          }
+        },
+        {
+          "name": "sources",
+          "stats": {
+            "count": 5,
+            "totalMass": 9460.015030228533
+          },
+          "hashes": {
+            "idx": "a4c855b3"
+          }
+        },
+        {
+          "name": "goldTransport",
+          "stats": {
+            "released": 8041.012775694253,
+            "deposited": 8029.462050204165,
+            "inTransit": 11.550725038495411
+          },
+          "hashes": {
+            "pay": "84027d3a"
+          }
+        },
+        {
+          "name": "columns",
+          "stats": {
+            "surfaceMin": 97.14897155761719,
+            "surfaceMax": 145.7221221923828
+          },
+          "hashes": {
+            "surface": "46d1af69",
+            "payGrade": "ee2c38e4"
+          }
+        },
+        {
+          "name": "surfaceHydro",
+          "stats": {
+            "maxAccum": 58790
+          },
+          "hashes": {
+            "accum": "79cbb819"
+          }
+        },
+        {
+          "name": "masks",
+          "stats": {
+            "terraces": 6879
+          },
+          "hashes": {}
+        }
+      ],
+      "arrays": {
+        "reliefElev": "8fb3e26f",
+        "bedrockTop": "d65b74ca",
+        "surface": "46d1af69",
+        "payGrade": "ee2c38e4",
+        "payThickness": "ace4f8ee",
+        "inValley": "15ec1809",
+        "terraceMask": "3615e3fa",
+        "accumSurface": "79cbb819",
+        "goldMass0": "3a2e9e14",
+        "goldMass1": "18b89dc5",
+        "goldMass2": "a07dc4ac",
+        "goldMass3": "602100db",
+        "goldMass4": "18b89dc5",
+        "thickness1": "b828fd2d",
+        "thickness2": "74672993",
+        "thickness3": "3d7f6a8b",
+        "thickness4": "ce6b8bf6"
+      },
+      "gold": {
+        "released": 8041.012775694253,
+        "deposited": 8029.462050204165,
+        "inTransit": 11.550725038495411,
+        "reworked": 1457.335376036341,
+        "byPhase": [
+          3207.1701637709048,
+          1990.7051621712744,
+          2831.586724261986
+        ]
+      }
+    },
+    "bonanza-creek-42": {
+      "seed": "bonanza-creek-42",
+      "size": 256,
+      "cellMeters": 4,
+      "stages": [
+        {
+          "name": "relief",
+          "stats": {
+            "zMin": 100.67211151123047,
+            "zMax": 135.01889038085938
+          },
+          "hashes": {
+            "elev": "60a9d353"
+          }
+        },
+        {
+          "name": "hydro",
+          "stats": {
+            "maxAccum": 51002
+          },
+          "hashes": {
+            "accum": "278d7115"
+          }
+        },
+        {
+          "name": "erosion",
+          "stats": {
+            "iterations": 30,
+            "zMin": 91.51368713378906,
+            "zMax": 135.18508911132812
+          },
+          "hashes": {
+            "bedrockTop": "634aa614"
+          }
+        },
+        {
+          "name": "channels",
+          "stats": {
+            "count": 3,
+            "offsets": [
+              7.887747496366501,
+              7.302528381347656
+            ]
+          },
+          "hashes": {
+            "y0": "ae41dd1c",
+            "y1": "495171c7",
+            "y2": "725ccc12"
+          }
+        },
+        {
+          "name": "sources",
+          "stats": {
+            "count": 5,
+            "totalMass": 6053.957539261319
+          },
+          "hashes": {
+            "idx": "174d9def"
+          }
+        },
+        {
+          "name": "goldTransport",
+          "stats": {
+            "released": 5145.863908372121,
+            "deposited": 5145.140854397789,
+            "inTransit": 0.7230661850150034
+          },
+          "hashes": {
+            "pay": "e5f6de02"
+          }
+        },
+        {
+          "name": "columns",
+          "stats": {
+            "surfaceMin": 98.80030059814453,
+            "surfaceMax": 137.88400268554688
+          },
+          "hashes": {
+            "surface": "af7a6f15",
+            "payGrade": "c2bfc948"
+          }
+        },
+        {
+          "name": "surfaceHydro",
+          "stats": {
+            "maxAccum": 51023
+          },
+          "hashes": {
+            "accum": "2896c5ea"
+          }
+        },
+        {
+          "name": "masks",
+          "stats": {
+            "terraces": 7357
+          },
+          "hashes": {}
+        }
+      ],
+      "arrays": {
+        "reliefElev": "60a9d353",
+        "bedrockTop": "634aa614",
+        "surface": "af7a6f15",
+        "payGrade": "c2bfc948",
+        "payThickness": "cc5d8d54",
+        "inValley": "92afbab9",
+        "terraceMask": "7920ca16",
+        "accumSurface": "2896c5ea",
+        "goldMass0": "13a16bce",
+        "goldMass1": "18b89dc5",
+        "goldMass2": "24e896e8",
+        "goldMass3": "c935642c",
+        "goldMass4": "18b89dc5",
+        "thickness1": "83f33199",
+        "thickness2": "4d46eb7b",
+        "thickness3": "92945228",
+        "thickness4": "935006a9"
+      },
+      "gold": {
+        "released": 5145.863908372121,
+        "deposited": 5145.140854397789,
+        "inTransit": 0.7230661850150034,
+        "reworked": 41.26407676711681,
+        "byPhase": [
+          2635.8875488082413,
+          1851.1010026768781,
+          658.1523029126693
+        ]
+      }
+    },
+    "klondike-1898": {
+      "seed": "klondike-1898",
+      "size": 256,
+      "cellMeters": 4,
+      "stages": [
+        {
+          "name": "relief",
+          "stats": {
+            "zMin": 100.66985321044922,
+            "zMax": 134.13931274414062
+          },
+          "hashes": {
+            "elev": "5608dfea"
+          }
+        },
+        {
+          "name": "hydro",
+          "stats": {
+            "maxAccum": 50178
+          },
+          "hashes": {
+            "accum": "1952b419"
+          }
+        },
+        {
+          "name": "erosion",
+          "stats": {
+            "iterations": 30,
+            "zMin": 92.93968963623047,
+            "zMax": 141.6387481689453
+          },
+          "hashes": {
+            "bedrockTop": "cebe900d"
+          }
+        },
+        {
+          "name": "channels",
+          "stats": {
+            "count": 3,
+            "offsets": [
+              2.728455811738968,
+              3.9060813784599304
+            ]
+          },
+          "hashes": {
+            "y0": "17957a2f",
+            "y1": "9ba32279",
+            "y2": "2e67565"
+          }
+        },
+        {
+          "name": "sources",
+          "stats": {
+            "count": 5,
+            "totalMass": 7643.480393919162
+          },
+          "hashes": {
+            "idx": "8e7f2a64"
+          }
+        },
+        {
+          "name": "goldTransport",
+          "stats": {
+            "released": 6496.958334831288,
+            "deposited": 6494.893542105536,
+            "inTransit": 2.0648084443379493
+          },
+          "hashes": {
+            "pay": "f61459f9"
+          }
+        },
+        {
+          "name": "columns",
+          "stats": {
+            "surfaceMin": 96.56803131103516,
+            "surfaceMax": 141.6387481689453
+          },
+          "hashes": {
+            "surface": "e558c8e6",
+            "payGrade": "f4561e46"
+          }
+        },
+        {
+          "name": "surfaceHydro",
+          "stats": {
+            "maxAccum": 50110
+          },
+          "hashes": {
+            "accum": "30794390"
+          }
+        },
+        {
+          "name": "masks",
+          "stats": {
+            "terraces": 6602
+          },
+          "hashes": {}
+        }
+      ],
+      "arrays": {
+        "reliefElev": "5608dfea",
+        "bedrockTop": "cebe900d",
+        "surface": "e558c8e6",
+        "payGrade": "f4561e46",
+        "payThickness": "2d935520",
+        "inValley": "7b590a31",
+        "terraceMask": "12a6c3f",
+        "accumSurface": "30794390",
+        "goldMass0": "17f781ca",
+        "goldMass1": "18b89dc5",
+        "goldMass2": "99ddf31e",
+        "goldMass3": "f85c7a6d",
+        "goldMass4": "18b89dc5",
+        "thickness1": "6d3ad321",
+        "thickness2": "40031be4",
+        "thickness3": "679a26a4",
+        "thickness4": "451ba506"
+      },
+      "gold": {
+        "released": 6496.958334831288,
+        "deposited": 6494.893542105536,
+        "inTransit": 2.0648084443379493,
+        "reworked": 2211.133278060112,
+        "byPhase": [
+          1519.2819900933828,
+          2235.8551337486133,
+          2739.7564182635397
+        ]
+      }
+    },
+    "eldorado-7": {
+      "seed": "eldorado-7",
+      "size": 256,
+      "cellMeters": 4,
+      "stages": [
+        {
+          "name": "relief",
+          "stats": {
+            "zMin": 100.685546875,
+            "zMax": 132.57093811035156
+          },
+          "hashes": {
+            "elev": "b7472851"
+          }
+        },
+        {
+          "name": "hydro",
+          "stats": {
+            "maxAccum": 56395
+          },
+          "hashes": {
+            "accum": "13956db3"
+          }
+        },
+        {
+          "name": "erosion",
+          "stats": {
+            "iterations": 30,
+            "zMin": 94.5860595703125,
+            "zMax": 132.98358154296875
+          },
+          "hashes": {
+            "bedrockTop": "590cfc86"
+          }
+        },
+        {
+          "name": "channels",
+          "stats": {
+            "count": 3,
+            "offsets": [
+              5.9334229826927185,
+              1.4000306129455566
+            ]
+          },
+          "hashes": {
+            "y0": "d809c252",
+            "y1": "63f7db55",
+            "y2": "3fdf1659"
+          }
+        },
+        {
+          "name": "sources",
+          "stats": {
+            "count": 5,
+            "totalMass": 6165.976137854159
+          },
+          "hashes": {
+            "idx": "2d0b7083"
+          }
+        },
+        {
+          "name": "goldTransport",
+          "stats": {
+            "released": 5241.079717176035,
+            "deposited": 5240.579000490106,
+            "inTransit": 0.5006892519414772
+          },
+          "hashes": {
+            "pay": "13959320"
+          }
+        },
+        {
+          "name": "columns",
+          "stats": {
+            "surfaceMin": 96.5204086303711,
+            "surfaceMax": 137.82437133789062
+          },
+          "hashes": {
+            "surface": "a843b034",
+            "payGrade": "10803760"
+          }
+        },
+        {
+          "name": "surfaceHydro",
+          "stats": {
+            "maxAccum": 56356
+          },
+          "hashes": {
+            "accum": "7fd586c5"
+          }
+        },
+        {
+          "name": "masks",
+          "stats": {
+            "terraces": 6150
+          },
+          "hashes": {}
+        }
+      ],
+      "arrays": {
+        "reliefElev": "b7472851",
+        "bedrockTop": "590cfc86",
+        "surface": "a843b034",
+        "payGrade": "10803760",
+        "payThickness": "33d15bd9",
+        "inValley": "ee7332d9",
+        "terraceMask": "ed7c7c0b",
+        "accumSurface": "7fd586c5",
+        "goldMass0": "dc5b3046",
+        "goldMass1": "18b89dc5",
+        "goldMass2": "61600b48",
+        "goldMass3": "732c253c",
+        "goldMass4": "18b89dc5",
+        "thickness1": "ed11dc80",
+        "thickness2": "88ba7abd",
+        "thickness3": "6969064d",
+        "thickness4": "91141f25"
+      },
+      "gold": {
+        "released": 5241.079717176035,
+        "deposited": 5240.579000490106,
+        "inTransit": 0.5006892519414772,
+        "reworked": 1149.5048304938248,
+        "byPhase": [
+          2383.840185253066,
+          1008.8913748219784,
+          1847.847440415062
+        ]
+      }
+    },
+    "fortymile-3": {
+      "seed": "fortymile-3",
+      "size": 256,
+      "cellMeters": 4,
+      "stages": [
+        {
+          "name": "relief",
+          "stats": {
+            "zMin": 100.66875457763672,
+            "zMax": 136.81185913085938
+          },
+          "hashes": {
+            "elev": "d1a9c44d"
+          }
+        },
+        {
+          "name": "hydro",
+          "stats": {
+            "maxAccum": 56799
+          },
+          "hashes": {
+            "accum": "33471061"
+          }
+        },
+        {
+          "name": "erosion",
+          "stats": {
+            "iterations": 30,
+            "zMin": 93.30081939697266,
+            "zMax": 137.20321655273438
+          },
+          "hashes": {
+            "bedrockTop": "5c4473b7"
+          }
+        },
+        {
+          "name": "channels",
+          "stats": {
+            "count": 3,
+            "offsets": [
+              5.232670098543167,
+              6.564790993928909
+            ]
+          },
+          "hashes": {
+            "y0": "9c387311",
+            "y1": "6f708256",
+            "y2": "5ab4ce78"
+          }
+        },
+        {
+          "name": "sources",
+          "stats": {
+            "count": 5,
+            "totalMass": 8495.040710666217
+          },
+          "hashes": {
+            "idx": "463202c5"
+          }
+        },
+        {
+          "name": "goldTransport",
+          "stats": {
+            "released": 7220.784604066284,
+            "deposited": 7138.313054860679,
+            "inTransit": 82.47154663515825
+          },
+          "hashes": {
+            "pay": "99b2754f"
+          }
+        },
+        {
+          "name": "columns",
+          "stats": {
+            "surfaceMin": 98.74442291259766,
+            "surfaceMax": 137.68685913085938
+          },
+          "hashes": {
+            "surface": "d09ee326",
+            "payGrade": "9390b73c"
+          }
+        },
+        {
+          "name": "surfaceHydro",
+          "stats": {
+            "maxAccum": 56896
+          },
+          "hashes": {
+            "accum": "f28ef70f"
+          }
+        },
+        {
+          "name": "masks",
+          "stats": {
+            "terraces": 6096
+          },
+          "hashes": {}
+        }
+      ],
+      "arrays": {
+        "reliefElev": "d1a9c44d",
+        "bedrockTop": "5c4473b7",
+        "surface": "d09ee326",
+        "payGrade": "9390b73c",
+        "payThickness": "b768ea03",
+        "inValley": "82e08a25",
+        "terraceMask": "ceccd047",
+        "accumSurface": "f28ef70f",
+        "goldMass0": "22ab817a",
+        "goldMass1": "18b89dc5",
+        "goldMass2": "86014af1",
+        "goldMass3": "afa3d139",
+        "goldMass4": "18b89dc5",
+        "thickness1": "f28496fa",
+        "thickness2": "5c25b8e",
+        "thickness3": "a8dc87e",
+        "thickness4": "28f62e37"
+      },
+      "gold": {
+        "released": 7220.784604066284,
+        "deposited": 7138.313054860679,
+        "inTransit": 82.47154663515825,
+        "reworked": 1784.1668921310243,
+        "byPhase": [
+          2031.0623280008367,
+          2359.485454213165,
+          2747.7652726466767
+        ]
+      }
+    }
+  }
+}

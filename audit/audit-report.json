@@ -1,0 +1,192 @@
+{
+  "generator": "Gold Rush Manager — prototype GÉO-01",
+  "version": "0.1.0",
+  "seed": "yukon-1901",
+  "createdAt": "2026-11-09T20:29:27.219Z",
+  "params": {
+    "seed": "yukon-1901",
+    "size": 256,
+    "cellMeters": 4,
+    "uplandBase": 120,
+    "uplandAmp": 22,
+    "valleyDepth": 22,
+    "valleyWidth": 13,
+    "mainCurveAmp": 18,
+    "tributaries": 4,
+    "erosion": {
+      "iterations": 30,
+      "incision": 0.02,
+      "diffusion": 0.01,
+      "minAccum": 8
+    },
+    "phases": [
+      {
+        "name": "P1",
+        "baseLevelAbove": 5.2,
+        "meanderAmp": 24,
+        "width": 3.4
+      },
+      {
+        "name": "P2",
+        "baseLevelAbove": 2.6,
+        "meanderAmp": 17,
+        "width": 3
+      },
+      {
+        "name": "P3",
+        "baseLevelAbove": 0.8,
+        "meanderAmp": 11,
+        "width": 2.6
+      }
+    ],
+    "gold": {
+      "sourceCount": 5,
+      "minSourceMass": 700,
+      "maxSourceMass": 2200,
+      "releaseFactor": 0.85,
+      "colluvialLeak": 0.0015,
+      "velocityRef": 0.15,
+      "depBase": 0.02,
+      "depAmp": 0.07,
+      "depMin": 0.02,
+      "depMax": 0.16,
+      "reworkFraction": 0.6
+    },
+    "deposits": {
+      "lagThickness": [
+        0.25,
+        1.3
+      ],
+      "overbankValley": [
+        0.2,
+        0.5
+      ],
+      "soil": [
+        0.2,
+        0.45
+      ],
+      "saprolite": [
+        0,
+        0.9
+      ]
+    }
+  },
+  "rules": {
+    "relief": "Bruit fractal (fbm 4 octaves) pour les hauts plateaux; vallée principale ouest->est creusée avec profil longitudinal concave (loi (1-t)^1.45), affluents latéraux confluant au thalweg; lissage 2 passes.",
+    "hydro": "Remplissage des dépressions par priorité-flood (epsilon), directions d'écoulement D8 sur surface corrigée, accumulation de flux par tri décroissant des altitudes.",
+    "erosion": "Incision de type stream-power (k * sqrt(accumulation) * pente) dans les chenaux + diffusion de versant (laplacien), 30 itérations sur la roche mère.",
+    "channels": "Trois phases de chenaux (P1>P2>P3) à niveaux de base décroissants au-dessus du thalweg, tracés sinusoïdaux bornés au fond de vallée; les phases anciennes deviennent terrasses et chenaux abandonnés.",
+    "deposition": "Chaque phase dépose un paquet alluvial (surface = niveau de base + bruit faciès); les phases ultérieures incisent et laissent des terrasses; couronne de colluvions sur les versants.",
+    "goldSources": "Veines placées dans le bassin versant (hors vallée), masse finie par source, facteur de libération 0.85; or résiduel tracé dans la roche mère des halos.",
+    "goldTransport": "Marche D8 sur la roche mère jusqu'à la vallée puis marche le long du chenal de la phase active; fraction déposée par pas = f(pente->vitesse, géométrie de la roche mère (laplacien), courbure de berges); fuite colluviale sur les versants; recyclage des dépôts de la phase précédente (60%).",
+    "columns": "5 couches/cellule en tableaux typés: roche mère, saprolite, gravier de base (pay), graviers/sables de barre, limon/sol; teneur = masse d'or / (épaisseur * surface de cellule).",
+    "determinism": "PRNG sfc32 seedé par cyrb128 (graine + étiquette de sous-flux); aucun Math.random; hachage FNV-1a des tableaux arrondis pour l'audit."
+  },
+  "stages": [
+    {
+      "name": "relief",
+      "stats": {
+        "zMin": 100.47212219238281,
+        "zMax": 134.275146484375
+      },
+      "hashes": {
+        "elev": "8fb3e26f"
+      }
+    },
+    {
+      "name": "hydro",
+      "stats": {
+        "maxAccum": 58776
+      },
+      "hashes": {
+        "accum": "d64a3c46"
+      }
+    },
+    {
+      "name": "erosion",
+      "stats": {
+        "iterations": 30,
+        "zMin": 91.94792938232422,
+        "zMax": 145.7221221923828
+      },
+      "hashes": {
+        "bedrockTop": "d65b74ca"
+      }
+    },
+    {
+      "name": "channels",
+      "stats": {
+        "count": 3,
+        "offsets": [
+          7.976720541715622,
+          3.4670997262001038
+        ]
+      },
+      "hashes": {
+        "y0": "450cf2d6",
+        "y1": "3ecbbff7",
+        "y2": "24983b16"
+      }
+    },
+    {
+      "name": "sources",
+      "stats": {
+        "count": 5,
+        "totalMass": 9460.015030228533
+      },
+      "hashes": {
+        "idx": "a4c855b3"
+      }
+    },
+    {
+      "name": "goldTransport",
+      "stats": {
+        "released": 8041.012775694253,
+        "deposited": 8029.462050204165,
+        "inTransit": 11.550725038495411
+      },
+      "hashes": {
+        "pay": "84027d3a"
+      }
+    },
+    {
+      "name": "columns",
+      "stats": {
+        "surfaceMin": 97.14897155761719,
+        "surfaceMax": 145.7221221923828
+      },
+      "hashes": {
+        "surface": "46d1af69",
+        "payGrade": "ee2c38e4"
+      }
+    },
+    {
+      "name": "surfaceHydro",
+      "stats": {
+        "maxAccum": 58790
+      },
+      "hashes": {
+        "accum": "79cbb819"
+      }
+    },
+    {
+      "name": "masks",
+      "stats": {
+        "terraces": 6879
+      },
+      "hashes": {}
+    }
+  ],
+  "gold": {
+    "released": 8041.012775694253,
+    "reworked": 1457.335376036341,
+    "deposited": 8029.462050204165,
+    "inTransit": 11.550725038495411,
+    "byPhase": [
+      3207.1701637709048,
+      1990.7051621712744,
+      2831.586724261986
+    ]
+  },
+  "disclaimer": "Prototype expérimental non validé scientifiquement. Les valeurs sont issues d'un modèle simplifié, à des fins de jeu et de diagnostic."
+}

@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Gold Rush Manager — GÉO-01</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="brand">Gold Rush Manager <span class="mission">GÉO-01</span></div>
+  <div class="controls">
+    <label for="seed">Graine</label>
+    <input id="seed" value="yukon-1901" autocomplete="off">
+    <button id="regen">Générer</button>
+    <button id="audit">Audit JSON</button>
+  </div>
+</header>
+<nav id="chips"></nav>
+<main>
+  <canvas id="map"></canvas>
+  <aside id="inspector" hidden>
+    <div class="inspector-bar">
+      <b>Colonne géologique</b>
+      <button id="close-inspector">✕</button>
+    </div>
+    <div id="col-content"></div>
+  </aside>
+</main>
+<footer id="status">—</footer>
+<div id="audit-stats"></div>
+<script type="module" src="src/ui/main.js"></script>
+</body>
+</html>

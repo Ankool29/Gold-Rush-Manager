@@ -1,0 +1,175 @@
+# Historique des missions
+
+Statuts possibles : **terminé**, **en cours**, **à faire**, **diagnostic livré**
+(corrections en attente). Une mission terminée indique les tests exécutés et les
+limites connues.
+
+## Vue d'ensemble
+
+| Mission | Objet | Statut |
+|---|---|---|
+| GÉO-01 | Générateur géologique de placers + interface diagnostic | Terminé |
+| GÉO-01A | Audit des masses, volumes et teneurs aurifères | Terminé (diagnostic complet) |
+| GÉO-01B | Corrections d'affichage, sécurisation et tests ciblés | Terminé |
+| GÉO-02A | Audit de réalisme géologique | Terminé (diagnostic, lecture seule) |
+| GÉO-02B | Conception d'un générateur géologique chronologique | Terminé (conception validée par M0) |
+| GÉO-02C / M0 | Référence legacy, sélection legacy/v2 et outils de comparaison | Terminé |
+| H-01 | Harnais de développement (règles, décisions, historique, commandes) | Terminé |
+
+## GÉO-01 — Générateur géologique de placers
+
+**Statut** : terminé, testé sur Android.
+
+- Concession 1 024 × 1 024 m, cellules de 4 m (256 × 256), graine texte.
+- Relief (vallée principale + 4 affluents), réseau hydrographique D8, érosion
+  stream-power + diffusion, 3 phases de chenaux (terrasses et chenaux
+  abandonnés conservés), 5 sources aurifères, transport/dépôt avec bilan de
+  matière, colonnes géologiques compactes à 5 couches.
+- Interface tactile : pan/zoom, 7 couches diagnostiques, inspecteur de colonne.
+- Audit : graine, paramètres, règles, empreintes et bilan d'or exportables.
+- Tests : 13/13 à la clôture de GÉO-01 (18/18 depuis GÉO-01B). Couverture : reproductibilité, continuité du
+  drainage, cohérence des couches, bilan aurifère, valeurs valides, hotspots.
+- Limites : modèle simplifié non validé scientifiquement (`docs/RAPPORT.md`).
+
+## GÉO-01A — Audit masses, volumes et teneurs
+
+**Statut** : terminé (diagnostic complet, lecture seule), corrections non
+appliquées.
+
+- Vérification exhaustive des formules masse / volume / teneur sur toutes les
+  cellules et couches, des conversions mg/g/kg, du bilan incluant l'or recyclé
+  entre phases, et de la cohérence inspecteur / carte.
+- Résultat : **aucune erreur de calcul**. L'écart signalé (20,132 g/m³ ;
+  0,15 m ; « 483,17 g ») est une confusion d'unité : la cellule (175 ; 112)
+  affiche `0.15 m · 20.132 g/m³ · 48317 mg`, soit 48,317 g (et non 483,17 g).
+  Aucune cellule n'affiche 483,17 g ; le facteur est exactement 10.
+- Défauts d'affichage confirmés : masses en mg sans séparateur de milliers,
+  deux sémantiques de teneur non distinguées (couche seule vs paquet L2+L3,
+  jusqu'à 26,5× d'écart), normalisation hors vallée sur 1,0 m (+348,7 % max).
+- Notes techniques : stockage Float32 (précision < 1 mg), `goldMass[0]`
+  contient une teneur (halo) et non une masse, dépôt latéral de `walkPath`
+  non conservé si les bornes de chenal changeaient (couvert indirectement par
+  le test de bilan).
+- Recommandations en attente : formateur d'unités unique, étiquetage explicite
+  des teneurs, volume de couche affiché, tests d'identité d'affichage.
+- Aucun fichier source, paramètre ni interface modifié pendant l'audit.
+
+## GÉO-01B — Corrections d'affichage et tests ciblés
+
+**Statut** : terminé. 18/18 tests ; empreintes et bilan de `yukon-1901`
+strictement identiques à l'état d'avant mission.
+
+- `src/ui/format.js` : formateur pur (masse, teneur, volume, épaisseur), virgule
+  décimale, espace fine insécable, unités mg/g/kg/t, précision de teneur
+  adaptative (3 à 6 décimales).
+- Inspecteur : volume par couche, distinction explicite « teneur couche » /
+  « teneur paquet L2+L3 », mention « normalisée sur 1,0 m » hors vallée, teneur
+  du halo de roche mère signalée comme informationnelle.
+- Barre d'état et statistiques d'audit alignées sur les nouveaux libellés ;
+  légende de la couche « Or réel » précisée.
+- `walkPath` : la masse latérale n'est soustraite que si elle est réellement
+  déposée ; arithmétique inchangée quand les deux voisins existent.
+- 5 tests ajoutés : formatage FR et cas limites, cohérence masse/volume/teneur
+  affichée sur toutes les cellules, somme des couches = or déposé, recyclage
+  sans création d'or, empreintes codées en dur.
+- Limites : la précision d'affichage masque l'incertitude Float32 (< 1 mg) ;
+  l'interface n'a pas été revalidée sur un appareil Android pendant cette
+  mission.
+
+## GÉO-02A — Audit de réalisme géologique
+
+**Statut** : terminé (diagnostic complet, lecture seule). Rapport :
+`docs/AUDIT-GEO-02A.md`.
+
+- Méthode : lecture des modules `src/gen`, `src/sim`, `src/gold`, `src/geo` et
+  campagne de mesures sur 12 graines. Aucun fichier de code, test ou interface
+  modifié ; `audit/audit-report.json` non régénéré.
+- Constats majeurs : ~30 % du domaine en cuvettes comblées par priorité-flood ;
+  tronc D8 à 12–39 cellules de l'axe de la vallée ; chenaux bridés (P1 aux
+  bornes pour 78–94 % des x) ; terrasses sur 64–81 % de la « vallée » dont
+  50–61 % de versants rocheux, marches jusqu'à ~39 m par cellule ; or confiné à
+  un ruban de 1–3 cellules (zéro au-delà de 8 m hors colluvion) ; 9–13 % de
+  cellules de vallée aurifères ; aucun bilan sédimentaire (remplissage local
+  12–34× l'érosion) ; `basement` inutilisé ; archétype structurel figé.
+- Points solides : déterminisme, bilan d'or exact, profil longitudinal,
+  ordres de grandeur des teneurs, performances (~0,27–0,49 s/monde).
+- Cinq améliorations classées : (1) pay streak + halo, (2) terrasses/risers,
+  (3) chenaux libres et migration, (4) hydrologie conditionnée, (5) contrôle
+  géologique et pièges.
+- Limites : proxys géomorphologiques, 12 graines, pas de validation de terrain ;
+  temps mesurés localement (Node.js), à revérifier sur Android.
+
+## GÉO-02B — Conception d'un générateur géologique chronologique
+
+**Statut** : terminé (conception validée par le lancement de M0). Document :
+`docs/CONCEPTION-GEO-02B.md`.
+
+- Diagnostic : l'existant est un assemblage en une passe ; seuls les flux d'or
+  sont partiellement chronologiques ; le terrain, les sédiments et les chenaux
+  n'héritent pas des périodes précédentes.
+- Options comparées : legacy cosmétique (A), 2,5D + strates par cellule (B),
+  voxels 3D (C), objets vectoriels (D), hybride B + D (E). Recommandation :
+  **hybride 2,5D événementiel** (B + E).
+- Architecture : grille de surface 256 × 256, `StrataStore` en tableaux de
+  structures (~26–30 octets/strate, 6–12 strates/cellule), discordances,
+  chenaux événementiels, terrasses et paléochenaux, 6–12 périodes
+  représentatives (8 par défaut), bilans de matière par période, séparation
+  réalité géologique / surface observable / exploration future.
+- Coûts estimés : 30–60 Mo de pic mémoire (cible < 100 Mo) ; 4–12 s typiques,
+  20–30 s au pire pour 8–12 périodes ; à valider sur Android.
+- Migration proposée en 7 étapes M0–M7, avec générateur legacy figé et
+  comparaison A/B ; aucune implémentation ne doit commencer avant validation de
+  la conception.
+- Aucun fichier du générateur, des tests, des paramètres ou de l'interface n'a
+  été modifié ; `audit/audit-report.json` non régénéré.
+
+## GÉO-02C / M0 — Référence legacy et sélection de moteur
+
+**Statut** : terminé. 22/22 tests ; empreintes legacy strictement identiques
+au baseline sur 5 graines. Aucun moteur V2 implémenté.
+
+- Générateur actuel figé dans `src/legacy/generator.js` (`generateWorldLegacy`),
+  avec le même algorithme, les mêmes paramètres et la même distribution d'or.
+- Sélecteur dans `src/pipeline.js` et `src/engines.js` : `legacy` par défaut,
+  `v2` sélectionnable mais volontairement indisponible, moteur inconnu rejeté.
+  L'option `engine` n'est pas transmise aux paramètres géologiques.
+- Stub explicite `src/v2/generator.js` ; aucun algorithme V2, aucune étape M1–M7.
+- Référence multi-graines `audit/legacy-reference.json` (5 graines) avec
+  empreintes, étapes d'audit et bilans aurifères.
+- Outils `tools/generate-reference.js` et `tools/compare-engines.js`
+  (options `--seeds`, `--engines`, `--json`, `--strict`).
+- Contrat V2 documenté dans `docs/INTERFACE-V2.md` : entrées, sortie attendue,
+  invariants de matière et de déterminisme, compatibilité legacy.
+- Décision D-11 ajoutée : crédibilité géologique prioritaire, performance et
+  nombre de périodes non figés, critères de forme traités comme hypothèses de
+  calibration.
+- 4 tests ajoutés : sélection/erreurs de moteur, V2 non implémenté, référence
+  legacy sur 5 graines, comparateur d'empreintes.
+- Limites : V2 absent par conception ; `audit/legacy-reference.json` ne doit
+  être régénéré qu'après décision explicite de changement de référence ;
+  `--strict` échoue tant que V2 n'existe pas ; interface tactile non modifiée
+  et non revalidée sur Android (aucun changement visuel).
+
+## H-01 — Harnais de développement
+
+**Statut** : terminé.
+
+- Création de `AGENTS.md` (règles permanentes), `docs/DECISIONS.md` (principes
+  de conception), `docs/MISSIONS.md` (ce fichier).
+- Commandes existantes documentées (`npm test`, serveur statique) ; aucun
+  nouveau système de tests, aucune dépendance ajoutée.
+- Aucun algorithme, fichier de gameplay ou d'interface modifié.
+
+## Prochaines étapes suggérées
+
+1. Valider M0 : architecture legacy/v2, référence multi-graines et outils de
+   comparaison (`docs/INTERFACE-V2.md`, `audit/legacy-reference.json`).
+2. Après validation, lancer M1 : `StrataStore`, `GeologyState`, `getColumn()`
+   dynamique et adaptateur legacy → strates synthétiques, sans changement
+   géologique attendu.
+3. Enchaîner M2 à M7 une mission à la fois, avec validation et comparaison A/B
+   à chaque étape.
+4. Revalider le rendu tactile sur Android après les changements d'affichage
+   de GÉO-01B et les futures modifications géologiques.
+5. Préparer le futur système de connaissance du joueur au-dessus de
+   `pipeline.js` (lecture seule via `getColumn()`).
