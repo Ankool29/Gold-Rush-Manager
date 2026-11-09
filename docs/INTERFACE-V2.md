@@ -1,9 +1,11 @@
-# Interface du moteur géologique V2 — GÉO-02C / M0 et fondations M1
+# Interface du moteur géologique V2 — M0, fondations M1 et hydrologie M2
 
 **Statut** : contrat préparé en M0, complété par les fondations M1
-(`StrataStore`, `GeologyState`, événements, érosion datée). Le **générateur V2
-n'est toujours pas implémenté**. Le moteur `legacy` reste le moteur par défaut et
-la référence de comparaison. Détails M1 : `docs/V2-STRATES-M1.md`.
+(`StrataStore`, `GeologyState`, événements, érosion datée) et par l'hydrologie
+M2 (`computeHydrology`, `HydrologyState`). Le **générateur V2 n'est toujours
+pas implémenté** et M2 n'est pas branché sur `pipeline.js`. Le moteur `legacy`
+reste le moteur par défaut et la référence de comparaison. Détails M1 :
+`docs/V2-STRATES-M1.md` ; détails M2 : `docs/V2-HYDRO-M2.md`.
 
 Ce document définit ce qu'un futur moteur V2 devra respecter pour être
 utilisable sans modifier l'interface tactile, les tests de non-régression ni le
@@ -25,7 +27,7 @@ import {
 
 generateWorld({ seed: "yukon-1901" });                 // legacy (défaut)
 generateWorld({ seed: "yukon-1901", engine: "legacy" }); // explicite
-generateWorld({ seed: "yukon-1901", engine: "v2" });     // lève une erreur (M0/M1)
+generateWorld({ seed: "yukon-1901", engine: "v2" });     // lève une erreur (M0/M1/M2)
 ```
 
 - `DEFAULT_ENGINE` vaut `"legacy"`.
@@ -36,10 +38,11 @@ generateWorld({ seed: "yukon-1901", engine: "v2" });     // lève une erreur (M0
   aux paramètres géologiques**. Les paramètres legacy restent identiques.
 - Le monde retourné porte `world.engine = "legacy" | "v2"`.
 
-En M0 et M1, `engine: "v2"` lève une erreur `Moteur V2 non implémenté` : c'est
-volontaire. M1 fournit les fondations de stockage et d'érosion, mais aucune
-génération complète. Le générateur V2 sera branché dans une mission ultérieure,
-après validation des fondations.
+En M0, M1 et M2, `engine: "v2"` lève une erreur `Moteur V2 non implémenté` :
+c'est volontaire. M1 fournit les fondations de stockage et d'érosion ; M2
+fournit l'hydrologie évolutive, mais aucune génération complète. Le générateur
+V2 sera branché dans une mission ultérieure, après validation du cycle
+géologique.
 
 ---
 
@@ -127,7 +130,7 @@ casser ce contrat.
 Un moteur V2 peut remplacer les 5 couches par des strates datées, mais doit
 fournir un **adaptateur** produisant ces champs pour l'interface actuelle. Une
 future mission d'interface pourra exposer directement les strates, mais ce
-n'est pas dans le périmètre M0/M1.
+n'est pas dans le périmètre M0/M1/M2.
 
 ### 3.5 Audit et bilans
 
@@ -215,7 +218,7 @@ Le rapport indique, pour chaque graine :
 - les erreurs de moteur indisponible ;
 - les comparaisons d'empreintes et le nombre de divergences.
 
-En M0/M1, `v2` est volontairement indisponible. `--strict` échoue donc tant que
+En M0/M1/M2, `v2` est volontairement indisponible. `--strict` échoue donc tant que
 le générateur V2 n'est pas implémenté ; le mode par défaut reste informatif.
 
 ### Tests
@@ -231,7 +234,11 @@ le générateur V2 n'est pas implémenté ; le mode par défaut reste informatif
 - le comparateur d'empreintes ;
 - depuis M1, le stockage dynamique des strates, l'ordre des périodes, la
   surface, l'érosion partielle/complète, les discordances, les budgets et le
-  déterminisme.
+  déterminisme ;
+- depuis M2, le déterminisme hydrologique, les directions et poids MFD,
+  l'absence de cycles, les bassins, la conservation de l'eau, les dépressions
+  ouvertes/fermées/artefacts, le réseau de Strahler et l'historique des
+  captures après modification du relief.
 
 ---
 
@@ -277,3 +284,67 @@ Exclus en M1 :
 - adaptateur legacy → strates synthétiques pour l'interface ;
 - toute modification du gameplay ou de l'interface tactile ;
 - toute modification de la distribution d'or legacy.
+
+---
+
+## 8. Périmètre M2
+
+Inclus :
+
+- `src/v2/hydrology.js` : calcul pur de l'hydrologie à partir d'une surface ;
+  priorité-flood, MFD, récepteur D8 dominant, accumulation, bassins,
+  dépressions, réseau de Strahler, bilan d'eau, métriques, empreintes ;
+- `src/v2/hydrologyState.js` : `HydrologyState` et `diffHydrology` ;
+  recalcul par période, historique, événements `HYDROLOGY` et différences de
+  réseau (chenaux abandonnés, nouveaux, captures) ;
+- `src/v2/constants.js` : `EVENT_TYPE.HYDROLOGY`, `TOLERANCE.water` ;
+- `src/v2/index.js` : exports publics de M2 ;
+- 4 tests V2 supplémentaires, soit 32/32 au total ;
+- documentation `docs/V2-HYDRO-M2.md`.
+
+Contrat public M2 :
+
+```js
+const hydrology = computeHydrology({
+  surface,
+  size,
+  cellMeters,
+  boundary: "open",
+});
+
+const validation = validateHydrology(hydrology);
+
+const state = new HydrologyState({ geology });
+const { hydrology: current, record, recomputed } =
+  state.recompute({ period: 1, reason: "initiale" });
+
+const oldNetwork = state.getNetwork(1);
+const history = state.getHistory();
+const summary = state.snapshot();
+```
+
+Champs stables pour les missions suivantes :
+
+- `surface`, `filled`, `down`, `accum`, `discharge` ;
+- `flowWeights`, `flowDirs`, `basinId`, `basins` ;
+- `depressionId`, `depressionMask`, `depressions`, `lakes` ;
+- `network.mask`, `network.order`, `network.streamClass`,
+  `network.mainStemMask`, `network.secondaryMask`, `network.minorMask` ;
+- `outlets`, `sinks`, `mainOutlet`, `mainSink` ;
+- `balance`, `metrics`, `fingerprint`.
+
+M2 ne fournit pas :
+
+- le transport ou le dépôt de sédiments ;
+- l'érosion de roche mère et la production sédimentaire ;
+- le dépôt automatique de strates ou l'or ;
+- les terrasses, paléochenaux exploitables ou la prospection ;
+- le branchement du générateur V2 dans `src/pipeline.js` ;
+- l'adaptateur legacy → strates pour l'interface ;
+- toute modification du gameplay ou de l'interface tactile ;
+- toute modification de la distribution d'or legacy.
+
+M3 devra modifier la surface via `GeologyState`, appeler
+`HydrologyState.recompute()` après chaque modification, ne pas modifier les
+tableaux hydrologiques en place et définir explicitement les unités de temps et
+de ruissellement avant la production sédimentaire.

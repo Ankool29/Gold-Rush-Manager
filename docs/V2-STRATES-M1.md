@@ -2,8 +2,8 @@
 
 **Statut** : fondations M1 implémentées et testées. Le générateur V2 n'est
 **toujours pas disponible** ; `legacy` reste le moteur par défaut et la
-référence. Aucune hydrologie, sédimentation automatique ni transport d'or V2
-n'est implémenté.
+référence. L'hydrologie M2 est traitée séparément dans `docs/V2-HYDRO-M2.md` ;
+M1 ne contient toujours ni sédimentation automatique ni transport d'or V2.
 
 ---
 
@@ -288,5 +288,6 @@ M1 fournissent déjà :
 - des budgets de matière ;
 - des opérations d'érosion retournant les volumes et l'or à transporter.
 
-M2 devra définir les champs hydrologiques par période, l'ordre des opérations et
-les empreintes de période, sans modifier le générateur legacy.
+M2 a depuis défini les champs hydrologiques par période, l'ordre des opérations
+et les empreintes de période, sans modifier le générateur legacy. Voir
+`docs/V2-HYDRO-M2.md`.

@@ -5,6 +5,9 @@ import { LEGACY_REFERENCE_SEEDS } from "../src/audit/reference.js";
 import {
   StrataStore,
   GeologyState,
+  HydrologyState,
+  computeHydrology,
+  validateHydrology,
   PROCESS,
   LITHO,
   TOLERANCE,
@@ -531,9 +534,240 @@ test("V2 conservation, budgets et déterminisme", () => {
   }
 });
 
+test("V2 hydrologie: déterminisme, directions et réseau cohérents", () => {
+  const size = 9;
+  const surface = makeSurface(size, (x, y) => 10 - x * 0.3 + ((x * 7 + y * 13) % 5) * 0.05);
+  const geology = makeGeologyFromSurface(surface, size);
+  const a = computeHydrology({ surface: geology.surface, size, cellMeters: 1 });
+  const b = computeHydrology({ surface: geology.surface, size, cellMeters: 1 });
+
+  assert.deepEqual(a.fingerprint, b.fingerprint);
+  assert.deepEqual(Array.from(a.down), Array.from(b.down));
+  assert.deepEqual(Array.from(a.basinId), Array.from(b.basinId));
+  assert.deepEqual(a.balance, b.balance);
+  assert.deepEqual(a.network, b.network);
+
+  const validation = validateHydrology(a);
+  assert.ok(validation.ok, JSON.stringify(validation.issues));
+  assert.ok(a.network.mainStemCellCount > 0);
+  assert.ok(a.network.maxOrder >= 1);
+  assert.ok(a.network.channelThreshold >= 1);
+  assert.ok(a.network.mainTerminal >= 0);
+
+  for (let cell = 0; cell < a.cellCount; cell++) {
+    const downstream = a.down[cell];
+    if (downstream < 0) continue;
+    assert.ok(
+      a.filled[downstream] < a.filled[cell],
+      `écoulement non descendant depuis ${cell}`
+    );
+    let weightSum = 0;
+    for (let d = 0; d < 8; d++) weightSum += a.flowWeights[cell * 8 + d];
+    assert.ok(Math.abs(weightSum - 1) <= 1e-6, `poids MFD invalides en ${cell}`);
+  }
+
+  assert.throws(
+    () => computeHydrology({ surface: new Float32Array(4), size: 3 }),
+    /surface/
+  );
+  assert.throws(
+    () => computeHydrology({ surface: new Float32Array(9), size: 3, boundary: "invalid" }),
+    /boundary/
+  );
+  assert.throws(
+    () => computeHydrology({ surface: new Float32Array(9), size: 3, boundary: "closed", outlets: [99] }),
+    /exutoire/
+  );
+});
+
+test("V2 hydrologie: cycles, bassins et conservation sur plusieurs topographies", () => {
+  const size = 9;
+  const surfaces = [
+    makeSurface(size, () => 10),
+    makeSurface(size, (x) => 10 - x * 0.5),
+    makeSurface(size, (x, y) => 10 - x * 0.2 + Math.abs(y - 4) * 0.3),
+    makeSurface(size, (x, y) => 10 - Math.abs(y - 4) * 0.4 - x * 0.1),
+  ];
+
+  for (const surface of surfaces) {
+    const hydrology = computeHydrology({ surface, size, cellMeters: 1 });
+    const validation = validateHydrology(hydrology);
+    assert.ok(validation.ok, JSON.stringify(validation.issues));
+    assert.ok(hydrology.outlets.length > 0);
+    assert.ok(hydrology.basins.length > 0);
+    assert.ok(
+      Math.abs(hydrology.balance.residual) <= Math.max(TOLERANCE.water, hydrology.cellCount * 1e-9),
+      `bilan hydrologique ${hydrology.balance.residual}`
+    );
+    assert.ok(
+      Math.abs(hydrology.balance.outletAccum + hydrology.balance.sinkAccum - hydrology.cellCount) <= 1e-6
+    );
+
+    for (let start = 0; start < hydrology.cellCount; start++) {
+      const seen = new Set();
+      let current = start;
+      while (current >= 0) {
+        assert.ok(!seen.has(current), `cycle détecté depuis ${start}`);
+        seen.add(current);
+        current = hydrology.down[current];
+      }
+    }
+  }
+});
+
+test("V2 hydrologie: dépressions ouvertes, fermées et artefacts", () => {
+  const size = 9;
+  const openSurface = makeSurface(size, (x) => 10 - x * 0.3);
+  for (const [x, y] of [[3, 3], [3, 4], [4, 3], [4, 4]]) {
+    openSurface[y * size + x] -= 2;
+  }
+
+  const open = computeHydrology({ surface: openSurface, size, cellMeters: 1 });
+  const openValidation = validateHydrology(open);
+  assert.ok(openValidation.ok, JSON.stringify(openValidation.issues));
+  const overflow = open.depressions.find((depression) => depression.type === "overflow");
+  assert.ok(overflow, "dépression avec débordement absente");
+  assert.ok(overflow.volume > 0);
+  assert.ok(overflow.spillElevation > open.surface[overflow.cells[0]]);
+  assert.ok(overflow.outletCell != null);
+  assert.equal(open.depressionMask[overflow.cells[0]], 1);
+  assert.equal(open.balance.sinkAccum, 0);
+
+  const closed = computeHydrology({
+    surface: openSurface,
+    size,
+    cellMeters: 1,
+    boundary: "closed",
+  });
+  const closedValidation = validateHydrology(closed);
+  assert.ok(closedValidation.ok, JSON.stringify(closedValidation.issues));
+  const closedDepression = closed.depressions.find((depression) => depression.type === "closed");
+  assert.ok(closedDepression, "dépression fermée absente");
+  assert.equal(closedDepression.outletCell, null);
+  assert.equal(closedDepression.volumeKnown, false);
+  assert.ok(closed.balance.sinkAccum > 0);
+  assert.equal(closed.outlets.length, 0);
+  assert.equal(closed.depressionMask[closedDepression.cells[0]], 1);
+
+  const artifactSurface = makeSurface(size, (x) => 10 - x * 0.3);
+  const centerX = 4;
+  const centerY = 4;
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      if (dx === 0 && dy === 0) continue;
+      artifactSurface[(centerY + dy) * size + centerX + dx] += 1;
+    }
+  }
+  const artifact = computeHydrology({ surface: artifactSurface, size, cellMeters: 1 });
+  assert.ok(artifact.metrics.artifactDepressionCount > 0, "artefact non détecté");
+  assert.ok(
+    artifact.depressions.some(
+      (depression) => depression.type === "artifact" && depression.retainsWater === false
+    )
+  );
+});
+
+test("V2 hydrologie: capture et conservation de l'historique après érosion", () => {
+  const size = 9;
+  const bedrock = makeCaptureBedrock(size);
+  const geology = makeGeologyFromSurface(bedrock, size);
+  const saddle = 3 * size + 3;
+  geology.addDeposit(saddle, {
+    period: 1,
+    process: PROCESS.OVERBANK,
+    litho: LITHO.SILT,
+    thickness: 0.5,
+    porosity: 0.3,
+    goldFine: 0,
+    goldCoarse: 0,
+  });
+
+  const hydrology = new HydrologyState({
+    geology,
+    cellMeters: 1,
+    boundary: "closed",
+    outlets: makeEdgeOutlets(size),
+  });
+  const first = hydrology.recompute({ period: 1, reason: "initiale" });
+  assert.equal(first.recomputed, true);
+  assert.equal(first.record.changes.first, true);
+  assert.equal(hydrology.getHistory().length, 1);
+  assert.ok(Math.abs(first.record.fields.surface[saddle] - 10.2) <= 1e-5);
+
+  const skipped = hydrology.recompute({ period: 1, reason: "répétition" });
+  assert.equal(skipped.recomputed, false);
+  assert.equal(hydrology.getHistory().length, 1);
+
+  geology.erode(saddle, 0.5, { period: 2, reason: "abaissement du col" });
+  const second = hydrology.recompute({ period: 2, reason: "après érosion" });
+  assert.equal(second.recomputed, true);
+  assert.equal(second.record.changes.first, false);
+  assert.equal(hydrology.getHistory().length, 2);
+  assert.ok(second.record.eventId > first.record.eventId);
+  assert.ok(Math.abs(second.record.fields.surface[saddle] - 9.7) <= 1e-5);
+  assert.ok(second.record.changes.changedFlowCellCount > 0);
+  assert.ok(second.record.changes.watershedChangedCellCount > 0);
+  assert.ok(second.record.changes.captureCells.length > 0);
+  assert.notDeepEqual(
+    Array.from(first.record.fields.down),
+    Array.from(second.record.fields.down)
+  );
+  assert.equal(geology.events.get(second.record.eventId).type, EVENT_TYPE.HYDROLOGY);
+  assert.equal(hydrology.getNetwork(1), first.record);
+  assert.equal(hydrology.getNetwork(2), second.record);
+  const validation = hydrology.validate();
+  assert.ok(validation.ok, JSON.stringify(validation.issues));
+
+  const alternative = new HydrologyState({
+    geology,
+    cellMeters: 1,
+    boundary: "closed",
+    outlets: makeEdgeOutlets(size),
+  });
+  alternative.recompute({ period: 1 });
+  const changedOptions = alternative.recompute({ period: 1, boundary: "open" });
+  assert.equal(changedOptions.recomputed, true);
+});
+
 function makeGeologyState(size) {
   const bedrockTop = new Float32Array(size * size).fill(100);
   return new GeologyState({ size, cellMeters: 4, bedrockTop });
+}
+
+function makeSurface(size, fn) {
+  const surface = new Float32Array(size * size);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      surface[y * size + x] = fn(x, y);
+    }
+  }
+  return surface;
+}
+
+function makeGeologyFromSurface(surface, size, cellMeters = 1) {
+  return new GeologyState({
+    size,
+    cellMeters,
+    bedrockTop: Float32Array.from(surface),
+  });
+}
+
+function makeEdgeOutlets(size) {
+  const outlets = [];
+  for (let y = 0; y < size; y++) {
+    outlets.push(y * size);
+    outlets.push(y * size + size - 1);
+  }
+  return outlets;
+}
+
+function makeCaptureBedrock(size) {
+  return makeSurface(size, (x, y) => {
+    let z = 10 - x * 0.1;
+    if (x === 3) z += 1.5;
+    if (x === 3 && y === 3) z = 9.7;
+    return z;
+  });
 }
 
 function addThreeStrata(state, cell) {

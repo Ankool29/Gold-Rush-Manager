@@ -15,6 +15,7 @@ limites connues.
 | GÉO-02B | Conception d'un générateur géologique chronologique | Terminé (conception validée par M0) |
 | GÉO-02C / M0 | Référence legacy, sélection legacy/v2 et outils de comparaison | Terminé |
 | GÉO-02D / M1 | Fondations du sous-sol chronologique V2 (strates, état, érosion datée) | Terminé |
+| GÉO-02E / M2 | Hydrologie évolutive V2 (MFD, dépressions, bassins, réseau, historique) | En cours (implémentation testée, validation à faire) |
 | H-01 | Harnais de développement (règles, décisions, historique, commandes) | Terminé |
 
 ## GÉO-01 — Générateur géologique de placers
@@ -185,6 +186,37 @@ sur les 5 graines ; générateur V2 toujours indisponible.
   érosion sont retirés. `audit/legacy-reference.json` n'a pas été régénéré
   (SHA-256 inchangé).
 
+## GÉO-02E / M2 — Hydrologie évolutive V2
+
+**Statut** : implémentation terminée et testée localement, en attente de
+validation utilisateur. 32/32 tests ; empreintes legacy strictement identiques
+sur les 5 graines ; générateur V2 toujours indisponible.
+
+- `src/v2/hydrology.js` : `computeHydrology` et `validateHydrology` ;
+  priorité-flood, MFD avec récepteur D8 dominant, accumulation, bassins,
+  dépressions, réseau de Strahler, bilan d'eau, métriques et empreintes.
+- `src/v2/hydrologyState.js` : `HydrologyState` et `diffHydrology` ; recalcul
+  par période, événements `HYDROLOGY`, historique des champs hydrologiques et
+  différences de réseau (chenaux abandonnés, nouveaux, captures).
+- `src/v2/constants.js` : `EVENT_TYPE.HYDROLOGY` et `TOLERANCE.water`.
+- `src/v2/index.js` : exports publics de l'hydrologie M2.
+- Modes de bord : `open` par défaut (toutes les cellules de bord sont des
+  exutoires) ou `closed` avec exutoires explicites ; les puits de bord du mode
+  fermé sont du stockage de bord, pas des dépressions.
+- Dépressions classées `overflow`, `closed` ou `artifact` ; volume calculé
+  pour les dépressions ouvertes, inconnu pour les fermées sans exutoire.
+- Réseau : seuil par défaut `max(4, floor(cellCount / 1024))`, ordre de
+  Strahler, classes tronc/secondaire/mineur.
+- 4 tests V2 ajoutés : déterminisme et directions ; cycles, bassins et
+  conservation sur plusieurs topographies ; dépressions ouvertes/fermées/
+  artefacts ; capture et historique après dépôt puis érosion.
+- Documentation : `docs/V2-HYDRO-M2.md` ; contrat `docs/INTERFACE-V2.md`
+  actualisé.
+- Limites : pas de transport sédimentaire, pas de dépôt automatique, pas d'or,
+  pas de terrasses/prospection, pas de boucle complète ni de branchement V2.
+  Performances mesurées localement sur 256 × 256 (~195 ms de calcul), à
+  revérifier sur Android. `audit/legacy-reference.json` non régénéré.
+
 ## H-01 — Harnais de développement
 
 **Statut** : terminé.
@@ -197,15 +229,14 @@ sur les 5 graines ; générateur V2 toujours indisponible.
 
 ## Prochaines étapes suggérées
 
-1. Valider M1 : structures, érosion datée, budgets et documentation
-   (`docs/V2-STRATES-M1.md`), avec les 28 tests et les 5 graines legacy.
-2. Lancer M2 une fois M1 validé : hydrologie évolutive, sans brancher encore le
-   générateur V2 sur `pipeline.js`.
-3. Enchaîner M3 à M7 une mission à la fois, avec validation et comparaison A/B
-   à chaque étape.
-4. Définir l'adaptateur legacy → strates synthétiques avant toute exposition
+1. Valider M2 : hydrologie évolutive, dépressions, réseau et historique
+   (`docs/V2-HYDRO-M2.md`), avec les 32 tests et les 5 graines legacy.
+2. Enchaîner M3 à M7 une mission à la fois, avec validation et comparaison A/B
+   à chaque étape ; ne pas brancher le générateur V2 sur `pipeline.js` avant la
+   fin du cycle.
+3. Définir l'adaptateur legacy → strates synthétiques avant toute exposition
    des strates dans l'interface.
-5. Revalider le rendu tactile sur Android après les changements d'affichage
+4. Revalider le rendu tactile sur Android après les changements d'affichage
    de GÉO-01B et les futures modifications géologiques.
-6. Préparer le futur système de connaissance du joueur au-dessus de
+5. Préparer le futur système de connaissance du joueur au-dessus de
    `pipeline.js` (lecture seule via `getColumn()`).

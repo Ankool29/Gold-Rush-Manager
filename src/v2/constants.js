@@ -44,6 +44,7 @@ export const EVENT_TYPE = Object.freeze({
   DEPOSIT: "deposit",
   EROSION: "erosion",
   UNCONFORMITY: "unconformity",
+  HYDROLOGY: "hydrology",
 });
 
 export const TOLERANCE = Object.freeze({
@@ -52,5 +53,6 @@ export const TOLERANCE = Object.freeze({
   gold: 1e-4,
   volume: 1e-3,
   porosity: 1e-6,
+  water: 1e-6,
   relative: 1e-6,
 });

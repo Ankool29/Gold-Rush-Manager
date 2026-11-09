@@ -3,9 +3,10 @@
 **Projet** : Gold Rush Manager — générateur de placers aurifères
 **Version de référence** : prototype GÉO-01 / 0.1.0, après audits GÉO-01A,
 GÉO-01B et GÉO-02A.
-**Statut** : conception validée par GÉO-02C/M0. Les fondations M1 sont
-réalisées (GÉO-02D/M1) ; le générateur V2 n'est pas implémenté et le générateur
-legacy reste la référence.
+**Statut** : conception validée par GÉO-02C/M0. Les fondations M1
+(GÉO-02D/M1) et l'hydrologie M2 (GÉO-02E/M2) sont réalisées et testées
+localement ; le générateur V2 n'est pas implémenté et le générateur legacy reste
+la référence.
 **Objectif** : remplacer progressivement l'assemblage actuel de chenaux
 indépendants par une **succession de périodes géologiques héritées**, avec
 conservation de l'histoire dans le sous-sol, bilans de matière et gisements
@@ -435,11 +436,19 @@ Chaque mission est indépendante, testable et conserve la référence legacy.
 
 ### M2 — Hydrologie évolutive
 
-- Remplacer D8 par D∞/MFD, ajouter lacs/dépressions et extraction du réseau.
-- Réutiliser la priorité-flood ; conserver les métriques de connectivité.
-- Tests : réseau acyclique, exutoire, fraction de dépressions, cohérence
-  tronc/vallée.
-- Comparaison A/B des empreintes hydro.
+- Réalisé en GÉO-02E/M2 : `computeHydrology`, `HydrologyState` et
+  `diffHydrology` dans `src/v2/`.
+- Priorité-flood, MFD avec récepteur D8 dominant, accumulation, bassins,
+  dépressions classées (`overflow`, `closed`, `artifact`), réseau de Strahler
+  et bilan d'eau.
+- Modes de bord `open` (défaut) ou `closed` avec exutoires explicites ;
+  historique des réseaux par période et différences de captures.
+- Tests : déterminisme, directions, absence de cycles, bassins, conservation
+  de l'eau, dépressions, réseau et historique après modification du relief.
+- Limites : pas de transport sédimentaire, de dépôt automatique, d'or, de
+  terrasses ni de branchement V2. Détails : `docs/V2-HYDRO-M2.md`.
+- Comparaison A/B des empreintes hydro : à faire lors du branchement du
+  générateur V2.
 
 ### M3 — Érosion et production sédimentaire
 
@@ -557,5 +566,5 @@ voxels 3D coûteux et sans physique inutilement lourde.
 
 La mise en œuvre doit être **progressive** (M0–M7), avec conservation du
 générateur legacy et comparaison A/B à chaque étape. La conception a été
-validée par M0 et les fondations M1 sont réalisées ; les étapes M2 à M7 restent
-à réaliser une par une.
+validée par M0 ; les fondations M1 et l'hydrologie M2 sont réalisées ; les
+étapes M3 à M7 restent à réaliser une par une.
