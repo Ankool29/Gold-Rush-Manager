@@ -17,7 +17,8 @@ limites connues.
 | GÉO-02D / M1 | Fondations du sous-sol chronologique V2 (strates, état, érosion datée) | Terminé |
 | GÉO-02E / M2 | Hydrologie évolutive V2 (MFD, dépressions, bassins, réseau, historique) | Terminé (32/32) |
 | GÉO-02F / M3 | Érosion géologique et production de sédiments V2 | Terminé (implémentation testée, validation à faire) |
-| GÉO-02G / M4 | Transport, tri et dépôt chronologique des sédiments V2 | Terminé (implémentation testée, validation à faire) |
+| GÉO-02G / M4 | Transport, tri et dépôt chronologique des sédiments V2 | Terminé (validé) |
+| GÉO-02H / M5 | Paléochenaux et terrasses alluviales V2 | Terminé (implémentation testée, validation à faire) |
 | H-01 | Harnais de développement (règles, décisions, historique, commandes) | Terminé |
 
 ## GÉO-01 — Générateur géologique de placers
@@ -258,9 +259,9 @@ sur les 5 graines ; générateur V2 toujours indisponible.
 
 ## GÉO-02G / M4 — Transport, tri et dépôt chronologique des sédiments V2
 
-**Statut** : implémentation terminée et testée localement, en attente de
-validation utilisateur. 49/49 tests ; empreintes legacy strictement identiques
-sur les 5 graines ; générateur V2 toujours indisponible.
+**Statut** : implémentation terminée, validée. 49/49 tests à la clôture ;
+empreintes legacy strictement identiques sur les 5 graines ; générateur V2
+toujours indisponible.
 
 - `src/v2/sedimentTransport.js` : `computeTransportCapacity` et
   `routeSediment` ; capacité dépendante du débit, de la pente et de la classe
@@ -296,6 +297,46 @@ sur les 5 graines ; générateur V2 toujours indisponible.
   nombre de strates, reprise nécessitant `processedCount`, performances Android
   non mesurées. `audit/legacy-reference.json` non régénéré.
 
+## GÉO-02H / M5 — Paléochenaux et terrasses alluviales V2
+
+**Statut** : implémentation terminée et testée localement, en attente de
+validation utilisateur. 61/61 tests ; empreintes legacy strictement identiques
+sur les 5 graines ; générateur V2 toujours indisponible.
+
+- `src/v2/geomorphology.js` : `detectAbandonedReaches`,
+  `describePaleochannelCells`, `analyzePaleochannelPreservation`,
+  `detectTerraceCandidates`, `analyzeTerracePreservation`,
+  `collectChannelBody`, `collectTerraceSurface`, `isActive` et
+  `summarizeStrata`.
+- `src/v2/geomorphologyState.js` : `GeomorphologyState` ; analyse par période,
+  analyse complète, rafraîchissement, requêtes de paléochenaux/terrasses,
+  instantané et validation.
+- `src/v2/hydrologyState.js` : `discharge` conservé dans les champs
+  d'historique pour comparer les périodes.
+- `src/v2/constants.js` : événements de paléochenal/terrasse, statuts
+  géomorphologiques, types de terrasse, défauts et tolérances M5.
+- Modèle : abandon détecté entre deux périodes finales de l'hydrologie réelle ;
+  seuil de débit résiduel, longueur minimale de 3 cellules et changement de
+  flux obligatoire ; distinction capture/avulsion.
+- Conservation : corps `CHANNEL`/`BAR`, axes, géométrie, périodes d'activité et
+  d'abandon, enfouissement calculé depuis les colonnes, érosion partielle ou
+  complète, réactivation et recoupement.
+- Terrasses : anciennes surfaces `CHANNEL`/`BAR`/`OVERBANK`, hauteur relative
+  par rapport au chenal actif, types érosion/accumulation/mixte, altitude, âge
+  et relation avec les strates.
+- Préparation M6 : cellules de gravier, contact roche mère, épaisseur du corps,
+  or fin/grossier, strates de remplissage et de couverture.
+- 12 tests V2 ajoutés : historique synthétique, historique hydrologique réel,
+  chenal resté actif, seuils, enfouissement, érosion/destruction, réactivation/
+  chronologie, terrasses, champs M6 et conservation, déterminisme/idempotence,
+  rafraîchissement, validation/erreurs/historique vide.
+- Documentation : `docs/V2-PALEO-M5.md` ; contrat `docs/INTERFACE-V2.md`
+  actualisé.
+- Limites : composantes 8-connexes, pas de migration latérale explicite, pas de
+  remobilisation ni de concentration préférentielle de l'or (M6), fusion
+  possible de terrasses à altitude identique, pas de branchement V2 ni
+  d'interface. `audit/legacy-reference.json` non régénéré.
+
 ## H-01 — Harnais de développement
 
 **Statut** : terminé.
@@ -308,9 +349,9 @@ sur les 5 graines ; générateur V2 toujours indisponible.
 
 ## Prochaines étapes suggérées
 
-1. Valider M4 : transport, tri, dépôt chronologique, strates et bilans
-   (`docs/V2-SEDIMENTATION-M4.md`), avec les 49 tests et les 5 graines legacy.
-2. Enchaîner M5 à M7 une mission à la fois, avec validation et comparaison A/B
+1. Valider M5 : paléochenaux, terrasses, enfouissement, réactivation et
+   champs M6 (`docs/V2-PALEO-M5.md`), avec les 61 tests et les 5 graines legacy.
+2. Enchaîner M6 à M7 une mission à la fois, avec validation et comparaison A/B
    à chaque étape ; ne pas brancher le générateur V2 sur `pipeline.js` avant la
    fin du cycle.
 3. Définir l'adaptateur legacy → strates synthétiques avant toute exposition

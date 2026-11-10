@@ -127,6 +127,7 @@ export class HydrologyState {
             filled: hydrology.filled,
             down: hydrology.down,
             accum: hydrology.accum,
+            discharge: hydrology.discharge,
             basinId: hydrology.basinId,
             depressionId: hydrology.depressionId,
             networkMask: hydrology.network.mask,

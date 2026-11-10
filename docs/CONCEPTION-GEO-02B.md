@@ -4,9 +4,10 @@
 **Version de référence** : prototype GÉO-01 / 0.1.0, après audits GÉO-01A,
 GÉO-01B et GÉO-02A.
 **Statut** : conception validée par GÉO-02C/M0. Les fondations M1
-(GÉO-02D/M1), l'hydrologie M2 (GÉO-02E/M2), l'érosion M3 (GÉO-02F/M3) et la
-sédimentation M4 (GÉO-02G/M4) sont réalisées et testées localement ; le
-générateur V2 n'est pas implémenté et le générateur legacy reste la référence.
+(GÉO-02D/M1), l'hydrologie M2 (GÉO-02E/M2), l'érosion M3 (GÉO-02F/M3), la
+sédimentation M4 (GÉO-02G/M4) et la géomorphologie M5 (GÉO-02H/M5) sont
+réalisées et testées localement ; le générateur V2 n'est pas implémenté et le
+générateur legacy reste la référence.
 **Objectif** : remplacer progressivement l'assemblage actuel de chenaux
 indépendants par une **succession de périodes géologiques héritées**, avec
 conservation de l'histoire dans le sous-sol, bilans de matière et gisements
@@ -496,9 +497,30 @@ Chaque mission est indépendante, testable et conserve la référence legacy.
 
 ### M5 — Chenaux, terrasses et paléochenaux
 
-- Migration/avulsion, abandon, terrasses, enfouissement.
-- Empreintes d'événements et requêtes de paléochenaux.
-- Tests : fraction de terrasses, pentes de risers, chevauchement, enfouissement.
+- Réalisé en GÉO-02H/M5 : `detectAbandonedReaches`,
+  `describePaleochannelCells`, `analyzePaleochannelPreservation`,
+  `detectTerraceCandidates`, `analyzeTerracePreservation`,
+  `collectChannelBody`, `collectTerraceSurface` et `GeomorphologyState` dans
+  `src/v2/`.
+- Abandon déduit de deux périodes finales de l'hydrologie réelle : débit
+  résiduel, longueur minimale et changement de flux obligatoire ; distinction
+  capture/avulsion.
+- Corps de paléochenal fondé sur les strates `CHANNEL`/`BAR`, avec axe,
+  géométrie, périodes d'activité, enfouissement calculé depuis les colonnes,
+  érosion partielle ou complète, réactivation et recoupement.
+- Terrasses issues des anciennes surfaces alluvionnaires `CHANNEL`/`BAR`/
+  `OVERBANK`, avec hauteur relative par rapport au chenal actif et types
+  érosion/accumulation/mixte.
+- Préparation M6 : cellules de gravier, contact roche mère, épaisseur du corps,
+  or fin/grossier, strates de remplissage/couverture et phases de remaniement.
+- Tests : détection synthétique et hydrologie réelle, chenal resté actif,
+  seuils, enfouissement, érosion/destruction, réactivation/chronologie,
+  terrasses, conservation matière/or, déterminisme, rafraîchissement,
+  validation et historique vide.
+- Limites : composantes 8-connexes, pas de migration latérale explicite, pas de
+  remobilisation ni de concentration préférentielle de l'or (M6), fusion
+  possible de terrasses à altitude identique, pas de branchement V2.
+  Détails : `docs/V2-PALEO-M5.md`.
 
 ### M6 — Cycle de l'or couplé
 
@@ -598,6 +620,6 @@ voxels 3D coûteux et sans physique inutilement lourde.
 
 La mise en œuvre doit être **progressive** (M0–M7), avec conservation du
 générateur legacy et comparaison A/B à chaque étape. La conception a été
-validée par M0 ; les fondations M1, l'hydrologie M2, l'érosion M3 et la
-sédimentation M4 sont réalisées ; les étapes M5 à M7 restent à réaliser une par
-une.
+validée par M0 ; les fondations M1, l'hydrologie M2, l'érosion M3, la
+sédimentation M4 et la géomorphologie M5 sont réalisées ; les étapes M6 et M7
+restent à réaliser une par une.

@@ -52,7 +52,9 @@ Depuis M4, ils vérifient aussi la capacité débit/pente/granulométrie, le rou
 sur le réseau réel, le tri fin/grossier, les dépôts de faible énergie, les lacs
 et bassins fermés, les strates datées, la conservation matière/or avec exports
 et stocks en transit, le recalcul hydrologique après dépôt et le déterminisme
-multi-topographies.
+multi-topographies. Depuis M5, ils couvrent en plus les paléochenaux, les
+captures/avulsions, l'enfouissement, la préservation, les réactivations, les
+terrasses d'accumulation/érosion et les champs préparatoires à M6.
 
 ## Moteurs legacy / V2
 
@@ -61,18 +63,20 @@ Le moteur `legacy` reste le moteur par défaut et la référence géologique.
 ```js
 generateWorld({ seed: "yukon-1901" });                    // legacy
 generateWorld({ seed: "yukon-1901", engine: "legacy" });  // explicite
-generateWorld({ seed: "yukon-1901", engine: "v2" });      // erreur (M0 à M4)
+generateWorld({ seed: "yukon-1901", engine: "v2" });      // erreur (M0 à M5)
 ```
 
 Le générateur V2 n'est pas implémenté : `src/v2/generator.js` est un stub
 volontaire. Les fondations M1 (`StrataStore`, `GeologyState`, événements,
 érosion datée), l'hydrologie M2 (`computeHydrology`, `HydrologyState`),
-l'érosion M3 (`computeErosionPlan`, `ErosionState`, `SedimentLedger`) et la
+l'érosion M3 (`computeErosionPlan`, `ErosionState`, `SedimentLedger`), la
 sédimentation M4 (`SedimentationState`, `SedimentTransportLedger`,
-`routeSediment`) sont disponibles dans `src/v2/` mais ne sont pas branchées sur
-la génération. Le contrat V2 est décrit dans `docs/INTERFACE-V2.md`, les détails
+`routeSediment`) et la géomorphologie M5 (`GeomorphologyState`, paléochenaux,
+terrasses) sont disponibles dans `src/v2/` mais ne sont pas branchées sur la
+génération. Le contrat V2 est décrit dans `docs/INTERFACE-V2.md`, les détails
 M1 dans `docs/V2-STRATES-M1.md`, M2 dans `docs/V2-HYDRO-M2.md`, M3 dans
-`docs/V2-EROSION-M3.md` et M4 dans `docs/V2-SEDIMENTATION-M4.md`.
+`docs/V2-EROSION-M3.md`, M4 dans `docs/V2-SEDIMENTATION-M4.md` et M5 dans
+`docs/V2-PALEO-M5.md`.
 
 Référence et comparaison :
 
@@ -114,16 +118,17 @@ src/
   v2/      generator.js (stub V2), constants.js, events.js, strataStore.js,
            geologyState.js, hydrology.js, hydrologyState.js, erosion.js,
            erosionState.js, sedimentLedger.js, sedimentTransport.js,
-           transportLedger.js, sedimentationState.js, index.js
-           (fondations M1, hydrologie M2, érosion M3 et sédimentation M4,
-           non branchées)
+           transportLedger.js, sedimentationState.js, geomorphology.js,
+           geomorphologyState.js, index.js
+           (fondations M1, hydrologie M2, érosion M3, sédimentation M4 et
+           géomorphologie M5, non branchées)
   engines.js (registre legacy/v2), pipeline.js (sélecteur et point d'entrée)
   ui/      main.js, mapView.js, layers.js, columnView.js
 tools/     generate-reference.js, compare-engines.js
 tests/     run_tests.js
 audit/     audit-report.json, legacy-reference.json (5 graines)
 docs/      INTERFACE-V2.md, V2-STRATES-M1.md, V2-HYDRO-M2.md,
-           V2-EROSION-M3.md, V2-SEDIMENTATION-M4.md,
+           V2-EROSION-M3.md, V2-SEDIMENTATION-M4.md, V2-PALEO-M5.md,
            CONCEPTION-GEO-02B.md, AUDIT-GEO-02A.md
 ```
 

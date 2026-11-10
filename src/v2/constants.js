@@ -50,6 +50,11 @@ export const EVENT_TYPE = Object.freeze({
   HYDROLOGY: "hydrology",
   SEDIMENT_TRANSPORT: "sedimentTransport",
   SEDIMENT_EXPORT: "sedimentExport",
+  PALEOCHANNEL: "paleochannel",
+  PALEOCHANNEL_REACTIVATION: "paleochannelReactivation",
+  PALEOCHANNEL_DESTRUCTION: "paleochannelDestruction",
+  TERRACE: "terrace",
+  TERRACE_DESTRUCTION: "terraceDestruction",
 });
 
 export const MATERIAL = Object.freeze({
@@ -114,6 +119,38 @@ export const TRANSPORT_STATUS_NAMES = Object.freeze({
   [TRANSPORT_STATUS.IN_TRANSIT]: "en transit",
   [TRANSPORT_STATUS.DEPOSITED]: "déposé",
   [TRANSPORT_STATUS.EXPORTED]: "exporté",
+});
+
+export const GEOMORPHIC_STATUS = Object.freeze({
+  ACTIVE: 0,
+  VISIBLE: 1,
+  BURIED: 2,
+  PARTIAL: 3,
+  RECUT: 4,
+  REACTIVATED: 5,
+  DESTROYED: 6,
+});
+
+export const GEOMORPHIC_STATUS_NAMES = Object.freeze({
+  [GEOMORPHIC_STATUS.ACTIVE]: "actif",
+  [GEOMORPHIC_STATUS.VISIBLE]: "visible",
+  [GEOMORPHIC_STATUS.BURIED]: "enfoui",
+  [GEOMORPHIC_STATUS.PARTIAL]: "partiel",
+  [GEOMORPHIC_STATUS.RECUT]: "recoupé",
+  [GEOMORPHIC_STATUS.REACTIVATED]: "réactivé",
+  [GEOMORPHIC_STATUS.DESTROYED]: "détruit",
+});
+
+export const TERRACE_TYPE = Object.freeze({
+  EROSION: 0,
+  ACCUMULATION: 1,
+  MIXED: 2,
+});
+
+export const TERRACE_TYPE_NAMES = Object.freeze({
+  [TERRACE_TYPE.EROSION]: "érosion",
+  [TERRACE_TYPE.ACCUMULATION]: "accumulation",
+  [TERRACE_TYPE.MIXED]: "mixte",
 });
 
 export const MATERIAL_PROPERTIES = Object.freeze({
@@ -214,6 +251,25 @@ export const SEDIMENTATION_DEFAULTS = Object.freeze({
   lowEnergyThreshold: 0.5,
 });
 
+export const GEOMORPHOLOGY_DEFAULTS = Object.freeze({
+  minAbandonedReachLength: 3,
+  maxResidualDischargeFraction: 0.5,
+  requireFlowChange: true,
+  minActiveFraction: 0.5,
+  mergeOverlapFraction: 0.5,
+  reactivationFraction: 0.5,
+  terraceMinRiserHeight: 0.2,
+  terraceMinAlluvialThickness: 0.1,
+  terraceSurfaceTolerance: 0.15,
+  terraceMinCells: 1,
+  terraceSearchRadius: 2,
+  surfacePreservationTolerance: 0.25,
+  maxSurfaceErosion: 0.5,
+  coverVisibilityTolerance: 0.05,
+  minBodyThickness: 1e-4,
+  contactTolerance: 0.05,
+});
+
 export const EROSION_DEFAULTS = Object.freeze({
   baseDepth: 0.5,
   maxDepthPerPeriod: 2,
@@ -238,4 +294,5 @@ export const TOLERANCE = Object.freeze({
   porosity: 1e-6,
   water: 1e-6,
   relative: 1e-6,
+  geomorphology: 1e-4,
 });

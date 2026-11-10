@@ -1,9 +1,9 @@
 # Transport, tri et dépôt chronologique des sédiments V2 — GÉO-02G / M4
 
-**Statut** : implémentation M4 terminée et testée localement, en attente de
-validation utilisateur. Le générateur V2 n'est **toujours pas disponible** ;
-`legacy` reste le moteur par défaut et la référence. M4 n'est pas branché sur
-`src/pipeline.js` et ne modifie ni le gameplay ni l'interface tactile.
+**Statut** : implémentation M4 terminée, validée. Le générateur V2 n'est
+**toujours pas disponible** ; `legacy` reste le moteur par défaut et la
+référence. M4 n'est pas branché sur `src/pipeline.js` et ne modifie ni le
+gameplay ni l'interface tactile.
 
 ---
 

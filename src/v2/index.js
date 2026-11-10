@@ -14,10 +14,27 @@ export { SedimentTransportLedger } from "./transportLedger.js";
 export { computeTransportCapacity, routeSediment } from "./sedimentTransport.js";
 export { SedimentationState } from "./sedimentationState.js";
 export {
+  analyzePaleochannelPreservation,
+  analyzeTerracePreservation,
+  collectChannelBody,
+  collectTerraceSurface,
+  describePaleochannelCells,
+  detectAbandonedReaches,
+  detectTerraceCandidates,
+  isActive,
+  summarizeStrata,
+} from "./geomorphology.js";
+export { GeomorphologyState } from "./geomorphologyState.js";
+export {
   EROSION_DEFAULTS,
   EROSION_MECHANISM,
   EROSION_MECHANISM_NAMES,
   EVENT_TYPE,
+  GEOMORPHIC_STATUS,
+  GEOMORPHIC_STATUS_NAMES,
+  GEOMORPHOLOGY_DEFAULTS,
+  TERRACE_TYPE,
+  TERRACE_TYPE_NAMES,
   SEDIMENTATION_DEFAULTS,
   GRAIN_CLASS,
   GRAIN_CLASS_NAMES,

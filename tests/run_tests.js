@@ -15,15 +15,18 @@ import {
   SedimentLedger,
   SedimentTransportLedger,
   SedimentationState,
+  GeomorphologyState,
   computeTransportCapacity,
   routeSediment,
   EROSION_DEFAULTS,
   EROSION_MECHANISM,
+  GEOMORPHIC_STATUS,
   GRAIN_CLASS,
   MATERIAL,
   PROCESS,
   LITHO,
   SEDIMENTATION_DEFAULTS,
+  TERRACE_TYPE,
   TOLERANCE,
   TRANSPORT_MODE,
   TRANSPORT_STATUS,
@@ -1922,6 +1925,421 @@ test("V2 sédimentation M4: historique et interface M5", () => {
   assert.equal(stratum.period, 2);
 });
 
+test("V2 géomorphologie M5: détecte un paléochenal abandonné depuis l'historique hydrologique", () => {
+  const { state, geology, cells } = makeM5Scenario();
+  const result = state.analyzePeriod({ period: 2 });
+
+  assert.equal(result.createdPaleochannels, 1);
+  assert.equal(result.createdTerraces, 1);
+  const paleochannels = state.getPaleochannels();
+  assert.equal(paleochannels.length, 1);
+  const paleochannel = paleochannels[0];
+  assert.deepEqual(paleochannel.cells, cells);
+  assert.deepEqual(paleochannel.path, cells);
+  assert.equal(paleochannel.area, 3);
+  assert.equal(paleochannel.length, 2);
+  assert.equal(paleochannel.width, 1.5);
+  assert.deepEqual(paleochannel.centroid, { x: 1, y: 2 });
+  assert.equal(paleochannel.activeFrom, 1);
+  assert.equal(paleochannel.activeTo, 1);
+  assert.equal(paleochannel.abandonedPeriod, 2);
+  assert.equal(paleochannel.age, 1);
+  assert.equal(paleochannel.cause, "capture");
+  assert.equal(paleochannel.status, GEOMORPHIC_STATUS.VISIBLE);
+  assert.equal(paleochannel.preservation, "preserved");
+  assert.equal(paleochannel.preservedFraction, 1);
+  assert.equal(paleochannel.bodyEventIds.length, 3);
+  assert.deepEqual(paleochannel.gravelCells, cells);
+  assert.deepEqual(paleochannel.bedrockContactCells, cells);
+  assert.equal(paleochannel.bodyTopAltitude, 2);
+  assert.equal(paleochannel.bodyBottomAltitude, 0);
+  assert.equal(paleochannel.bodyThickness, 2);
+  assert.equal(paleochannel.goldFine, 3);
+  assert.equal(paleochannel.goldCoarse, 1.5);
+
+  const event = geology.events.get(paleochannel.eventId);
+  assert.ok(event);
+  assert.equal(event.type, EVENT_TYPE.PALEOCHANNEL);
+  assert.equal(event.period, 2);
+  assert.equal(event.cause, "capture");
+  assert.deepEqual(event.cells, cells);
+  assert.ok(event.flowChangedCells.includes(10));
+  assert.ok(event.basinChangedCells.includes(10));
+  assert.ok(state.validate().ok, JSON.stringify(state.validate().issues));
+});
+
+test("V2 géomorphologie M5: s'intègre à l'historique hydrologique réel", () => {
+  const size = 7;
+  const geology = makeGeologyFromSurface(makePlanarSurface(size, 0.2), size, 1);
+  const hydrology = new HydrologyState({ geology, channelThreshold: 5 });
+  hydrology.recompute({ period: 1, reason: "initiale" });
+  const activeBefore = Array.from(hydrology.current.network.mask)
+    .map((value, cell) => (value ? cell : -1))
+    .filter((cell) => cell >= 0);
+  assert.equal(activeBefore.length, 3);
+  for (const cell of activeBefore) {
+    geology.addDeposit(cell, {
+      period: 1,
+      process: PROCESS.CHANNEL,
+      litho: LITHO.GRAVEL,
+      thickness: 1,
+      porosity: 0.2,
+      goldFine: 1,
+      goldCoarse: 0.5,
+    });
+  }
+  for (let y = 0; y < size; y++) {
+    geology.addDeposit(y * size + 3, {
+      period: 2,
+      process: PROCESS.OVERBANK,
+      litho: LITHO.SILT,
+      thickness: 5,
+      porosity: 0.3,
+    });
+  }
+  hydrology.recompute({ period: 2, reason: "avulsion" });
+
+  const state = new GeomorphologyState({ geology, hydrology });
+  const result = state.analyzePeriod({ period: 2 });
+  assert.equal(result.createdPaleochannels, 1);
+  const paleochannel = state.getPaleochannels()[0];
+  assert.deepEqual(paleochannel.cells, activeBefore);
+  assert.equal(paleochannel.activeFrom, 1);
+  assert.equal(paleochannel.abandonedPeriod, 2);
+  assert.equal(paleochannel.cause, "avulsion");
+  assert.equal(paleochannel.status, GEOMORPHIC_STATUS.VISIBLE);
+  assert.equal(paleochannel.bodyEventIds.length, 3);
+  assert.equal(paleochannel.goldFine, 3);
+  assert.equal(paleochannel.goldCoarse, 1.5);
+  assert.ok(paleochannel.flowChangedCells.length > 0);
+  assert.ok(state.validate().ok, JSON.stringify(state.validate().issues));
+});
+
+test("V2 géomorphologie M5: ne classe pas un cours d'eau resté actif", () => {
+  const { state, geology, cells } = makeM5Scenario({
+    p2Active: [10, 11, 12],
+    p2DischargeValue: 8,
+    p2DownOverrides: { 10: 11, 11: 12, 12: -1 },
+    p2BasinOverrides: {},
+  });
+  const result = state.analyzePeriod({ period: 2 });
+
+  assert.equal(result.createdPaleochannels, 0);
+  assert.equal(state.getPaleochannels().length, 0);
+  assert.equal(state.getTerraces().length, 0);
+  assert.equal(
+    geology.events.all().filter((event) => event.type === EVENT_TYPE.PALEOCHANNEL)
+      .length,
+    0
+  );
+  assert.ok(state.validate().ok);
+});
+
+test("V2 géomorphologie M5: respecte les seuils de débit, longueur et changement de flux", () => {
+  const residual = makeM5Scenario({
+    p2Active: [],
+    p2DischargeOverrides: { 10: 10, 11: 10, 12: 10 },
+  });
+  residual.state.analyzePeriod({ period: 2 });
+  assert.equal(residual.state.getPaleochannels().length, 0);
+
+  const shortReach = makeM5Scenario({ cells: [10, 11] });
+  shortReach.state.analyzePeriod({ period: 2 });
+  assert.equal(shortReach.state.getPaleochannels().length, 0);
+
+  const noFlowChange = makeM5Scenario({
+    p2DownOverrides: { 10: 11, 11: 12, 12: -1 },
+    p2BasinOverrides: {},
+  });
+  noFlowChange.state.analyzePeriod({ period: 2 });
+  assert.equal(noFlowChange.state.getPaleochannels().length, 0);
+});
+
+test("V2 géomorphologie M5: calcule l'enfouissement depuis les strates", () => {
+  const { state } = makeM5Scenario({ coverThickness: 1 });
+  state.analyzePeriod({ period: 2 });
+
+  const paleochannel = state.getPaleochannels()[0];
+  assert.equal(paleochannel.status, GEOMORPHIC_STATUS.BURIED);
+  assert.equal(paleochannel.preservation, "preserved");
+  assert.ok(Math.abs(paleochannel.burialDepth - 1) <= TOLERANCE.altitude);
+  assert.ok(Math.abs(paleochannel.maxBurialDepth - 1) <= TOLERANCE.altitude);
+  assert.equal(paleochannel.coverStrata.length, 3);
+  assert.ok(
+    paleochannel.coverStrata.every((entry) => entry.process === PROCESS.OVERBANK)
+  );
+});
+
+test("V2 géomorphologie M5: érosion partielle, destruction et événements", () => {
+  const partial = makeM5Scenario();
+  partial.state.analyzePeriod({ period: 2 });
+  partial.geology.erode(10, 3, { period: 3 });
+  const partialRecord = makeM5Record({
+    geology: partial.geology,
+    size: partial.size,
+    period: 3,
+    activeCells: [6],
+    dischargeValue: 5,
+    downOverrides: { 10: 6, 11: 7, 12: 8 },
+    basinOverrides: { 10: 1 },
+  });
+  partial.hydrology.history.push(partialRecord);
+  partial.hydrology.currentPeriod = 3;
+  partial.state.analyzePeriod({ period: 3 });
+
+  const partialPaleochannel = partial.state.getPaleochannels()[0];
+  assert.equal(partialPaleochannel.status, GEOMORPHIC_STATUS.PARTIAL);
+  assert.equal(partialPaleochannel.preservation, "partial");
+  assert.ok(
+    partialPaleochannel.preservedFraction > 0 &&
+      partialPaleochannel.preservedFraction < 1
+  );
+
+  const destroyed = makeM5Scenario();
+  destroyed.state.analyzePeriod({ period: 2 });
+  for (const cell of destroyed.cells) {
+    destroyed.geology.erode(cell, 3, { period: 3 });
+  }
+  const destroyedRecord = makeM5Record({
+    geology: destroyed.geology,
+    size: destroyed.size,
+    period: 3,
+    activeCells: [6],
+    dischargeValue: 5,
+    downOverrides: { 10: 6, 11: 7, 12: 8 },
+    basinOverrides: { 10: 1 },
+  });
+  destroyed.hydrology.history.push(destroyedRecord);
+  destroyed.hydrology.currentPeriod = 3;
+  destroyed.state.analyzePeriod({ period: 3 });
+
+  const destroyedPaleochannel = destroyed.state.getPaleochannels()[0];
+  assert.equal(destroyedPaleochannel.status, GEOMORPHIC_STATUS.DESTROYED);
+  assert.equal(destroyedPaleochannel.preservation, "destroyed");
+  assert.equal(destroyedPaleochannel.preservedFraction, 0);
+  assert.ok(
+    destroyedPaleochannel.eventIds.some(
+      (eventId) =>
+        destroyed.geology.events.get(eventId)?.type ===
+        EVENT_TYPE.PALEOCHANNEL_DESTRUCTION
+    )
+  );
+  const destroyedTerrace = destroyed.state.getTerraces()[0];
+  assert.equal(destroyedTerrace.status, GEOMORPHIC_STATUS.DESTROYED);
+  assert.ok(
+    destroyedTerrace.eventIds.some(
+      (eventId) =>
+        destroyed.geology.events.get(eventId)?.type ===
+        EVENT_TYPE.TERRACE_DESTRUCTION
+    )
+  );
+});
+
+test("V2 géomorphologie M5: réactivation, chronologie et identité", () => {
+  const scenario = makeM5Scenario();
+  const p3 = makeM5Record({
+    geology: scenario.geology,
+    size: scenario.size,
+    period: 3,
+    activeCells: scenario.cells,
+    dischargeValue: 10,
+    downOverrides: { 10: 11, 11: 12, 12: -1 },
+  });
+  const p4 = makeM5Record({
+    geology: scenario.geology,
+    size: scenario.size,
+    period: 4,
+    activeCells: [6],
+    dischargeValue: 5,
+    downOverrides: { 10: 6, 11: 7, 12: 8 },
+    basinOverrides: { 10: 1 },
+  });
+  scenario.hydrology.history.push(p3, p4);
+  scenario.hydrology.currentPeriod = 4;
+
+  scenario.state.analyzePeriod({ period: 2 });
+  scenario.state.analyzePeriod({ period: 3 });
+  assert.equal(
+    scenario.state.getPaleochannels()[0].status,
+    GEOMORPHIC_STATUS.RECUT
+  );
+
+  scenario.state.analyzePeriod({ period: 4 });
+  const paleochannel = scenario.state.getPaleochannels()[0];
+  assert.equal(paleochannel.reactivationCount, 1);
+  assert.equal(paleochannel.lastReactivationPeriod, 4);
+  assert.equal(paleochannel.status, GEOMORPHIC_STATUS.REACTIVATED);
+  assert.equal(paleochannel.activeTo, 3);
+  assert.equal(paleochannel.abandonedPeriod, 4);
+  assert.equal(paleochannel.age, 3);
+  assert.ok(
+    paleochannel.eventIds.some(
+      (eventId) =>
+        scenario.geology.events.get(eventId)?.type ===
+        EVENT_TYPE.PALEOCHANNEL_REACTIVATION
+    )
+  );
+  assert.throws(
+    () => scenario.state.analyzePeriod({ period: 1 }),
+    /antérieure/
+  );
+  assert.ok(scenario.state.validate().ok);
+});
+
+test("V2 géomorphologie M5: distingue terrasses d'accumulation et d'érosion", () => {
+  const accumulation = makeM5Scenario({ bodyThickness: 2 });
+  accumulation.state.analyzePeriod({ period: 2 });
+  const accumulationTerrace = accumulation.state.getTerraces()[0];
+  assert.equal(accumulationTerrace.type, TERRACE_TYPE.ACCUMULATION);
+  assert.equal(accumulationTerrace.surfaceAltitude, 2);
+  assert.equal(accumulationTerrace.relativeHeight, 2);
+  assert.equal(accumulationTerrace.alluvialThickness, 2);
+  assert.equal(accumulationTerrace.age, 2);
+  assert.equal(accumulationTerrace.status, GEOMORPHIC_STATUS.VISIBLE);
+  assert.equal(
+    accumulationTerrace.paleochannelId,
+    accumulation.state.getPaleochannels()[0].id
+  );
+  const accumulationEvent = accumulation.geology.events.get(
+    accumulationTerrace.eventId
+  );
+  assert.equal(accumulationEvent.type, EVENT_TYPE.TERRACE);
+  assert.equal(accumulationEvent.terraceType, TERRACE_TYPE.ACCUMULATION);
+  assert.equal(accumulationEvent.age, 2);
+
+  const erosion = makeM5Scenario({ bodyThickness: 0, bedrockAltitude: 2 });
+  erosion.state.analyzePeriod({ period: 2 });
+  const erosionTerrace = erosion.state.getTerraces()[0];
+  assert.equal(erosionTerrace.type, TERRACE_TYPE.EROSION);
+  assert.equal(erosionTerrace.surfaceAltitude, 2);
+  assert.equal(erosionTerrace.relativeHeight, 2);
+  assert.equal(erosionTerrace.alluvialThickness, 0);
+  assert.equal(erosionTerrace.status, GEOMORPHIC_STATUS.VISIBLE);
+  const erosionPaleochannel = erosion.state.getPaleochannels()[0];
+  assert.equal(erosionPaleochannel.status, GEOMORPHIC_STATUS.VISIBLE);
+  assert.equal(erosionPaleochannel.bodyEventIds.length, 0);
+});
+
+test("V2 géomorphologie M5: prépare M6 et conserve matière et or", () => {
+  const scenario = makeM5Scenario();
+  const totalsBefore = scenario.geology.totals();
+  const strataBefore = scenario.geology.strata.count;
+  scenario.state.analyzePeriod({ period: 2 });
+
+  assert.deepEqual(scenario.geology.totals(), totalsBefore);
+  assert.equal(scenario.geology.strata.count, strataBefore);
+  const paleochannel = scenario.state.getPaleochannels()[0];
+  assert.ok(Array.isArray(paleochannel.bodyEventIds));
+  assert.ok(paleochannel.bodyEventIds.length > 0);
+  assert.ok(
+    paleochannel.bodyEventIds.every(
+      (eventId) =>
+        scenario.geology.events.get(eventId)?.type === EVENT_TYPE.DEPOSIT
+    )
+  );
+  assert.deepEqual(paleochannel.gravelCells, scenario.cells);
+  assert.deepEqual(paleochannel.bedrockContactCells, scenario.cells);
+  assert.ok(paleochannel.fillStrata.length > 0);
+  assert.equal(paleochannel.coverStrata.length, 0);
+  assert.equal(paleochannel.bodyThickness, 2);
+  assert.equal(paleochannel.bodyTopAltitude, 2);
+  assert.equal(paleochannel.bodyBottomAltitude, 0);
+  assert.equal(paleochannel.goldFine, 3);
+  assert.equal(paleochannel.goldCoarse, 1.5);
+  assert.ok(paleochannel.fillStrata.every((entry) => entry.thickness > 0));
+});
+
+test("V2 géomorphologie M5: déterminisme, analyse complète et idempotence", () => {
+  const first = makeM5Scenario();
+  const second = makeM5Scenario();
+  const different = makeM5Scenario({ coverThickness: 1 });
+
+  const firstResult = first.state.analyzeAll();
+  const secondResult = second.state.analyzeAll();
+  different.state.analyzeAll();
+
+  assert.equal(firstResult.paleochannels.length, 1);
+  assert.equal(firstResult.terraces.length, 1);
+  assert.equal(first.state.currentPeriod, 2);
+  assert.deepEqual(first.state.snapshot(), second.state.snapshot());
+  assert.notDeepEqual(first.state.snapshot(), different.state.snapshot());
+
+  const eventCount = first.geology.events.length;
+  const again = first.state.analyzePeriod({ period: 2 });
+  assert.equal(again.recomputed, false);
+  assert.equal(first.geology.events.length, eventCount);
+  assert.ok(first.state.validate().ok);
+});
+
+test("V2 géomorphologie M5: rafraîchissement sans recréation d'événements", () => {
+  const scenario = makeM5Scenario();
+  scenario.state.analyzePeriod({ period: 2 });
+  scenario.geology.addDeposit(10, {
+    period: 2,
+    process: PROCESS.OVERBANK,
+    litho: LITHO.SILT,
+    thickness: 1,
+    porosity: 0.4,
+  });
+  const eventCount = scenario.geology.events.length;
+
+  const result = scenario.state.refresh({ period: 2 });
+  assert.equal(result.updatedPaleochannels, 1);
+  assert.equal(scenario.geology.events.length, eventCount);
+  const paleochannel = scenario.state.getPaleochannels()[0];
+  assert.equal(paleochannel.status, GEOMORPHIC_STATUS.BURIED);
+  assert.ok(paleochannel.burialDepth > 0 && paleochannel.burialDepth < 1);
+});
+
+test("V2 géomorphologie M5: validation, erreurs et historique vide", () => {
+  const scenario = makeM5Scenario();
+  assert.throws(
+    () => scenario.state.analyzePeriod({ period: 99 }),
+    /aucune hydrologie/
+  );
+  scenario.state.analyzePeriod({ period: 2 });
+  assert.throws(
+    () => scenario.state.analyzePeriod({ period: 1 }),
+    /antérieure/
+  );
+  assert.equal(scenario.state.getPaleochannel(999), null);
+  assert.equal(scenario.state.getTerrace(999), null);
+  assert.throws(
+    () => new GeomorphologyState({ geology: scenario.geology }),
+    /historique/
+  );
+  assert.throws(
+    () => scenario.state.analyzePeriod({ period: 2, next: {} }),
+    /hydrologie invalide/
+  );
+
+  scenario.state.paleochannels[0].status = 999;
+  const validation = scenario.state.validate();
+  assert.equal(validation.ok, false);
+  assert.ok(
+    validation.issues.some((issue) => issue.type === "invalidPaleochannelStatus")
+  );
+
+  const size = 5;
+  const geology = makeM5Geology({ size, bodyThickness: 0 });
+  const record = makeM5Record({
+    geology,
+    size,
+    period: 1,
+    activeCells: [10, 11, 12],
+    downOverrides: { 10: 11, 11: 12 },
+  });
+  const empty = new GeomorphologyState({
+    geology,
+    hydrology: makeM5Hydrology([record]),
+  });
+  const emptyResult = empty.analyzeAll();
+  assert.equal(emptyResult.paleochannels.length, 0);
+  assert.equal(emptyResult.terraces.length, 0);
+  assert.equal(empty.currentPeriod, 1);
+  assert.ok(empty.validate().ok);
+});
+
 function makeErosionConfig(overrides = {}) {
   return {
     ...EROSION_DEFAULTS,
@@ -1997,6 +2415,176 @@ function assertTransportConservation(totals, label = "transport") {
       `${label}: conservation ${metric} (${totals.initial[metric]} != ${balance})`
     );
   }
+}
+
+function makeM5Geology({
+  size = 5,
+  cells = [10, 11, 12],
+  bodyThickness = 2,
+  coverThickness = 0,
+  bedrockAltitude = 0,
+  bodyLitho = LITHO.GRAVEL,
+  goldFine = 1,
+  goldCoarse = 0.5,
+} = {}) {
+  const bedrockTop = new Float32Array(size * size);
+  if (bedrockAltitude !== 0) {
+    for (const cell of cells) bedrockTop[cell] = bedrockAltitude;
+  }
+  const geology = new GeologyState({ size, cellMeters: 1, bedrockTop });
+  if (bodyThickness > 0) {
+    for (const cell of cells) {
+      geology.addDeposit(cell, {
+        period: 1,
+        process: PROCESS.CHANNEL,
+        litho: bodyLitho,
+        thickness: bodyThickness,
+        porosity: 0.2,
+        goldFine,
+        goldCoarse,
+      });
+    }
+  }
+  if (coverThickness > 0) {
+    for (const cell of cells) {
+      geology.addDeposit(cell, {
+        period: 2,
+        process: PROCESS.OVERBANK,
+        litho: LITHO.SILT,
+        thickness: coverThickness,
+        porosity: 0.4,
+      });
+    }
+  }
+  return geology;
+}
+
+function makeM5Record({
+  geology,
+  size,
+  period,
+  activeCells = [],
+  dischargeValue = 10,
+  downOverrides = {},
+  basinOverrides = {},
+  surface = null,
+} = {}) {
+  const cellCount = size * size;
+  const mask = new Uint8Array(cellCount);
+  const discharge = new Float64Array(cellCount);
+  const accum = new Float64Array(cellCount);
+  const down = new Int32Array(cellCount).fill(-1);
+  const basinId = new Int32Array(cellCount);
+  for (const cell of activeCells) {
+    mask[cell] = 1;
+    discharge[cell] = dischargeValue;
+    accum[cell] = dischargeValue;
+  }
+  for (const [cell, target] of Object.entries(downOverrides)) {
+    down[Number(cell)] = target;
+  }
+  for (const [cell, value] of Object.entries(basinOverrides)) {
+    basinId[Number(cell)] = value;
+  }
+  return {
+    period,
+    eventId: period - 1,
+    fingerprint: `m5-p${period}`,
+    fields: {
+      surface: Float32Array.from(surface ?? geology.surface),
+      filled: new Float32Array(cellCount),
+      down,
+      accum,
+      discharge,
+      basinId,
+      networkMask: mask,
+    },
+  };
+}
+
+function makeM5Hydrology(records, currentPeriod = null) {
+  return {
+    history: records,
+    currentPeriod:
+      currentPeriod ?? records[records.length - 1].period,
+    current: null,
+  };
+}
+
+function m5DownPath(cells) {
+  const down = {};
+  for (let index = 0; index < cells.length - 1; index++) {
+    down[cells[index]] = cells[index + 1];
+  }
+  return down;
+}
+
+function m5AlternateDown(cells, activeNeighbor, cellCount) {
+  const down = {};
+  for (let index = 0; index < cells.length; index++) {
+    down[cells[index]] = (activeNeighbor + index) % cellCount;
+  }
+  return down;
+}
+
+function makeM5Scenario({
+  size = 5,
+  cells = [10, 11, 12],
+  activeNeighbor = 6,
+  bodyThickness = 2,
+  coverThickness = 0,
+  bedrockAltitude = 0,
+  bodyLitho = LITHO.GRAVEL,
+  goldFine = 1,
+  goldCoarse = 0.5,
+  p1Active = null,
+  p1DischargeValue = 10,
+  p1DownOverrides = null,
+  p2Active = null,
+  p2DischargeValue = 5,
+  p2DownOverrides = null,
+  p2BasinOverrides = null,
+  p2DischargeOverrides = null,
+  options = {},
+} = {}) {
+  const geology = makeM5Geology({
+    size,
+    cells,
+    bodyThickness,
+    coverThickness,
+    bedrockAltitude,
+    bodyLitho,
+    goldFine,
+    goldCoarse,
+  });
+  const p1 = makeM5Record({
+    geology,
+    size,
+    period: 1,
+    activeCells: p1Active ?? cells,
+    dischargeValue: p1DischargeValue,
+    downOverrides: p1DownOverrides ?? m5DownPath(cells),
+  });
+  const p2 = makeM5Record({
+    geology,
+    size,
+    period: 2,
+    activeCells: p2Active ?? [activeNeighbor],
+    dischargeValue: p2DischargeValue,
+    downOverrides:
+      p2DownOverrides ??
+      m5AlternateDown(cells, activeNeighbor, size * size),
+    basinOverrides: p2BasinOverrides ?? { [cells[0]]: 1 },
+  });
+  if (p2DischargeOverrides) {
+    for (const [cell, value] of Object.entries(p2DischargeOverrides)) {
+      p2.fields.discharge[Number(cell)] = value;
+      p2.fields.accum[Number(cell)] = value;
+    }
+  }
+  const hydrology = makeM5Hydrology([p1, p2]);
+  const state = new GeomorphologyState({ geology, hydrology, options });
+  return { size, cells, geology, hydrology, p1, p2, state };
 }
 
 function makeGeologyState(size) {

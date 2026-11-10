@@ -1,15 +1,16 @@
-# Interface du moteur géologique V2 — M0, fondations M1, hydrologie M2, érosion M3 et sédimentation M4
+# Interface du moteur géologique V2 — M0, fondations M1, hydrologie M2, érosion M3, sédimentation M4 et géomorphologie M5
 
 **Statut** : contrat préparé en M0, complété par les fondations M1
 (`StrataStore`, `GeologyState`, événements, érosion datée), par l'hydrologie
 M2 (`computeHydrology`, `HydrologyState`), par l'érosion M3
-(`computeErosionPlan`, `ErosionState`, `SedimentLedger`) et par la sédimentation
-M4 (`SedimentationState`, `SedimentTransportLedger`, `routeSediment`). Le
-**générateur V2 n'est toujours pas implémenté** et M4 n'est pas branché sur
+(`computeErosionPlan`, `ErosionState`, `SedimentLedger`), par la sédimentation
+M4 (`SedimentationState`, `SedimentTransportLedger`, `routeSediment`) et par la
+géomorphologie M5 (`GeomorphologyState`, paléochenaux, terrasses). Le
+**générateur V2 n'est toujours pas implémenté** et M5 n'est pas branché sur
 `pipeline.js`. Le moteur `legacy` reste le moteur par défaut et la référence de
 comparaison. Détails M1 : `docs/V2-STRATES-M1.md` ; détails M2 :
 `docs/V2-HYDRO-M2.md` ; détails M3 : `docs/V2-EROSION-M3.md` ; détails M4 :
-`docs/V2-SEDIMENTATION-M4.md`.
+`docs/V2-SEDIMENTATION-M4.md` ; détails M5 : `docs/V2-PALEO-M5.md`.
 
 Ce document définit ce qu'un futur moteur V2 devra respecter pour être
 utilisable sans modifier l'interface tactile, les tests de non-régression ni le
@@ -31,7 +32,7 @@ import {
 
 generateWorld({ seed: "yukon-1901" });                 // legacy (défaut)
 generateWorld({ seed: "yukon-1901", engine: "legacy" }); // explicite
-generateWorld({ seed: "yukon-1901", engine: "v2" });     // lève une erreur (M0 à M4)
+generateWorld({ seed: "yukon-1901", engine: "v2" });     // lève une erreur (M0 à M5)
 ```
 
 - `DEFAULT_ENGINE` vaut `"legacy"`.
@@ -42,12 +43,13 @@ generateWorld({ seed: "yukon-1901", engine: "v2" });     // lève une erreur (M0
   aux paramètres géologiques**. Les paramètres legacy restent identiques.
 - Le monde retourné porte `world.engine = "legacy" | "v2"`.
 
-En M0 à M4, `engine: "v2"` lève une erreur `Moteur V2 non implémenté` :
+En M0 à M5, `engine: "v2"` lève une erreur `Moteur V2 non implémenté` :
 c'est volontaire. M1 fournit les fondations de stockage et d'érosion ; M2
 fournit l'hydrologie évolutive ; M3 fournit l'érosion et le registre
-sédimentaire ; M4 fournit le transport, le tri et le dépôt chronologique, mais
-aucune génération complète. Le générateur V2 sera branché dans une mission
-ultérieure, après validation du cycle géologique.
+sédimentaire ; M4 fournit le transport, le tri et le dépôt chronologique ; M5
+fournit les paléochenaux et les terrasses, mais aucune génération complète. Le
+générateur V2 sera branché dans une mission ultérieure, après validation du
+cycle géologique.
 
 ---
 
@@ -223,7 +225,7 @@ Le rapport indique, pour chaque graine :
 - les erreurs de moteur indisponible ;
 - les comparaisons d'empreintes et le nombre de divergences.
 
-En M0 à M4, `v2` est volontairement indisponible. `--strict` échoue donc tant que
+En M0 à M5, `v2` est volontairement indisponible. `--strict` échoue donc tant que
 le générateur V2 n'est pas implémenté ; le mode par défaut reste informatif.
 
 ### Tests
@@ -518,5 +520,79 @@ M4 ne fournit pas :
 - toute modification du gameplay ou de l'interface tactile ;
 - toute modification de la distribution d'or legacy.
 
-M5 devra s'appuyer sur les paquets, les dépôts datés, les événements et
-l'hydrologie recalculée sans modifier les strates M4 déjà déposées.
+M5 s'appuie sur les dépôts datés, les événements et l'historique hydrologique
+sans modifier les strates M4 déjà déposées. Voir la section 11 et
+`docs/V2-PALEO-M5.md`.
+
+---
+
+## 11. Périmètre M5
+
+Inclus :
+
+- `src/v2/geomorphology.js` : `detectAbandonedReaches`,
+  `describePaleochannelCells`, `analyzePaleochannelPreservation`,
+  `detectTerraceCandidates`, `analyzeTerracePreservation`,
+  `collectChannelBody`, `collectTerraceSurface`, `isActive` et
+  `summarizeStrata` ;
+- `src/v2/geomorphologyState.js` : `GeomorphologyState` ; analyse par période,
+  analyse complète, rafraîchissement, requêtes, instantané et validation ;
+- `src/v2/hydrologyState.js` : `discharge` conservé dans les champs
+  d'historique pour comparer deux périodes ;
+- `src/v2/constants.js` : `EVENT_TYPE.PALEOCHANNEL`,
+  `PALEOCHANNEL_REACTIVATION`, `PALEOCHANNEL_DESTRUCTION`, `TERRACE`,
+  `TERRACE_DESTRUCTION`, `GEOMORPHIC_STATUS`, `TERRACE_TYPE`,
+  `GEOMORPHOLOGY_DEFAULTS` et `TOLERANCE.geomorphology` ;
+- `src/v2/index.js` : exports publics M5 ;
+- 12 tests V2 supplémentaires, soit 61/61 au total ;
+- documentation `docs/V2-PALEO-M5.md`.
+
+Contrat public M5 :
+
+```js
+const geomorphology = new GeomorphologyState({ geology, hydrology });
+
+const result = geomorphology.analyzePeriod({ period: 3, reason: "abandon" });
+const all = geomorphology.analyzeAll();
+const refreshed = geomorphology.refresh({ period: 3 });
+
+const paleochannels = geomorphology.getPaleochannels();
+const paleochannel = geomorphology.getPaleochannel(id);
+const terraces = geomorphology.getTerraces();
+const terrace = geomorphology.getTerrace(id);
+const snapshot = geomorphology.snapshot();
+const validation = geomorphology.validate();
+```
+
+Champs stables pour M6 :
+
+- paléochenal : `id`, `eventId`, `eventIds`, `cells`, `path`, `area`, `length`,
+  `width`, `centroid`, `activeFrom`, `activeTo`, `abandonedPeriod`, `age`,
+  `cause`, `meanDischarge`, `maxDischarge`, `meanAccum`, `maxAccum`,
+  `basinIds`, `flowChangedCells`, `basinChangedCells` ;
+- corps : `bodyEventIds`, `fillStrata`, `coverStrata`, `bodyTopAltitude`,
+  `bodyBottomAltitude`, `bodyThickness`, `goldFine`, `goldCoarse`,
+  `gravelCells`, `bedrockContactCells` ;
+- préservation : `preservation`, `preservedFraction`, `burialDepth`,
+  `maxBurialDepth`, `status`, `reactivationCount`, `lastReactivationPeriod` ;
+- terrasse : `id`, `eventId`, `eventIds`, `paleochannelId`, `cells`,
+  `cellSurfaceAltitudes`, `cellSurfaceEventIds`, `surfaceAltitude`,
+  `relativeHeight`, `alluvialThickness`, `bedrockContactCells`, `type`, `age`,
+  `mappedPeriod`, `status`, `preservation`, `burialDepth`,
+  `preservedFraction` ;
+- événements `PALEOCHANNEL`, `PALEOCHANNEL_REACTIVATION`,
+  `PALEOCHANNEL_DESTRUCTION`, `TERRACE`, `TERRACE_DESTRUCTION`.
+
+M5 ne fournit pas :
+
+- le tri préférentiel, la concentration de l'or ou la remobilisation avancée
+  (M6) ;
+- la déplétion des sources géologiques (M6) ;
+- le branchement du générateur V2 dans `src/pipeline.js` ;
+- l'adaptateur legacy → strates pour l'interface ;
+- toute modification du gameplay ou de l'interface tactile ;
+- toute modification de la distribution d'or legacy.
+
+M5 ne crée ni ne détruit de strates, de matière ou d'or. Il ajoute uniquement
+des événements, des métadonnées et des objets géomorphologiques dérivés de
+l'histoire simulée.
