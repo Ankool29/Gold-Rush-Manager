@@ -1,4 +1,4 @@
-# Interface du moteur géologique V2 — M0, fondations M1, hydrologie M2, érosion M3, sédimentation M4 et géomorphologie M5
+# Interface du moteur géologique V2 — M0, fondations M1, hydrologie M2, érosion M3, sédimentation M4, géomorphologie M5 et cycle de l'or M6
 
 **Statut** : contrat préparé en M0, complété par les fondations M1
 (`StrataStore`, `GeologyState`, événements, érosion datée), par l'hydrologie
@@ -32,7 +32,7 @@ import {
 
 generateWorld({ seed: "yukon-1901" });                 // legacy (défaut)
 generateWorld({ seed: "yukon-1901", engine: "legacy" }); // explicite
-generateWorld({ seed: "yukon-1901", engine: "v2" });     // lève une erreur (M0 à M5)
+generateWorld({ seed: "yukon-1901", engine: "v2" });     // lève une erreur (M0 à M6)
 ```
 
 - `DEFAULT_ENGINE` vaut `"legacy"`.
@@ -43,13 +43,13 @@ generateWorld({ seed: "yukon-1901", engine: "v2" });     // lève une erreur (M0
   aux paramètres géologiques**. Les paramètres legacy restent identiques.
 - Le monde retourné porte `world.engine = "legacy" | "v2"`.
 
-En M0 à M5, `engine: "v2"` lève une erreur `Moteur V2 non implémenté` :
+En M0 à M6, `engine: "v2"` lève une erreur `Moteur V2 non implémenté` :
 c'est volontaire. M1 fournit les fondations de stockage et d'érosion ; M2
 fournit l'hydrologie évolutive ; M3 fournit l'érosion et le registre
 sédimentaire ; M4 fournit le transport, le tri et le dépôt chronologique ; M5
-fournit les paléochenaux et les terrasses, mais aucune génération complète. Le
-générateur V2 sera branché dans une mission ultérieure, après validation du
-cycle géologique.
+fournit les paléochenaux et les terrasses ; M6 fournit le cycle de l'or couplé,
+mais aucune génération complète. Le générateur V2 sera branché dans une mission
+ultérieure, après validation du cycle géologique.
 
 ---
 
@@ -225,7 +225,7 @@ Le rapport indique, pour chaque graine :
 - les erreurs de moteur indisponible ;
 - les comparaisons d'empreintes et le nombre de divergences.
 
-En M0 à M5, `v2` est volontairement indisponible. `--strict` échoue donc tant que
+En M0 à M6, `v2` est volontairement indisponible. `--strict` échoue donc tant que
 le générateur V2 n'est pas implémenté ; le mode par défaut reste informatif.
 
 ### Tests
@@ -253,7 +253,14 @@ le générateur V2 n'est pas implémenté ; le mode par défaut reste informatif
   réel, le tri fin/grossier, les dépôts de faible énergie, les lacs et bassins
   fermés, les strates datées, la conservation matière/or avec exports et
   stocks en transit, le recalcul hydrologique après dépôt, l'historique et le
-  déterminisme multi-topographies.
+  déterminisme multi-topographies ;
+- depuis M5, les paléochenaux, les captures/avulsions, l'enfouissement, la
+  préservation, les réactivations, les terrasses et les champs préparatoires à
+  M6 ;
+- depuis M6, les sources finies, la libération proportionnelle, le transport
+  fin/grossier de l'or, les pièges M5, la concentration sans création de masse,
+  les pièges stériles, le gravier basal, le remaniement, la conservation avec
+  exports/transit et le déterminisme multi-cycles.
 
 ---
 
@@ -431,16 +438,15 @@ M3 ne fournit pas :
 - le transport de sédiments entre cellules ;
 - le dépôt automatique de strates, l'export ou l'empilement sédimentaire ;
 - les terrasses, paléochenaux complets ou la migration de chenaux ;
-- le tri, la concentration ou le dépôt de l'or ;
-- la déplétion des sources géologiques : l'or libéré provient des strates
-  érodées ;
 - le branchement du générateur V2 dans `src/pipeline.js` ;
 - l'adaptateur legacy → strates pour l'interface ;
 - toute modification du gameplay ou de l'interface tactile ;
 - toute modification de la distribution d'or legacy.
 
 M4 consomme désormais le registre sédimentaire, le réseau après érosion et
-l'historique M3. Voir la section 10 et `docs/V2-SEDIMENTATION-M4.md`.
+l'historique M3. Le tri préférentiel, la concentration et la déplétion des
+sources sont fournis par M6. Voir la section 10 et
+`docs/V2-SEDIMENTATION-M4.md`.
 
 ---
 
@@ -513,8 +519,6 @@ Champs stables pour M5 :
 M4 ne fournit pas :
 
 - les terrasses, paléochenaux et la migration de chenaux (M5) ;
-- le tri préférentiel et la concentration de l'or (M6) ;
-- la déplétion des sources géologiques (M6) ;
 - le branchement du générateur V2 dans `src/pipeline.js` ;
 - l'adaptateur legacy → strates pour l'interface ;
 - toute modification du gameplay ou de l'interface tactile ;
@@ -585,9 +589,6 @@ Champs stables pour M6 :
 
 M5 ne fournit pas :
 
-- le tri préférentiel, la concentration de l'or ou la remobilisation avancée
-  (M6) ;
-- la déplétion des sources géologiques (M6) ;
 - le branchement du générateur V2 dans `src/pipeline.js` ;
 - l'adaptateur legacy → strates pour l'interface ;
 - toute modification du gameplay ou de l'interface tactile ;
@@ -595,4 +596,94 @@ M5 ne fournit pas :
 
 M5 ne crée ni ne détruit de strates, de matière ou d'or. Il ajoute uniquement
 des événements, des métadonnées et des objets géomorphologiques dérivés de
-l'histoire simulée.
+l'histoire simulée. Le tri préférentiel, la concentration et la déplétion des
+sources sont fournis par M6.
+
+---
+
+## 12. Périmètre M6
+
+Inclus :
+
+- `src/v2/goldCycle.js` : `GoldSourceLedger`, `classifyGoldTraps` et
+  `concentrateGoldInTraps` ; sources finies, libération proportionnelle,
+  classification des pièges M5 et redistribution verticale de l'or ;
+- `src/v2/goldCycleState.js` : `GoldCycleState` ; inventaire, libération avant
+  M4, remaniement, concentration, historique, instantané et validation ;
+- `src/v2/geologyState.js` : budgets `sourceReleasedFine/Coarse` et
+  redistribution d'or entre strates sans modifier la matière ;
+- `src/v2/strataStore.js` : `adjustGold` ;
+- `src/v2/sedimentLedger.js` et `src/v2/transportLedger.js` : ajout d'or aux
+  sédiments et autorisation explicite de l'or de roche mère ;
+- `src/v2/erosionState.js` : validation de l'or libéré par les sources ;
+- `src/v2/constants.js` : `GOLD_CYCLE_DEFAULTS` et événements
+  `GOLD_RELEASE`, `GOLD_REWORKING`, `GOLD_CONCENTRATION` ;
+- `src/v2/index.js` : exports publics M6 ;
+- 15 tests V2 supplémentaires, soit 76/76 au total ;
+- documentation `docs/V2-GOLD-CYCLE-M6.md`.
+
+Contrat public M6 :
+
+```js
+const gold = new GoldCycleState({
+  geology,
+  erosionState,
+  sedimentationState,
+  geomorphology: null,
+});
+
+gold.addSources([
+  { cell, goldFine, goldCoarse, thickness },
+  { cell, concentrationFine, concentrationCoarse, thickness },
+]);
+
+const release = gold.releaseSources({ period: 1 });
+const traps = classifyGoldTraps({ geology, hydrology, geomorphology });
+const concentration = gold.applyTrapConcentration({
+  period: 1,
+  geomorphology,
+  hydrology,
+  traps,
+});
+
+const inventory = gold.inventory();
+const history = gold.getHistory();
+const concentrationHistory = gold.getConcentrationHistory();
+const snapshot = gold.snapshot();
+const validation = gold.validate();
+```
+
+Séquence obligatoire :
+
+1. érosion M3 ;
+2. `releaseSources()` avant l'ingestion M4 des sédiments concernés ;
+3. transport et dépôt M4 ;
+4. analyse M5 des paléochenaux et terrasses ;
+5. `applyTrapConcentration()` avec les pièges M5 ;
+6. `geomorphology.refresh()` facultatif pour recalculer les champs d'or des
+   structures.
+
+Champs stables :
+
+- source : `cell`, `initialFine`, `initialCoarse`, `remainingFine`,
+  `remainingCoarse`, `releasedFine`, `releasedCoarse`, `initialVolume`,
+  `erodedVolume` ;
+- piège : `cell`, `weight`, `types`, `paleochannelIds`, `terraceIds`,
+  `gravel`, `bedrockContact`, `buried`, `reactivated` ;
+- inventaire : `initialFine/Coarse`, `storedFine/Coarse`,
+  `inTransitFine/Coarse`, `exportedFine/Coarse`, `pendingFine/Coarse`,
+  `sourceRemainingFine/Coarse`, `primaryFine/Coarse`, `reworkedFine/Coarse`,
+  `concentratedFine/Coarse` ;
+- événements `GOLD_RELEASE`, `GOLD_REWORKING`, `GOLD_CONCENTRATION`.
+
+M6 ne fournit pas :
+
+- la génération V2 jouable ni le branchement dans `src/pipeline.js` (M7) ;
+- la calibration finale des teneurs, pay streaks et distributions (M7) ;
+- l'adaptateur legacy → strates pour l'interface ;
+- toute modification du gameplay ou de l'interface tactile ;
+- toute modification de la distribution d'or legacy.
+
+M6 ne crée pas d'or : la concentration déplace de l'or existant et la
+libération retire l'or des sources. La conservation fine/grossière est vérifiée
+par `GoldCycleState.validate()`.

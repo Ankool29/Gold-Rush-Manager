@@ -77,6 +77,8 @@ export class GeologyState {
         depositedCoarse: 0,
         erodedFine: 0,
         erodedCoarse: 0,
+        sourceReleasedFine: 0,
+        sourceReleasedCoarse: 0,
       },
       bedrock: {
         erodedBulkVolume: 0,
@@ -330,6 +332,10 @@ export class GeologyState {
     return record;
   }
 
+  adjustGold(cell, eventId, deltaFine = 0, deltaCoarse = 0) {
+    return this.strata.adjustGold(cell, eventId, deltaFine, deltaCoarse);
+  }
+
   getColumn(cell) {
     this._validateCell(cell);
     const bedrock = this.bedrockTop[cell];
@@ -446,6 +452,13 @@ export class GeologyState {
     for (const [key, value] of Object.entries(this.budgets.bedrock)) {
       if (!Number.isFinite(value) || value < 0) {
         issues.push({ type: "bedrockBudget", key, value });
+      }
+    }
+
+    for (const key of ["sourceReleasedFine", "sourceReleasedCoarse"]) {
+      const value = this.budgets.gold[key];
+      if (!Number.isFinite(value) || value < 0) {
+        issues.push({ type: "goldBudget", key, value });
       }
     }
 

@@ -70,6 +70,10 @@ riches du Yukon, avec concentration préférentielle dans les chenaux.
   possibles mais non contraintes.
 - Échelle de temps non quantifiée : les « phases » sont des états, pas des
   durées.
+- Le module expérimental V2 M6 (cycle de l'or : sources finies, libération,
+  pièges, concentration, remaniement) n'est pas branché sur le générateur
+  legacy et n'a pas été calibré contre des données de terrain. Ses poids de
+  pièges et ses fractions de concentration sont des hypothèses de conception.
 
 **Avertissement** : ce modèle ne constitue pas une simulation géologique
 scientifiquement validée. C'est un générateur procédural cohérent, observable

@@ -182,7 +182,9 @@ export class ErosionState {
       });
     }
 
-    const expectedGoldFine = this.geology.budgets.gold.erodedFine;
+    const expectedGoldFine =
+      this.geology.budgets.gold.erodedFine +
+      this.geology.budgets.gold.sourceReleasedFine;
     if (Math.abs(totals.goldFine - expectedGoldFine) > TOLERANCE.gold) {
       issues.push({
         type: "sedimentLedgerGoldFine",
@@ -191,7 +193,9 @@ export class ErosionState {
       });
     }
 
-    const expectedGoldCoarse = this.geology.budgets.gold.erodedCoarse;
+    const expectedGoldCoarse =
+      this.geology.budgets.gold.erodedCoarse +
+      this.geology.budgets.gold.sourceReleasedCoarse;
     if (Math.abs(totals.goldCoarse - expectedGoldCoarse) > TOLERANCE.gold) {
       issues.push({
         type: "sedimentLedgerGoldCoarse",

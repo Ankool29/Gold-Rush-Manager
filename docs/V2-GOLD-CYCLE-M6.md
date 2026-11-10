@@ -1,0 +1,308 @@
+# Cycle de l'or couplé V2 — GÉO-02I / M6
+
+**Statut** : implémentation M6 terminée et testée localement, en attente de
+validation utilisateur. **76/76 tests** ; les 61 tests M1–M5 restent verts ;
+empreintes legacy inchangées ; générateur V2 toujours indisponible.
+
+Le moteur `legacy` reste le moteur par défaut et la référence. M6 n'est pas
+branché sur `src/pipeline.js` et ne modifie ni le gameplay ni l'interface
+tactile.
+
+---
+
+## 1. Portée
+
+M6 ajoute un cycle de l'or cohérent au-dessus des états M1–M5 :
+
+- inventaire initial distinguant l'or déjà stocké dans les strates et l'or
+  restant dans la roche mère ;
+- sources aurifères finies dans la roche mère, avec déplétion ;
+- libération proportionnelle au volume de roche réellement érodé ;
+- transport de l'or fin et grossier avec les paquets sédimentaires M4 ;
+- classification de pièges naturels à partir des paléochenaux, terrasses,
+  graviers, contacts de roche mère et creux du toit rocheux ;
+- concentration locale par redistribution verticale, sans création de masse ;
+- remaniement de placers anciens lors de l'érosion de strates aurifères ;
+- conservation fine/grossière et inventaire global vérifiable ;
+- déterminisme multi-périodes.
+
+M6 ne réalise pas :
+
+- la génération V2 jouable ni le branchement dans `pipeline.js` (M7) ;
+- la calibration finale des teneurs, pay streaks et distributions (M7) ;
+- l'adaptateur legacy → strates ni l'interface tactile ;
+- une simulation scientifique validée.
+
+---
+
+## 2. Fichiers et exports
+
+| Fichier | Rôle |
+|---|---|
+| `src/v2/goldCycle.js` | `GoldSourceLedger`, classification des pièges, concentration locale |
+| `src/v2/goldCycleState.js` | `GoldCycleState`, orchestration, inventaire, historique et validation |
+| `src/v2/geologyState.js` | budgets `sourceReleasedFine/Coarse`, redistribution d'or entre strates |
+| `src/v2/strataStore.js` | `adjustGold` pour déplacer l'or sans changer la matière |
+| `src/v2/sedimentLedger.js` | ajout d'or aux sédiments et autorisation de l'or de roche mère |
+| `src/v2/transportLedger.js` | autorisation de l'or de roche mère dans les paquets |
+| `src/v2/erosionState.js` | validation de l'or libéré par les sources |
+| `src/v2/constants.js` | événements, défauts et constantes M6 |
+| `src/v2/index.js` | exports publics M6 |
+
+Exports publics :
+
+```js
+import {
+  GoldSourceLedger,
+  GoldCycleState,
+  classifyGoldTraps,
+  concentrateGoldInTraps,
+  GOLD_CYCLE_DEFAULTS,
+  EVENT_TYPE,
+  MATERIAL,
+} from "./src/v2/index.js";
+```
+
+Événements ajoutés : `EVENT_TYPE.GOLD_RELEASE`,
+`EVENT_TYPE.GOLD_REWORKING`, `EVENT_TYPE.GOLD_CONCENTRATION`.
+
+---
+
+## 3. Séquence d'utilisation
+
+L'ordre est important : la libération doit précéder l'ingestion M4, et la
+concentration intervient après le dépôt M4 et l'analyse géomorphologique M5.
+
+```js
+const erosion = new ErosionState({ geology });
+const sedimentation = new SedimentationState({ erosionState: erosion });
+const gold = new GoldCycleState({
+  geology,
+  erosionState: erosion,
+  sedimentationState: sedimentation,
+  geomorphology: null,
+});
+
+gold.addSources([
+  { cell: 42, concentrationFine: 0.8, concentrationCoarse: 0.4, thickness: 2 },
+]);
+
+// 1. Érosion M3.
+erosion.erodePeriod({ period: 1 });
+
+// 2. Libération de l'or de roche mère avant le transport M4.
+gold.releaseSources({ period: 1 });
+
+// 3. Transport et dépôt M4.
+sedimentation.depositPeriod({ period: 1 });
+
+// 4. Analyse des paléochenaux et terrasses M5.
+const geomorphology = new GeomorphologyState({
+  geology,
+  hydrology: sedimentation.getHydrology(),
+});
+geomorphology.analyzePeriod({ period: 1 });
+
+// 5. Concentration dans les pièges identifiés par M5.
+gold.applyTrapConcentration({
+  period: 1,
+  geomorphology,
+  hydrology: sedimentation.getHydrology(),
+});
+```
+
+Après une concentration, `geomorphology.refresh({ period })` peut être appelé
+pour recalculer les champs d'or des corps et terrasses.
+
+---
+
+## 4. Sources et inventaire
+
+### 4.1 Source finie
+
+`GoldSourceLedger` stocke, par cellule de roche mère :
+
+- `initialFine`, `initialCoarse` : masse initiale en grammes ;
+- `remainingFine`, `remainingCoarse` : masse restante ;
+- `releasedFine`, `releasedCoarse` : masse libérée ;
+- `initialVolume`, `erodedVolume` : volume rocheux de référence et érodé.
+
+Une source peut être décrite par une masse totale ou par une concentration :
+
+```js
+ledger.addSource({
+  cell: 42,
+  concentrationFine: 0.8,   // g/m³
+  concentrationCoarse: 0.4, // g/m³
+  thickness: 2,             // m de roche minéralisée
+});
+```
+
+La libération vaut :
+
+```text
+fraction_érodée = min(1, volume_roche_érodé / (cellArea × épaisseur_source))
+or_libéré = or_initial × fraction_érodée - or_déjà_libéré
+```
+
+Une source peu érodée libère donc peu d'or ; une source épuisée ne libère plus
+rien. Aucun or ne peut être libéré au-delà de la masse initiale.
+
+### 4.2 Inventaire global
+
+`GoldCycleState.inventory()` expose :
+
+- `initialFine/Coarse` : or alluvial initial + or initial de roche mère ;
+- `storedFine/Coarse` : or actuellement dans les strates ;
+- `inTransitFine/Coarse` : or dans les paquets M4 ;
+- `exportedFine/Coarse` : or sorti à l'exutoire ;
+- `pendingFine/Coarse` : or produit mais pas encore ingéré par M4 ;
+- `sourceRemainingFine/Coarse` : or encore dans la roche mère ;
+- `primaryFine/Coarse` : or libéré par les sources M6 ;
+- `reworkedFine/Coarse` : or remanié depuis d'anciennes strates ;
+- `concentratedFine/Coarse` : or déplacé par concentration (pas de masse
+  nouvelle).
+
+La validation M6 vérifie :
+
+```text
+or initial total =
+  or stocké + or en transit + or exporté + or en attente + or restant en source
+```
+
+pour l'or fin et l'or grossier, séparément.
+
+---
+
+## 5. Libération et budgets M3/M4
+
+`GoldCycleState.releaseSources()` parcourt uniquement les nouveaux
+enregistrements du `SedimentLedger` :
+
+- un enregistrement de roche mère libère l'or de sa source et l'ajoute au
+  sédiment ;
+- un enregistrement de sédiment compte l'or remanié, sans le recréer ;
+- `processedSedimentCount` évite tout double comptage entre périodes.
+
+L'or de roche mère est ajouté aux budgets
+`geology.budgets.gold.sourceReleasedFine/Coarse`. La validation M3 compare donc
+le registre sédimentaire à :
+
+```text
+or érodé des strates + or libéré des sources
+```
+
+Cela permet de conserver les validations M3/M4 existantes sans modifier les
+budgets de dépôt/érosion des strates. Les registres sédimentaire et de transport
+autorisent explicitement l'or d'origine roche mère lorsqu'ils sont utilisés par
+M6.
+
+La libération doit être appelée avant `SedimentationState.depositPeriod()` pour
+les sédiments concernés ; sinon M6 lève une erreur explicite.
+
+---
+
+## 6. Pièges naturels
+
+`classifyGoldTraps()` construit un poids de piège par cellule à partir de M5 et
+de l'hydrologie :
+
+| Source | Contribution indicative |
+|---|---|
+| paléochenal préservé | 0,35 × fraction préservée |
+| cellule de gravier | +0,25 |
+| contact de roche mère | +0,30 |
+| paléochenal enfoui | +0,10 |
+| paléochenal réactivé | +0,10 |
+| terrasse d'accumulation/mixte | 0,40 × fraction préservée |
+| terrasse d'érosion | 0,30 × fraction préservée |
+| terrasse au contact de la roche mère | +0,20 |
+| gravier ou barre dans le chenal actif | +0,15 |
+| roche mère affleurante dans le chenal | +0,20 |
+| creux local du toit rocheux | +0,10 |
+
+Le poids est plafonné par `GOLD_CYCLE_DEFAULTS.maxTrapWeight` (1 par défaut).
+Un piège n'est **jamais** approvisionné artificiellement : sans or disponible
+dans la colonne, il reste stérile.
+
+---
+
+## 7. Concentration locale
+
+`concentrateGoldInTraps()` redistribue l'or à l'intérieur d'une colonne :
+
+- la strate piège est la strate basale préférée (gravier, chenal ou barre) ;
+- les strates situées au-dessus fournissent l'or ;
+- une fraction plus forte de l'or grossier que de l'or fin est déplacée
+  (`coarseTransferFraction` > `fineTransferFraction`) ;
+- la matière, l'épaisseur et la masse totale d'or sont inchangées ;
+- aucun multiplicateur de masse n'est appliqué.
+
+Cette opération est une simplification post-dépôt de type winnowing vertical.
+Elle crée une teneur basale plus forte et un gradient vertical, mais ne modélise
+pas encore le départ physique des sédiments légers ni la migration latérale de
+l'or.
+
+---
+
+## 8. Remaniement
+
+L'érosion d'une strate aurifère par M3 produit un sédiment porteur d'or. M6 le
+compte comme `reworkedFine/Coarse`, puis M4 le transporte et le dépose à
+nouveau. Si ce sédiment est réérodé plus tard, il est de nouveau compté comme
+remanié : c'est un transfert interne, pas une création.
+
+Les événements `GOLD_RELEASE` et `GOLD_REWORKING` conservent la période, les
+cellules et les masses concernées. Aucun or remanié n'est compté deux fois dans
+l'inventaire.
+
+---
+
+## 9. Tests M6
+
+15 tests ajoutés, soit **76/76** :
+
+1. source finie et libération proportionnelle ;
+2. sources multiples, concentration initiale et cas limites ;
+3. libération avant M4 et conservation des budgets M3/M4 ;
+4. transport fin/grossier de l'or libéré ;
+5. pièges issus des paléochenaux et terrasses M5 ;
+6. concentration locale sans création d'or et tri grossier ;
+7. piège favorable mais stérile ;
+8. gravier basal au contact de la roche mère ;
+9. remaniement d'un placer ancien sans double comptage ;
+10. or enfoui et paléochenal réactivé ;
+11. conservation fine/grossière avec exports et transit ;
+12. compatibilité M5 sans invalider les structures ;
+13. déterminisme multi-cycles et sensibilité aux sources ;
+14. erreurs, périodes antérieures et registre absent ;
+15. API, événements et instantané complet.
+
+Commande :
+
+```bash
+npm test
+```
+
+`npm test` régénère `audit/audit-report.json`. Pour un état de travail propre,
+restaurer ce fichier généré avant la revue ou le commit :
+
+```bash
+git checkout -- audit/audit-report.json
+```
+
+---
+
+## 10. Limites connues
+
+- La distribution des sources est fournie par l'appelant ; M6 ne place pas
+  encore de veines ni de linéaments géologiques.
+- L'épaisseur minéralisée est un paramètre simple ; aucune géométrie 3D de
+  source n'est modélisée.
+- La concentration est une redistribution verticale locale, pas un transport
+  sélectif complet pendant le dépôt.
+- Le remaniement suit les strates érodées, mais il n'y a pas de remise en
+  suspension sélective de l'or déjà déposé sans érosion.
+- Les poids de pièges sont des hypothèses de conception, pas des mesures.
+- M6 n'est pas branché sur la génération V2 ; M7 reste à faire.
+- Aucune validation scientifique ou de terrain.

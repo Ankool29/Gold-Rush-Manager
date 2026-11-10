@@ -55,6 +55,9 @@ export const EVENT_TYPE = Object.freeze({
   PALEOCHANNEL_DESTRUCTION: "paleochannelDestruction",
   TERRACE: "terrace",
   TERRACE_DESTRUCTION: "terraceDestruction",
+  GOLD_RELEASE: "goldRelease",
+  GOLD_CONCENTRATION: "goldConcentration",
+  GOLD_REWORKING: "goldReworking",
 });
 
 export const MATERIAL = Object.freeze({
@@ -249,6 +252,15 @@ export const SEDIMENTATION_DEFAULTS = Object.freeze({
   slopeExponent: 1,
   maxTravelSteps: null,
   lowEnergyThreshold: 0.5,
+});
+
+export const GOLD_CYCLE_DEFAULTS = Object.freeze({
+  sourceThickness: 1,
+  fineTransferFraction: 0.25,
+  coarseTransferFraction: 0.6,
+  minTrapWeight: 0.05,
+  minTrapThickness: 1e-4,
+  maxTrapWeight: 1,
 });
 
 export const GEOMORPHOLOGY_DEFAULTS = Object.freeze({

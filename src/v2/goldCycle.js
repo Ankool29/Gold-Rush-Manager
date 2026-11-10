@@ -1,0 +1,520 @@
+import {
+  EVENT_TYPE,
+  GEOMORPHIC_STATUS,
+  GOLD_CYCLE_DEFAULTS,
+  LITHO,
+  PROCESS,
+  TERRACE_TYPE,
+  TOLERANCE,
+} from "./constants.js";
+
+const UINT32_MAX = 0xffffffff;
+
+export class GoldSourceLedger {
+  constructor({ cellArea = 1 } = {}) {
+    if (!Number.isFinite(cellArea) || cellArea <= 0) {
+      throw new RangeError("cellArea doit être un nombre fini > 0");
+    }
+    this.cellArea = cellArea;
+    this.sources = new Map();
+  }
+
+  get size() {
+    return this.sources.size;
+  }
+
+  addSource({
+    cell,
+    goldFine = 0,
+    goldCoarse = 0,
+    thickness = GOLD_CYCLE_DEFAULTS.sourceThickness,
+    concentrationFine = null,
+    concentrationCoarse = null,
+  } = {}) {
+    validateCell(cell);
+    validateNonNegative(goldFine, "goldFine");
+    validateNonNegative(goldCoarse, "goldCoarse");
+    validateNonNegative(thickness, "thickness");
+    if (!(thickness > 0)) {
+      throw new RangeError("thickness doit être > 0");
+    }
+    if (concentrationFine != null) {
+      validateNonNegative(concentrationFine, "concentrationFine");
+      goldFine += concentrationFine * this.cellArea * thickness;
+    }
+    if (concentrationCoarse != null) {
+      validateNonNegative(concentrationCoarse, "concentrationCoarse");
+      goldCoarse += concentrationCoarse * this.cellArea * thickness;
+    }
+    if (goldFine <= TOLERANCE.gold && goldCoarse <= TOLERANCE.gold) {
+      return null;
+    }
+
+    const volume = this.cellArea * thickness;
+    let source = this.sources.get(cell);
+    if (!source) {
+      source = {
+        cell,
+        initialFine: 0,
+        initialCoarse: 0,
+        remainingFine: 0,
+        remainingCoarse: 0,
+        releasedFine: 0,
+        releasedCoarse: 0,
+        initialVolume: 0,
+        erodedVolume: 0,
+      };
+      this.sources.set(cell, source);
+    }
+    source.initialFine += goldFine;
+    source.initialCoarse += goldCoarse;
+    source.remainingFine += goldFine;
+    source.remainingCoarse += goldCoarse;
+    source.initialVolume += volume;
+    return cloneSource(source);
+  }
+
+  release(cell, bulkVolume) {
+    validateCell(cell);
+    validateNonNegative(bulkVolume, "bulkVolume");
+    const source = this.sources.get(cell);
+    if (!source || bulkVolume <= TOLERANCE.volume) {
+      return { goldFine: 0, goldCoarse: 0 };
+    }
+
+    const availableVolume = Math.max(
+      0,
+      source.initialVolume - source.erodedVolume
+    );
+    const eroded = Math.min(bulkVolume, availableVolume);
+    source.erodedVolume += eroded;
+    const fraction =
+      source.initialVolume > TOLERANCE.volume
+        ? Math.min(1, source.erodedVolume / source.initialVolume)
+        : 0;
+
+    const targetFine = source.initialFine * fraction;
+    const targetCoarse = source.initialCoarse * fraction;
+    const goldFine = Math.max(
+      0,
+      Math.min(source.remainingFine, targetFine - source.releasedFine)
+    );
+    const goldCoarse = Math.max(
+      0,
+      Math.min(source.remainingCoarse, targetCoarse - source.releasedCoarse)
+    );
+
+    source.releasedFine += goldFine;
+    source.releasedCoarse += goldCoarse;
+    source.remainingFine = Math.max(0, source.remainingFine - goldFine);
+    source.remainingCoarse = Math.max(0, source.remainingCoarse - goldCoarse);
+    return { goldFine, goldCoarse };
+  }
+
+  get(cell) {
+    validateCell(cell);
+    const source = this.sources.get(cell);
+    return source ? cloneSource(source) : null;
+  }
+
+  forEach(callback) {
+    if (typeof callback !== "function") {
+      throw new TypeError("callback doit être une fonction");
+    }
+    for (const cell of Array.from(this.sources.keys()).sort((a, b) => a - b)) {
+      callback(cloneSource(this.sources.get(cell)), cell);
+    }
+  }
+
+  totals() {
+    const totals = {
+      count: this.sources.size,
+      initialFine: 0,
+      initialCoarse: 0,
+      remainingFine: 0,
+      remainingCoarse: 0,
+      releasedFine: 0,
+      releasedCoarse: 0,
+      initialVolume: 0,
+      erodedVolume: 0,
+    };
+    for (const source of this.sources.values()) {
+      totals.initialFine += source.initialFine;
+      totals.initialCoarse += source.initialCoarse;
+      totals.remainingFine += source.remainingFine;
+      totals.remainingCoarse += source.remainingCoarse;
+      totals.releasedFine += source.releasedFine;
+      totals.releasedCoarse += source.releasedCoarse;
+      totals.initialVolume += source.initialVolume;
+      totals.erodedVolume += source.erodedVolume;
+    }
+    return totals;
+  }
+
+  snapshot() {
+    return {
+      cellArea: this.cellArea,
+      totals: this.totals(),
+      sources: Array.from(this.sources.values())
+        .sort((a, b) => a.cell - b.cell)
+        .map(cloneSource),
+    };
+  }
+
+  validate() {
+    const issues = [];
+    for (const source of this.sources.values()) {
+      for (const key of [
+        "initialFine",
+        "initialCoarse",
+        "remainingFine",
+        "remainingCoarse",
+        "releasedFine",
+        "releasedCoarse",
+        "initialVolume",
+        "erodedVolume",
+      ]) {
+        if (!Number.isFinite(source[key]) || source[key] < 0) {
+          issues.push({ cell: source.cell, type: key, value: source[key] });
+        }
+      }
+      if (
+        Math.abs(
+          source.initialFine - (source.remainingFine + source.releasedFine)
+        ) > TOLERANCE.gold
+      ) {
+        issues.push({ cell: source.cell, type: "fineConservation" });
+      }
+      if (
+        Math.abs(
+          source.initialCoarse - (source.remainingCoarse + source.releasedCoarse)
+        ) > TOLERANCE.gold
+      ) {
+        issues.push({ cell: source.cell, type: "coarseConservation" });
+      }
+      if (source.erodedVolume > source.initialVolume + TOLERANCE.volume) {
+        issues.push({ cell: source.cell, type: "volume" });
+      }
+    }
+    return { ok: issues.length === 0, issues, totals: this.totals() };
+  }
+}
+
+export function classifyGoldTraps({
+  geology,
+  hydrology = null,
+  geomorphology = null,
+  paleochannels = null,
+  terraces = null,
+  options = {},
+} = {}) {
+  validateGeology(geology);
+  const config = { ...GOLD_CYCLE_DEFAULTS, ...options };
+  const entries = new Map();
+
+  const entryFor = (cell) => {
+    let entry = entries.get(cell);
+    if (!entry) {
+      entry = {
+        cell,
+        weight: 0,
+        types: new Set(),
+        paleochannelIds: [],
+        terraceIds: [],
+        gravel: false,
+        bedrockContact: false,
+        buried: false,
+        reactivated: false,
+      };
+      entries.set(cell, entry);
+    }
+    return entry;
+  };
+
+  const addWeight = (cell, weight) => {
+    if (!(weight > 0)) return;
+    const entry = entryFor(cell);
+    entry.weight += weight;
+  };
+
+  const channels =
+    paleochannels ??
+    (geomorphology ? geomorphology.getPaleochannels() : []);
+  for (const paleochannel of channels) {
+    if (paleochannel.status === GEOMORPHIC_STATUS.DESTROYED) continue;
+    const preserved = Math.max(
+      0.25,
+      Number.isFinite(paleochannel.preservedFraction)
+        ? paleochannel.preservedFraction
+        : 1
+    );
+    const base = 0.35 * preserved;
+    for (const cell of paleochannel.cells ?? []) {
+      addWeight(cell, base);
+      const entry = entryFor(cell);
+      entry.types.add("paleochannel");
+      if (!entry.paleochannelIds.includes(paleochannel.id)) {
+        entry.paleochannelIds.push(paleochannel.id);
+      }
+    }
+    for (const cell of paleochannel.gravelCells ?? []) {
+      addWeight(cell, 0.25);
+      entryFor(cell).gravel = true;
+    }
+    for (const cell of paleochannel.bedrockContactCells ?? []) {
+      addWeight(cell, 0.3);
+      entryFor(cell).bedrockContact = true;
+    }
+    if (
+      paleochannel.status === GEOMORPHIC_STATUS.BURIED ||
+      (paleochannel.burialDepth ?? 0) > 0
+    ) {
+      for (const cell of paleochannel.cells ?? []) {
+        addWeight(cell, 0.1);
+        entryFor(cell).buried = true;
+      }
+    }
+    if (
+      paleochannel.status === GEOMORPHIC_STATUS.REACTIVATED ||
+      (paleochannel.reactivationCount ?? 0) > 0
+    ) {
+      for (const cell of paleochannel.cells ?? []) {
+        addWeight(cell, 0.1);
+        entryFor(cell).reactivated = true;
+      }
+    }
+  }
+
+  const terraceList =
+    terraces ?? (geomorphology ? geomorphology.getTerraces() : []);
+  for (const terrace of terraceList) {
+    if (terrace.status === GEOMORPHIC_STATUS.DESTROYED) continue;
+    const preserved = Math.max(
+      0.25,
+      Number.isFinite(terrace.preservedFraction)
+        ? terrace.preservedFraction
+        : 1
+    );
+    const base =
+      (terrace.type === TERRACE_TYPE.ACCUMULATION ||
+      terrace.type === TERRACE_TYPE.MIXED
+        ? 0.4
+        : 0.3) * preserved;
+    for (const cell of terrace.cells ?? []) {
+      addWeight(cell, base);
+      const entry = entryFor(cell);
+      entry.types.add("terrace");
+      if (!entry.terraceIds.includes(terrace.id)) {
+        entry.terraceIds.push(terrace.id);
+      }
+    }
+    for (const cell of terrace.bedrockContactCells ?? []) {
+      addWeight(cell, 0.2);
+      entryFor(cell).bedrockContact = true;
+    }
+    if ((terrace.burialDepth ?? 0) > 0) {
+      for (const cell of terrace.cells ?? []) {
+        addWeight(cell, 0.05);
+        entryFor(cell).buried = true;
+      }
+    }
+  }
+
+  if (hydrology) {
+    for (let cell = 0; cell < hydrology.cellCount; cell++) {
+      if (!hydrology.network?.mask?.[cell]) continue;
+      if (!((hydrology.discharge?.[cell] ?? 0) > TOLERANCE.water)) continue;
+      const column = geology.getColumn(cell);
+      const top = column.strata[column.strata.length - 1];
+      if (
+        top &&
+        (top.litho === LITHO.GRAVEL || top.process === PROCESS.BAR)
+      ) {
+        addWeight(cell, 0.15);
+        entryFor(cell).gravel = true;
+      }
+      if (column.surface <= column.bedrockTop + TOLERANCE.altitude) {
+        addWeight(cell, 0.2);
+        entryFor(cell).bedrockContact = true;
+      }
+      if (isBedrockHollow(geology, cell)) {
+        addWeight(cell, 0.1);
+        entryFor(cell).types.add("bedrockTrap");
+      }
+    }
+  }
+
+  const traps = [];
+  for (const entry of entries.values()) {
+    const weight = Math.min(config.maxTrapWeight, entry.weight);
+    if (!(weight >= config.minTrapWeight)) continue;
+    traps.push({
+      cell: entry.cell,
+      weight,
+      types: Array.from(entry.types).sort(),
+      paleochannelIds: entry.paleochannelIds.slice().sort((a, b) => a - b),
+      terraceIds: entry.terraceIds.slice().sort((a, b) => a - b),
+      gravel: entry.gravel,
+      bedrockContact: entry.bedrockContact,
+      buried: entry.buried,
+      reactivated: entry.reactivated,
+    });
+  }
+  traps.sort((a, b) => a.cell - b.cell);
+  return traps;
+}
+
+export function concentrateGoldInTraps({
+  geology,
+  traps,
+  period,
+  options = {},
+} = {}) {
+  validateGeology(geology);
+  if (!Array.isArray(traps)) {
+    throw new TypeError("traps doit être un tableau");
+  }
+  validateUint32(period, "period");
+  const config = { ...GOLD_CYCLE_DEFAULTS, ...options };
+  const movedCells = new Set();
+  let movedFine = 0;
+  let movedCoarse = 0;
+
+  const ordered = traps
+    .slice()
+    .sort((a, b) => a.cell - b.cell || b.weight - a.weight);
+  for (const trap of ordered) {
+    validateCell(trap.cell);
+    const weight = clamp01(trap.weight ?? 0);
+    if (!(weight >= config.minTrapWeight)) continue;
+
+    const column = geology.getColumn(trap.cell);
+    const trapStratum = selectTrapStratum(column, config);
+    if (!trapStratum) continue;
+
+    const donors = column.strata.filter(
+      (stratum) =>
+        stratum.eventId !== trapStratum.eventId &&
+        stratum.thickness > config.minTrapThickness &&
+        stratum.topAltitude > trapStratum.topAltitude + TOLERANCE.altitude &&
+        (stratum.goldFine > TOLERANCE.gold ||
+          stratum.goldCoarse > TOLERANCE.gold)
+    );
+    for (const donor of donors) {
+      const fine = Math.min(
+        donor.goldFine,
+        donor.goldFine * config.fineTransferFraction * weight
+      );
+      const coarse = Math.min(
+        donor.goldCoarse,
+        donor.goldCoarse * config.coarseTransferFraction * weight
+      );
+      if (fine <= TOLERANCE.gold && coarse <= TOLERANCE.gold) continue;
+      geology.adjustGold(trap.cell, donor.eventId, -fine, -coarse);
+      geology.adjustGold(trap.cell, trapStratum.eventId, fine, coarse);
+      movedFine += fine;
+      movedCoarse += coarse;
+      movedCells.add(trap.cell);
+    }
+  }
+
+  let eventId = null;
+  if (movedFine > TOLERANCE.gold || movedCoarse > TOLERANCE.gold) {
+    const event = geology.events.add({
+      type: EVENT_TYPE.GOLD_CONCENTRATION,
+      period,
+      cells: Array.from(movedCells).sort((a, b) => a - b),
+      movedFine,
+      movedCoarse,
+      trapCount: traps.length,
+    });
+    eventId = event.id;
+  }
+
+  return {
+    period,
+    trapCount: traps.length,
+    cells: Array.from(movedCells).sort((a, b) => a - b),
+    movedFine,
+    movedCoarse,
+    eventId,
+  };
+}
+
+function selectTrapStratum(column, config) {
+  const candidates = column.strata.filter(
+    (stratum) =>
+      stratum.thickness > config.minTrapThickness &&
+      stratum.process !== PROCESS.UNCONFORMITY
+  );
+  if (candidates.length === 0) return null;
+  const preferred = candidates.filter(
+    (stratum) =>
+      stratum.litho === LITHO.GRAVEL ||
+      stratum.process === PROCESS.CHANNEL ||
+      stratum.process === PROCESS.BAR
+  );
+  const pool = preferred.length > 0 ? preferred : candidates;
+  return pool.reduce((best, stratum) =>
+    stratum.bottomAltitude < best.bottomAltitude ? stratum : best
+  );
+}
+
+function isBedrockHollow(geology, cell) {
+  const x = cell % geology.size;
+  const y = (cell - x) / geology.size;
+  let sum = 0;
+  let count = 0;
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      if (dx === 0 && dy === 0) continue;
+      const nx = x + dx;
+      const ny = y + dy;
+      if (nx < 0 || nx >= geology.size || ny < 0 || ny >= geology.size) {
+        continue;
+      }
+      sum += geology.bedrockTop[ny * geology.size + nx];
+      count++;
+    }
+  }
+  if (count === 0) return false;
+  return geology.bedrockTop[cell] < sum / count - 0.05;
+}
+
+function cloneSource(source) {
+  return { ...source };
+}
+
+function clamp01(value) {
+  if (!Number.isFinite(value)) return 0;
+  return Math.max(0, Math.min(1, value));
+}
+
+function validateGeology(geology) {
+  if (
+    !geology ||
+    !geology.surface ||
+    !Number.isInteger(geology.cellCount) ||
+    geology.cellCount <= 0
+  ) {
+    throw new TypeError("geology doit exposer surface et cellCount");
+  }
+}
+
+function validateCell(cell) {
+  if (!Number.isInteger(cell) || cell < 0) {
+    throw new RangeError(`cellule invalide: ${cell}`);
+  }
+}
+
+function validateUint32(value, name) {
+  if (!Number.isInteger(value) || value < 0 || value > UINT32_MAX) {
+    throw new RangeError(`${name} doit être un entier uint32`);
+  }
+}
+
+function validateNonNegative(value, name) {
+  if (!Number.isFinite(value) || value < 0) {
+    throw new RangeError(`${name} doit être un nombre fini >= 0`);
+  }
+}

@@ -26,6 +26,12 @@ export {
 } from "./geomorphology.js";
 export { GeomorphologyState } from "./geomorphologyState.js";
 export {
+  GoldSourceLedger,
+  classifyGoldTraps,
+  concentrateGoldInTraps,
+} from "./goldCycle.js";
+export { GoldCycleState } from "./goldCycleState.js";
+export {
   EROSION_DEFAULTS,
   EROSION_MECHANISM,
   EROSION_MECHANISM_NAMES,
@@ -33,6 +39,7 @@ export {
   GEOMORPHIC_STATUS,
   GEOMORPHIC_STATUS_NAMES,
   GEOMORPHOLOGY_DEFAULTS,
+  GOLD_CYCLE_DEFAULTS,
   TERRACE_TYPE,
   TERRACE_TYPE_NAMES,
   SEDIMENTATION_DEFAULTS,

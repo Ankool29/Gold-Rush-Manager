@@ -16,11 +16,16 @@ import {
   SedimentTransportLedger,
   SedimentationState,
   GeomorphologyState,
+  GoldSourceLedger,
+  GoldCycleState,
+  classifyGoldTraps,
+  concentrateGoldInTraps,
   computeTransportCapacity,
   routeSediment,
   EROSION_DEFAULTS,
   EROSION_MECHANISM,
   GEOMORPHIC_STATUS,
+  GOLD_CYCLE_DEFAULTS,
   GRAIN_CLASS,
   MATERIAL,
   PROCESS,
@@ -2340,6 +2345,539 @@ test("V2 géomorphologie M5: validation, erreurs et historique vide", () => {
   assert.ok(empty.validate().ok);
 });
 
+
+test("V2 or M6: source finie et libération proportionnelle à la roche érodée", () => {
+  const ledger = new GoldSourceLedger({ cellArea: 1 });
+  ledger.addSource({
+    cell: 3,
+    goldFine: 100,
+    goldCoarse: 40,
+    thickness: 2,
+  });
+  const first = ledger.release(3, 0.5);
+  assert.ok(Math.abs(first.goldFine - 25) <= TOLERANCE.gold);
+  assert.ok(Math.abs(first.goldCoarse - 10) <= TOLERANCE.gold);
+  const second = ledger.release(3, 0.5);
+  assert.ok(Math.abs(second.goldFine - 25) <= TOLERANCE.gold);
+  assert.ok(Math.abs(second.goldCoarse - 10) <= TOLERANCE.gold);
+  const last = ledger.release(3, 10);
+  assert.ok(Math.abs(last.goldFine - 50) <= TOLERANCE.gold);
+  assert.ok(Math.abs(last.goldCoarse - 20) <= TOLERANCE.gold);
+  assert.equal(ledger.release(3, 1).goldFine, 0);
+
+  const totals = ledger.totals();
+  assert.ok(Math.abs(totals.releasedFine - 100) <= TOLERANCE.gold);
+  assert.ok(Math.abs(totals.remainingFine) <= TOLERANCE.gold);
+  assert.ok(ledger.validate().ok, JSON.stringify(ledger.validate().issues));
+
+  const other = new GoldSourceLedger({ cellArea: 1 });
+  other.addSource({ cell: 3, goldFine: 100, goldCoarse: 40, thickness: 2 });
+  other.release(3, 0.5);
+  other.release(3, 0.5);
+  other.release(3, 10);
+  assert.deepEqual(ledger.snapshot(), other.snapshot());
+});
+
+test("V2 or M6: sources multiples, concentration initiale et cas limites", () => {
+  const ledger = new GoldSourceLedger({ cellArea: 2 });
+  ledger.addSource({
+    cell: 1,
+    concentrationFine: 2,
+    concentrationCoarse: 1,
+    thickness: 3,
+  });
+  ledger.addSource({ cell: 1, goldFine: 8, goldCoarse: 4, thickness: 1 });
+  const source = ledger.get(1);
+  assert.ok(Math.abs(source.initialFine - 20) <= TOLERANCE.gold);
+  assert.ok(Math.abs(source.initialCoarse - 10) <= TOLERANCE.gold);
+  assert.equal(ledger.get(2), null);
+  assert.deepEqual(ledger.release(2, 1), { goldFine: 0, goldCoarse: 0 });
+
+  const released = ledger.release(1, 100);
+  assert.ok(Math.abs(released.goldFine - 20) <= TOLERANCE.gold);
+  assert.ok(Math.abs(released.goldCoarse - 10) <= TOLERANCE.gold);
+  assert.ok(Math.abs(ledger.get(1).remainingFine) <= TOLERANCE.gold);
+  assert.ok(ledger.validate().ok);
+
+  assert.throws(() => new GoldSourceLedger({ cellArea: 0 }), /cellArea/);
+  assert.throws(
+    () => new GoldSourceLedger().addSource({ cell: -1 }),
+    /cellule/
+  );
+  assert.throws(
+    () => new GoldSourceLedger().addSource({ cell: 0, goldFine: -1 }),
+    /goldFine/
+  );
+  assert.throws(() => ledger.release(1, -1), /bulkVolume/);
+});
+
+test("V2 or M6: la libération précède M4 et conserve les budgets M3/M4", () => {
+  const { geology, erosion, sedimentation, gold } = makeM6Cycle();
+  erosion.erodePeriod({ period: 1 });
+  const bedrockBefore = erosion
+    .getSediment()
+    .snapshot()
+    .byEvent.some((entry) => entry.count > 0);
+  assert.equal(bedrockBefore, true);
+
+  const release = gold.releaseSources({ period: 1 });
+  assert.ok(release.primaryFine > 0);
+  assert.ok(release.primaryCoarse > 0);
+  assert.ok(
+    Math.abs(
+      geology.budgets.gold.sourceReleasedFine - release.primaryFine
+    ) <= TOLERANCE.gold
+  );
+  assert.ok(erosion.validate().ok, JSON.stringify(erosion.validate().issues));
+  assert.ok(gold.inventory().pendingFine > 0);
+
+  sedimentation.depositPeriod({ period: 1 });
+  assert.ok(
+    sedimentation.validate().ok,
+    JSON.stringify(sedimentation.validate().issues)
+  );
+  assert.ok(gold.validate().ok, JSON.stringify(gold.validate().issues));
+
+  const inventory = gold.inventory();
+  assert.ok(
+    Math.abs(
+      inventory.initialFine -
+        (inventory.storedFine +
+          inventory.inTransitFine +
+          inventory.exportedFine +
+          inventory.pendingFine +
+          inventory.sourceRemainingFine)
+    ) <= TOLERANCE.gold
+  );
+});
+
+test("V2 or M6: l'or libéré de la roche mère suit le transport fin/grossier M4", () => {
+  const { erosion, sedimentation, gold } = makeM6Cycle();
+  erosion.erodePeriod({ period: 1 });
+  gold.releaseSources({ period: 1 });
+  sedimentation.depositPeriod({ period: 1 });
+
+  const totals = sedimentation.getTransport().totals();
+  const bedrock = totals.byOrigin.find(
+    (entry) => entry.key === MATERIAL.BEDROCK
+  );
+  assert.ok(bedrock);
+  assert.ok(bedrock.initial.goldFine > 0);
+  assert.ok(bedrock.initial.goldCoarse > 0);
+  const packets = sedimentation
+    .getTransport()
+    .snapshot()
+    .packets.filter((packet) => packet.origin === MATERIAL.BEDROCK);
+  assert.ok(packets.length > 0);
+  assert.ok(packets.some((packet) => packet.initial.goldFine > 0));
+  assert.ok(
+    Math.abs(
+      gold.inventory().primaryFine - bedrock.initial.goldFine
+    ) <= TOLERANCE.gold
+  );
+});
+
+test("V2 or M6: pièges issus des paléochenaux et terrasses M5", () => {
+  const geology = makeM5Geology({ size: 5, cells: [10, 11, 12] });
+  const paleochannel = {
+    id: 1,
+    status: GEOMORPHIC_STATUS.BURIED,
+    preservedFraction: 1,
+    cells: [10, 11, 12],
+    gravelCells: [10],
+    bedrockContactCells: [12],
+    burialDepth: 0.5,
+    reactivationCount: 0,
+  };
+  const terrace = {
+    id: 2,
+    status: GEOMORPHIC_STATUS.VISIBLE,
+    preservedFraction: 1,
+    cells: [11, 12],
+    type: TERRACE_TYPE.ACCUMULATION,
+    bedrockContactCells: [12],
+    burialDepth: 0,
+  };
+  const geomorphology = {
+    getPaleochannels: () => [paleochannel],
+    getTerraces: () => [terrace],
+  };
+  const traps = classifyGoldTraps({ geology, geomorphology });
+  const byCell = new Map(traps.map((trap) => [trap.cell, trap]));
+  assert.ok(byCell.get(10).gravel);
+  assert.ok(byCell.get(10).buried);
+  assert.ok(byCell.get(12).bedrockContact);
+  assert.ok(byCell.get(12).types.includes("terrace"));
+  assert.ok(byCell.get(12).weight >= byCell.get(10).weight);
+
+  const destroyed = {
+    ...paleochannel,
+    id: 3,
+    status: GEOMORPHIC_STATUS.DESTROYED,
+    cells: [13],
+  };
+  const visible = classifyGoldTraps({
+    geology,
+    geomorphology: {
+      getPaleochannels: () => [destroyed],
+      getTerraces: () => [],
+    },
+  });
+  assert.equal(visible.some((trap) => trap.cell === 13), false);
+});
+
+test("V2 or M6: concentration locale sans création d'or et tri grossier", () => {
+  const geology = new GeologyState({
+    size: 5,
+    cellMeters: 1,
+    bedrockTop: new Float32Array(25).fill(10),
+  });
+  geology.addDeposit(12, {
+    period: 1,
+    process: PROCESS.CHANNEL,
+    litho: LITHO.GRAVEL,
+    thickness: 0.5,
+    porosity: 0.3,
+  });
+  geology.addDeposit(12, {
+    period: 1,
+    process: PROCESS.OVERBANK,
+    litho: LITHO.SAND,
+    thickness: 1,
+    porosity: 0.3,
+    goldFine: 10,
+    goldCoarse: 5,
+  });
+  const gold = new GoldCycleState({ geology });
+  const before = geology.totals();
+  const out = gold.applyTrapConcentration({
+    period: 1,
+    traps: [{ cell: 12, weight: 1 }],
+  });
+  const after = geology.totals();
+  assert.ok(out.movedFine > 0);
+  assert.ok(out.movedCoarse > 0);
+  assert.ok(
+    Math.abs(before.goldFine - after.goldFine) <= TOLERANCE.gold
+  );
+  assert.ok(
+    Math.abs(before.goldCoarse - after.goldCoarse) <= TOLERANCE.gold
+  );
+
+  const strata = geology.getColumn(12).strata;
+  assert.ok(strata[0].goldFine > 0);
+  assert.ok(strata[0].goldCoarse > strata[1].goldCoarse);
+  assert.ok(strata[1].goldFine < 10);
+  const event = geology.events.get(out.eventId);
+  assert.equal(event.type, EVENT_TYPE.GOLD_CONCENTRATION);
+  assert.ok(gold.validate().ok, JSON.stringify(gold.validate().issues));
+});
+
+test("V2 or M6: un piège favorable mais stérile reste pauvre", () => {
+  const geology = new GeologyState({
+    size: 5,
+    cellMeters: 1,
+    bedrockTop: new Float32Array(25).fill(10),
+  });
+  geology.addDeposit(12, {
+    period: 1,
+    process: PROCESS.CHANNEL,
+    litho: LITHO.GRAVEL,
+    thickness: 0.5,
+    porosity: 0.3,
+  });
+  geology.addDeposit(12, {
+    period: 1,
+    process: PROCESS.OVERBANK,
+    litho: LITHO.SAND,
+    thickness: 1,
+    porosity: 0.3,
+  });
+  const gold = new GoldCycleState({ geology });
+  const eventCount = geology.events.length;
+  const out = gold.applyTrapConcentration({
+    period: 1,
+    traps: [{ cell: 12, weight: 1 }],
+  });
+  assert.equal(out.movedFine, 0);
+  assert.equal(out.movedCoarse, 0);
+  assert.equal(out.eventId, null);
+  assert.equal(geology.events.length, eventCount);
+  assert.ok(gold.validate().ok);
+});
+
+test("V2 or M6: gravier basal au contact de la roche mère", () => {
+  const geology = new GeologyState({
+    size: 5,
+    cellMeters: 1,
+    bedrockTop: new Float32Array(25).fill(10),
+  });
+  geology.addDeposit(12, {
+    period: 1,
+    process: PROCESS.BAR,
+    litho: LITHO.GRAVEL,
+    thickness: 0.4,
+    porosity: 0.25,
+  });
+  geology.addDeposit(12, {
+    period: 1,
+    process: PROCESS.CHANNEL,
+    litho: LITHO.SAND,
+    thickness: 0.8,
+    porosity: 0.3,
+    goldFine: 8,
+    goldCoarse: 4,
+  });
+  const geomorphology = {
+    getPaleochannels: () => [
+      {
+        id: 7,
+        status: GEOMORPHIC_STATUS.VISIBLE,
+        preservedFraction: 1,
+        cells: [12],
+        gravelCells: [12],
+        bedrockContactCells: [12],
+        burialDepth: 0,
+        reactivationCount: 0,
+      },
+    ],
+    getTerraces: () => [],
+  };
+  const traps = classifyGoldTraps({ geology, geomorphology });
+  assert.ok(traps[0].bedrockContact);
+  assert.ok(traps[0].gravel);
+  const gold = new GoldCycleState({ geology, geomorphology });
+  gold.applyTrapConcentration({ period: 1, traps });
+  const column = geology.getColumn(12);
+  assert.ok(column.strata[0].goldFine > 0);
+  assert.ok(
+    column.strata[0].bottomAltitude <= column.bedrockTop + TOLERANCE.altitude
+  );
+  assert.ok(gold.validate().ok);
+});
+
+test("V2 or M6: remaniement d'un placer ancien sans double comptage", () => {
+  const { erosion, sedimentation, gold } = makeM6Cycle({
+    addStrata: true,
+    sourceGoldFine: 0,
+    sourceGoldCoarse: 0,
+  });
+  erosion.erodePeriod({ period: 1 });
+  assert.ok(erosion.getSediment().length > 0);
+  const release = gold.releaseSources({ period: 1 });
+  assert.ok(release.reworkedFine > 0);
+  assert.ok(release.reworkedCoarse > 0);
+  assert.equal(release.primaryFine, 0);
+  assert.equal(release.primaryCoarse, 0);
+
+  const inventory = gold.inventory();
+  const again = gold.releaseSources({ period: 1 });
+  assert.equal(again.reworkedFine, 0);
+  assert.deepEqual(gold.inventory(), inventory);
+
+  sedimentation.depositPeriod({ period: 1 });
+  assert.ok(gold.validate().ok, JSON.stringify(gold.validate().issues));
+  assert.ok(
+    Math.abs(gold.reworked.fine - inventory.reworkedFine) <= TOLERANCE.gold
+  );
+});
+
+test("V2 or M6: or enfoui et paléochenal réactivé restent des pièges", () => {
+  const geology = makeM5Geology({ size: 5, cells: [10, 11, 12] });
+  geology.addDeposit(10, {
+    period: 2,
+    process: PROCESS.OVERBANK,
+    litho: LITHO.SILT,
+    thickness: 0.5,
+    porosity: 0.4,
+    goldFine: 2,
+    goldCoarse: 1,
+  });
+  const geomorphology = {
+    getPaleochannels: () => [
+      {
+        id: 4,
+        status: GEOMORPHIC_STATUS.REACTIVATED,
+        preservedFraction: 0.5,
+        cells: [10, 11, 12],
+        gravelCells: [10],
+        bedrockContactCells: [12],
+        burialDepth: 0.5,
+        reactivationCount: 1,
+      },
+    ],
+    getTerraces: () => [],
+  };
+  const traps = classifyGoldTraps({ geology, geomorphology });
+  const cell10 = traps.find((trap) => trap.cell === 10);
+  assert.ok(cell10.buried);
+  assert.ok(cell10.reactivated);
+  const gold = new GoldCycleState({ geology, geomorphology });
+  const out = gold.applyTrapConcentration({ period: 2, traps });
+  assert.ok(out.trapCount > 0);
+  assert.ok(gold.validate().ok);
+});
+
+test("V2 or M6: conservation fine/grossière avec exports et transit", () => {
+  const { geology, erosion, sedimentation, gold } = makeM6Cycle({
+    addStrata: true,
+  });
+  for (const period of [1, 2, 3]) {
+    erosion.erodePeriod({ period });
+    gold.releaseSources({ period });
+    sedimentation.depositPeriod({
+      period,
+      maxTravelSteps: period === 1 ? 1 : null,
+    });
+    gold.applyTrapConcentration({
+      period,
+      traps: [{ cell: 24, weight: 0.75 }],
+    });
+    assert.ok(
+      gold.validate().ok,
+      JSON.stringify(gold.validate().issues)
+    );
+    assert.ok(
+      sedimentation.validate().ok,
+      JSON.stringify(sedimentation.validate().issues)
+    );
+    const inventory = gold.inventory();
+    assert.ok(
+      Math.abs(
+        inventory.initialFine -
+          (inventory.storedFine +
+            inventory.inTransitFine +
+            inventory.exportedFine +
+            inventory.pendingFine +
+            inventory.sourceRemainingFine)
+      ) <= TOLERANCE.gold
+    );
+    assert.ok(
+      Math.abs(
+        inventory.initialCoarse -
+          (inventory.storedCoarse +
+            inventory.inTransitCoarse +
+            inventory.exportedCoarse +
+            inventory.pendingCoarse +
+            inventory.sourceRemainingCoarse)
+      ) <= TOLERANCE.gold
+    );
+  }
+  const totals = sedimentation.getTransport().totals();
+  assert.ok(totals.exported.goldFine > 0);
+  assert.ok(totals.exported.goldCoarse > 0);
+  assertTransportConservation(totals, "M6");
+  assert.ok(geology.validate().ok, JSON.stringify(geology.validate().issues));
+});
+
+test("V2 or M6: compatibilité M5, concentration sans invalider les structures", () => {
+  const scenario = makeM5Scenario({ coverThickness: 0.5 });
+  scenario.state.analyzePeriod({ period: 2 });
+  const gold = new GoldCycleState({
+    geology: scenario.geology,
+    geomorphology: scenario.state,
+  });
+  const traps = classifyGoldTraps({
+    geology: scenario.geology,
+    geomorphology: scenario.state,
+  });
+  assert.ok(traps.length > 0);
+  const before = scenario.geology.totals();
+  const out = gold.applyTrapConcentration({
+    period: 2,
+    geomorphology: scenario.state,
+  });
+  const after = scenario.geology.totals();
+  assert.ok(out.trapCount > 0);
+  assert.ok(
+    Math.abs(before.goldFine - after.goldFine) <= TOLERANCE.gold
+  );
+  assert.ok(
+    Math.abs(before.goldCoarse - after.goldCoarse) <= TOLERANCE.gold
+  );
+  assert.ok(scenario.state.validate().ok);
+  assert.ok(gold.validate().ok);
+});
+
+test("V2 or M6: déterminisme multi-cycles et sensibilité aux sources", () => {
+  const build = (sourceGoldFine) => {
+    const scenario = makeM6Cycle({
+      addStrata: true,
+      sourceGoldFine,
+      sourceGoldCoarse: sourceGoldFine / 2,
+    });
+    for (const period of [1, 2]) {
+      scenario.erosion.erodePeriod({ period });
+      scenario.gold.releaseSources({ period });
+      scenario.sedimentation.depositPeriod({ period });
+      scenario.gold.applyTrapConcentration({
+        period,
+        traps: [{ cell: 24, weight: 1 }],
+      });
+    }
+    return scenario.gold.snapshot();
+  };
+  const first = build(10);
+  const second = build(10);
+  const different = build(20);
+  assert.deepEqual(first, second);
+  assert.notDeepEqual(first, different);
+});
+
+test("V2 or M6: erreurs, périodes antérieures et registre absent", () => {
+  assert.throws(() => new GoldCycleState({}), /geology/);
+  const geology = makeGeologyState(2);
+  const gold = new GoldCycleState({ geology });
+  assert.throws(() => gold.releaseSources({ period: 1 }), /registre/);
+  assert.throws(
+    () => concentrateGoldInTraps({ geology, traps: [], period: -1 }),
+    /period/
+  );
+  assert.throws(() => classifyGoldTraps({}), /geology/);
+  assert.throws(
+    () => concentrateGoldInTraps({ geology, traps: "x", period: 1 }),
+    /traps/
+  );
+  gold.currentPeriod = 2;
+  assert.throws(
+    () => gold.applyTrapConcentration({ period: 1, traps: [] }),
+    /antérieure/
+  );
+
+  const scenario = makeM6Cycle();
+  scenario.sedimentation.processedCount = 1;
+  assert.throws(
+    () => scenario.gold.releaseSources({ period: 1, fromIndex: 0 }),
+    /ingestion/
+  );
+});
+
+test("V2 or M6: API, événements et instantané complet", () => {
+  const { geology, erosion, sedimentation, gold } = makeM6Cycle({
+    addStrata: true,
+  });
+  erosion.erodePeriod({ period: 1 });
+  gold.releaseSources({ period: 1 });
+  sedimentation.depositPeriod({ period: 1 });
+  gold.applyTrapConcentration({
+    period: 1,
+    traps: [{ cell: 24, weight: 1 }],
+  });
+
+  assert.ok(gold.getSources() instanceof GoldSourceLedger);
+  assert.equal(gold.getHistory().length, 1);
+  assert.equal(gold.getConcentrationHistory().length, 1);
+  const snapshot = gold.snapshot();
+  assert.ok(snapshot.sources.totals);
+  assert.ok(snapshot.inventory);
+  assert.ok(Array.isArray(snapshot.history));
+  assert.ok(Array.isArray(snapshot.concentrationHistory));
+  const types = geology.events.all().map((event) => event.type);
+  assert.ok(types.includes(EVENT_TYPE.GOLD_RELEASE));
+  assert.ok(types.includes(EVENT_TYPE.GOLD_REWORKING));
+  assert.equal(GOLD_CYCLE_DEFAULTS.sourceThickness, 1);
+});
+
 function makeErosionConfig(overrides = {}) {
   return {
     ...EROSION_DEFAULTS,
@@ -2585,6 +3123,65 @@ function makeM5Scenario({
   const hydrology = makeM5Hydrology([p1, p2]);
   const state = new GeomorphologyState({ geology, hydrology, options });
   return { size, cells, geology, hydrology, p1, p2, state };
+}
+
+
+function makeM6Cycle({
+  size = 7,
+  addStrata = false,
+  sourceGoldFine = 10,
+  sourceGoldCoarse = 5,
+  sourceThickness = 1,
+  sourceCells = null,
+} = {}) {
+  const bedrockTop = makeSurface(size, (x, y) => 20 - x * 1.2 - y * 0.1);
+  const geology = new GeologyState({
+    size,
+    cellMeters: 1,
+    bedrockTop: Float32Array.from(bedrockTop),
+  });
+  if (addStrata) {
+    for (let cell = 0; cell < size * size; cell++) {
+      geology.addDeposit(cell, {
+        period: 1,
+        process: PROCESS.CHANNEL,
+        litho: LITHO.GRAVEL,
+        thickness: 1,
+        porosity: 0.3,
+        goldFine: 1,
+        goldCoarse: 0.5,
+      });
+    }
+  }
+  const erosion = new ErosionState({
+    geology,
+    hydrologyOptions: {
+      boundary: "open",
+      channelThreshold: 1,
+      cellMeters: 1,
+    },
+  });
+  const sedimentation = new SedimentationState({
+    erosionState: erosion,
+    transportOptions: { referenceDischarge: 1, referenceSlope: 0.05 },
+  });
+  const gold = new GoldCycleState({
+    geology,
+    erosionState: erosion,
+    sedimentationState: sedimentation,
+  });
+  const cells =
+    sourceCells ??
+    Array.from({ length: size * size }, (_, index) => index);
+  for (const cell of cells) {
+    gold.addSource({
+      cell,
+      goldFine: sourceGoldFine,
+      goldCoarse: sourceGoldCoarse,
+      thickness: sourceThickness,
+    });
+  }
+  return { size, geology, erosion, sedimentation, gold };
 }
 
 function makeGeologyState(size) {

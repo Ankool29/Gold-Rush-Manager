@@ -12,8 +12,9 @@ const UINT8_MAX = 0xff;
 const METRICS = ["bulkVolume", "solidVolume", "mass", "goldFine", "goldCoarse"];
 
 export class SedimentTransportLedger {
-  constructor() {
+  constructor({ allowBedrockGold = false } = {}) {
     this.packets = [];
+    this.allowBedrockGold = allowBedrockGold === true;
   }
 
   get length() {
@@ -142,6 +143,7 @@ export class SedimentTransportLedger {
       }
 
       if (
+        !this.allowBedrockGold &&
         packet.origin === MATERIAL.BEDROCK &&
         (packet.initial.goldFine > TOLERANCE.gold ||
           packet.initial.goldCoarse > TOLERANCE.gold)

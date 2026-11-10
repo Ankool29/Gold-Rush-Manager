@@ -517,17 +517,32 @@ Chaque mission est indépendante, testable et conserve la référence legacy.
   seuils, enfouissement, érosion/destruction, réactivation/chronologie,
   terrasses, conservation matière/or, déterminisme, rafraîchissement,
   validation et historique vide.
-- Limites : composantes 8-connexes, pas de migration latérale explicite, pas de
-  remobilisation ni de concentration préférentielle de l'or (M6), fusion
-  possible de terrasses à altitude identique, pas de branchement V2.
+- Limites : composantes 8-connexes, pas de migration latérale explicite, fusion
+  possible de terrasses à altitude identique, pas de branchement V2. La
+  remobilisation et la concentration de l'or sont traitées par M6.
   Détails : `docs/V2-PALEO-M5.md`.
 
 ### M6 — Cycle de l'or couplé
 
-- Sources géologiques, classes fin/grossier, pièges, remobilisation,
-  concentration basale.
-- Tests : bilan d'or, pièges pauvres sans source, largeur de pay streak,
-  profil vertical, or enfoui.
+- Réalisé en GÉO-02I/M6 : `GoldSourceLedger`, `classifyGoldTraps`,
+  `concentrateGoldInTraps` et `GoldCycleState` dans `src/v2/`.
+- Sources finies dans la roche mère avec déplétion, libération proportionnelle
+  au volume rocheux réellement érodé, avant l'ingestion M4.
+- Or fin/grossier transporté avec les paquets sédimentaires M4 ; remaniement des
+  strates aurifères anciennes sans double comptage.
+- Pièges dérivés de M5 (paléochenaux, terrasses, graviers, contacts de roche
+  mère, creux du toit) ; concentration locale par redistribution verticale,
+  sans multiplicateur de masse ; un piège sans approvisionnement reste pauvre.
+- Conservation vérifiée : or initial = stocké + transit + exporté + en attente
+  + restant en source, séparément pour l'or fin et grossier.
+- Tests : sources, libération, budgets M3/M4, transport fin/grossier,
+  classification M5, concentration, pièges stériles, gravier basal,
+  remaniement, or enfoui/réactivé, conservation avec exports/transit,
+  compatibilité M5, déterminisme multi-cycles, erreurs et API/événements.
+- Limites : placement des sources fourni par l'appelant, concentration
+  post-dépôt simplifiée, pas de remise en suspension sélective sans érosion,
+  poids de pièges non calibrés, pas de branchement V2. Détails :
+  `docs/V2-GOLD-CYCLE-M6.md`.
 
 ### M7 — Calibration, Android et interface
 
@@ -621,5 +636,5 @@ voxels 3D coûteux et sans physique inutilement lourde.
 La mise en œuvre doit être **progressive** (M0–M7), avec conservation du
 générateur legacy et comparaison A/B à chaque étape. La conception a été
 validée par M0 ; les fondations M1, l'hydrologie M2, l'érosion M3, la
-sédimentation M4 et la géomorphologie M5 sont réalisées ; les étapes M6 et M7
-restent à réaliser une par une.
+sédimentation M4, la géomorphologie M5 et le cycle de l'or M6 sont réalisées ;
+l'étape M7 reste à réaliser.

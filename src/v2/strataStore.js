@@ -124,6 +124,25 @@ export class StrataStore {
     return { fine, coarse };
   }
 
+  adjustGold(cell, eventId, deltaFine = 0, deltaCoarse = 0) {
+    this._validateCell(cell);
+    validateUint32(eventId, "eventId");
+    validateFinite(deltaFine, "deltaFine", -Infinity, Infinity);
+    validateFinite(deltaCoarse, "deltaCoarse", -Infinity, Infinity);
+    for (let index = this.top[cell]; index >= 0; index = this.next[index]) {
+      if (this.eventId[index] !== eventId) continue;
+      const nextFine = this.goldFine[index] + deltaFine;
+      const nextCoarse = this.goldCoarse[index] + deltaCoarse;
+      if (nextFine < -TOLERANCE.gold || nextCoarse < -TOLERANCE.gold) {
+        throw new RangeError("retrait d'or supérieur au stock de la strate");
+      }
+      this.goldFine[index] = Math.max(0, nextFine);
+      this.goldCoarse[index] = Math.max(0, nextCoarse);
+      return this._record(index);
+    }
+    throw new RangeError(`strate introuvable pour l'événement ${eventId}`);
+  }
+
   stratumCount(cell) {
     this._validateCell(cell);
     let count = 0;

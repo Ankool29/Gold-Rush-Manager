@@ -18,7 +18,8 @@ limites connues.
 | GÉO-02E / M2 | Hydrologie évolutive V2 (MFD, dépressions, bassins, réseau, historique) | Terminé (32/32) |
 | GÉO-02F / M3 | Érosion géologique et production de sédiments V2 | Terminé (implémentation testée, validation à faire) |
 | GÉO-02G / M4 | Transport, tri et dépôt chronologique des sédiments V2 | Terminé (validé) |
-| GÉO-02H / M5 | Paléochenaux et terrasses alluviales V2 | Terminé (implémentation testée, validation à faire) |
+| GÉO-02H / M5 | Paléochenaux et terrasses alluviales V2 | Terminé (validé) |
+| GÉO-02I / M6 | Cycle de l'or couplé V2 | Terminé (implémentation testée, validation à faire) |
 | H-01 | Harnais de développement (règles, décisions, historique, commandes) | Terminé |
 
 ## GÉO-01 — Générateur géologique de placers
@@ -299,9 +300,9 @@ toujours indisponible.
 
 ## GÉO-02H / M5 — Paléochenaux et terrasses alluviales V2
 
-**Statut** : implémentation terminée et testée localement, en attente de
-validation utilisateur. 61/61 tests ; empreintes legacy strictement identiques
-sur les 5 graines ; générateur V2 toujours indisponible.
+**Statut** : terminé et validé. 61/61 tests à la clôture de M5 ; empreintes
+legacy strictement identiques sur les 5 graines ; générateur V2 toujours
+indisponible.
 
 - `src/v2/geomorphology.js` : `detectAbandonedReaches`,
   `describePaleochannelCells`, `analyzePaleochannelPreservation`,
@@ -332,10 +333,47 @@ sur les 5 graines ; générateur V2 toujours indisponible.
   rafraîchissement, validation/erreurs/historique vide.
 - Documentation : `docs/V2-PALEO-M5.md` ; contrat `docs/INTERFACE-V2.md`
   actualisé.
-- Limites : composantes 8-connexes, pas de migration latérale explicite, pas de
-  remobilisation ni de concentration préférentielle de l'or (M6), fusion
+- Limites : composantes 8-connexes, pas de migration latérale explicite, fusion
   possible de terrasses à altitude identique, pas de branchement V2 ni
-  d'interface. `audit/legacy-reference.json` non régénéré.
+  d'interface. La remobilisation et la concentration préférentielle de l'or
+  sont désormais traitées par M6. `audit/legacy-reference.json` non régénéré.
+
+## GÉO-02I / M6 — Cycle de l'or couplé V2
+
+**Statut** : implémentation terminée et testée localement, en attente de
+validation utilisateur. 76/76 tests ; les 61 tests M1–M5 restent verts ;
+empreintes legacy inchangées ; générateur V2 toujours indisponible.
+
+- `src/v2/goldCycle.js` : `GoldSourceLedger`, `classifyGoldTraps` et
+  `concentrateGoldInTraps` ; sources finies, libération proportionnelle,
+  classification des pièges M5 et redistribution verticale de l'or.
+- `src/v2/goldCycleState.js` : `GoldCycleState` ; inventaire initial, libération
+  avant M4, remaniement, concentration, historique, instantané et validation.
+- `src/v2/geologyState.js` : budgets `sourceReleasedFine/Coarse` et
+  redistribution d'or entre strates sans modifier la matière.
+- `src/v2/strataStore.js` : `adjustGold` pour déplacer l'or entre strates.
+- `src/v2/sedimentLedger.js` / `src/v2/transportLedger.js` : ajout d'or aux
+  sédiments et autorisation explicite de l'or de roche mère.
+- `src/v2/erosionState.js` : validation de l'or libéré par les sources en plus
+  de l'or érodé des strates.
+- Modèle : or initial = or des strates + or des sources de roche mère ;
+  libération proportionnelle au volume rocheux érodé ; transport fin/grossier
+  par M4 ; pièges issus des paléochenaux, terrasses, graviers, contacts de
+  roche mère et creux du toit ; concentration locale par transfert vertical,
+  sans multiplicateur de masse ; remaniement des placers anciens sans double
+  comptage.
+- Conservation : or initial = or stocké + transit + exporté + en attente +
+  restant en source, séparément pour l'or fin et grossier.
+- 15 tests V2 ajoutés : sources, libération, budgets M3/M4, transport,
+  classification M5, concentration, pièges stériles, gravier basal, remaniement,
+  or enfoui/réactivé, conservation avec exports/transit, compatibilité M5,
+  déterminisme multi-cycles, erreurs et API/événements.
+- Documentation : `docs/V2-GOLD-CYCLE-M6.md` ; contrat `docs/INTERFACE-V2.md`
+  actualisé.
+- Limites : placement des sources fourni par l'appelant, concentration
+  post-dépôt simplifiée, pas de remise en suspension sélective sans érosion,
+  poids de pièges non calibrés, pas de branchement V2 ni d'interface.
+  `audit/legacy-reference.json` non régénéré.
 
 ## H-01 — Harnais de développement
 
@@ -349,11 +387,12 @@ sur les 5 graines ; générateur V2 toujours indisponible.
 
 ## Prochaines étapes suggérées
 
-1. Valider M5 : paléochenaux, terrasses, enfouissement, réactivation et
-   champs M6 (`docs/V2-PALEO-M5.md`), avec les 61 tests et les 5 graines legacy.
-2. Enchaîner M6 à M7 une mission à la fois, avec validation et comparaison A/B
-   à chaque étape ; ne pas brancher le générateur V2 sur `pipeline.js` avant la
-   fin du cycle.
+1. Valider M6 : sources, libération, pièges, concentration, remaniement et
+   conservation (`docs/V2-GOLD-CYCLE-M6.md`), avec les 76 tests et les 5 graines
+   legacy.
+2. Enchaîner M7 après validation de M6 : calibration, comparaison A/B,
+   performances Android et adaptation de l'interface aux strates datées ; ne
+   pas brancher le générateur V2 sur `pipeline.js` avant la fin du cycle.
 3. Définir l'adaptateur legacy → strates synthétiques avant toute exposition
    des strates dans l'interface.
 4. Revalider le rendu tactile sur Android après les changements d'affichage

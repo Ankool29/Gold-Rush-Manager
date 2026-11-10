@@ -10,13 +10,14 @@ const UINT32_MAX = 0xffffffff;
 const UINT8_MAX = 0xff;
 
 export class SedimentLedger {
-  constructor({ initialCapacity = DEFAULT_INITIAL_CAPACITY } = {}) {
+  constructor({ initialCapacity = DEFAULT_INITIAL_CAPACITY, allowBedrockGold = false } = {}) {
     if (!Number.isInteger(initialCapacity) || initialCapacity < 1) {
       throw new RangeError("initialCapacity doit être un entier >= 1");
     }
 
     this.count = 0;
     this.capacity = 0;
+    this.allowBedrockGold = allowBedrockGold === true;
     this.eventId = new Uint32Array(0);
     this.period = new Uint32Array(0);
     this.cell = new Uint32Array(0);
@@ -59,6 +60,17 @@ export class SedimentLedger {
     this.goldFine[index] = record.goldFine;
     this.goldCoarse[index] = record.goldCoarse;
 
+    return this.record(index);
+  }
+
+  addGold(index, { goldFine = 0, goldCoarse = 0 } = {}) {
+    if (!Number.isInteger(index) || index < 0 || index >= this.count) {
+      throw new RangeError(`index de sédiment invalide: ${index}`);
+    }
+    validateFinite(goldFine, "goldFine", 0, Infinity);
+    validateFinite(goldCoarse, "goldCoarse", 0, Infinity);
+    this.goldFine[index] += goldFine;
+    this.goldCoarse[index] += goldCoarse;
     return this.record(index);
   }
 
@@ -215,6 +227,7 @@ export class SedimentLedger {
         issues.push({ index, type: "goldCoarse", value: record.goldCoarse });
       }
       if (
+        !this.allowBedrockGold &&
         record.origin === MATERIAL.BEDROCK &&
         (record.goldFine > TOLERANCE.gold || record.goldCoarse > TOLERANCE.gold)
       ) {
