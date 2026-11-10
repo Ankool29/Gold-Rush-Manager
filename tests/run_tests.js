@@ -18,6 +18,19 @@ import {
   GeomorphologyState,
   GoldSourceLedger,
   GoldCycleState,
+  buildInitialGeology,
+  buildInitialTerrain,
+  placeGoldSources,
+  runV2Simulation,
+  validateV2Simulation,
+  summarizeV2Simulation,
+  snapshotV2Simulation,
+  inspectV2Cell,
+  exportV2CellData,
+  buildStratigraphicUnits,
+  summarizeStratigraphy,
+  computeConservationBalance,
+  SimulationV2Error,
   classifyGoldTraps,
   concentrateGoldInTraps,
   computeTransportCapacity,
@@ -26,6 +39,10 @@ import {
   EROSION_MECHANISM,
   GEOMORPHIC_STATUS,
   GOLD_CYCLE_DEFAULTS,
+  INITIAL_STATE_DEFAULTS,
+  M7_DEFAULTS,
+  M7_EROSION_DEFAULTS,
+  M7_SEDIMENTATION_DEFAULTS,
   GRAIN_CLASS,
   MATERIAL,
   PROCESS,
@@ -42,6 +59,7 @@ import { meanOffset } from "../src/sim/channels.js";
 import { hashArray } from "../src/audit/ledger.js";
 import { formatMass, formatGrade, formatVolume, formatThickness, frNumber, NBSP } from "../src/ui/format.js";
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
 
 const results = [];
@@ -2876,6 +2894,416 @@ test("V2 or M6: API, événements et instantané complet", () => {
   assert.ok(types.includes(EVENT_TYPE.GOLD_RELEASE));
   assert.ok(types.includes(EVENT_TYPE.GOLD_REWORKING));
   assert.equal(GOLD_CYCLE_DEFAULTS.sourceThickness, 1);
+});
+
+test("V2 intégration M7: relief initial déterministe, remplissage et sources", () => {
+  const options = { seed: "m7-initial", size: 24, cellMeters: 4 };
+  const first = buildInitialTerrain(options);
+  const second = buildInitialTerrain(options);
+  assert.deepEqual(Array.from(first.bedrockTop), Array.from(second.bedrockTop));
+  assert.deepEqual(Array.from(first.fillThickness), Array.from(second.fillThickness));
+  assert.ok(first.fillCells > 0, "aucune cellule de remplissage initial");
+  assert.ok(first.fillVolume > 0, "volume initial nul");
+  assert.ok(first.tributaries.length > 0, "aucun affluent");
+
+  const initial = buildInitialGeology({ terrain: first });
+  assert.ok(initial.initialStrata > 0);
+  assert.equal(initial.geology.strata.count, initial.initialStrata);
+  assert.ok(initial.geology.totals().bulkVolume > 0);
+  for (const cell of [0, 1, 2]) {
+    for (const stratum of initial.geology.getColumn(cell).strata) {
+      assert.equal(stratum.goldFine, 0);
+      assert.equal(stratum.goldCoarse, 0);
+    }
+  }
+
+  const hydrology = new HydrologyState({
+    geology: initial.geology,
+    channelThreshold: 4,
+    runoff: 1,
+    retainHistoryFields: true,
+  });
+  hydrology.recompute({ period: 0, reason: "test", force: true });
+  const sources = placeGoldSources({
+    seed: "m7-initial",
+    size: first.size,
+    hydrology,
+  });
+  assert.equal(sources.length, INITIAL_STATE_DEFAULTS.sourceCount);
+  assert.equal(new Set(sources.map((source) => source.cell)).size, sources.length);
+  for (const source of sources) {
+    assert.ok(hydrology.current.network.mask[source.cell], "source hors réseau");
+    assert.ok(source.goldFine > 0 && source.goldCoarse > 0);
+    assert.ok(source.thickness > 0);
+  }
+});
+
+test("V2 intégration M7: simulation complète, déterministe et valide", () => {
+  const options = { seed: "m7-simulation", size: 24, cellMeters: 4, periods: 2 };
+  const first = runV2Simulation(options);
+  const second = runV2Simulation(options);
+  assert.equal(first.engine, "v2-experimental");
+  assert.equal(first.summary.periods, 2);
+  assert.equal(first.summary.periodRecords.length, 2);
+  assert.equal(first.validation.ok, true, JSON.stringify(first.validation.issues));
+  assert.ok(first.summary.periodRecords.every((period) => period.validation.ok));
+  assert.equal(first.summary.fingerprint, second.summary.fingerprint);
+  assert.ok(first.summary.strata.count > 0);
+  assert.ok(first.summary.gold.storedTotal > 0);
+  assert.ok(first.summary.geomorphology.paleochannels > 0);
+  assert.ok(first.summary.geomorphology.terraces > 0);
+  assert.deepEqual(validateV2Simulation(first).ok, true);
+
+  const inventory = first.gold.inventory();
+  const fineBalance =
+    inventory.initialFine -
+    (inventory.storedFine +
+      inventory.inTransitFine +
+      inventory.exportedFine +
+      inventory.pendingFine +
+      inventory.sourceRemainingFine);
+  const coarseBalance =
+    inventory.initialCoarse -
+    (inventory.storedCoarse +
+      inventory.inTransitCoarse +
+      inventory.exportedCoarse +
+      inventory.pendingCoarse +
+      inventory.sourceRemainingCoarse);
+  assert.ok(Math.abs(fineBalance) <= TOLERANCE.gold, "bilan or fin");
+  assert.ok(Math.abs(coarseBalance) <= TOLERANCE.gold, "bilan or grossier");
+  assert.ok(first.timings.totalMs >= 0);
+  assert.ok(first.timings.sedimentationMs >= 0);
+});
+
+test("V2 intégration M7: schedule, chronologie et validation optionnelle", () => {
+  const schedule = [
+    { period: 1, runoff: 2, reason: "crue" },
+    { period: 2, runoff: 0.1, reason: "étiage" },
+  ];
+  const result = runV2Simulation({
+    seed: "m7-schedule",
+    size: 20,
+    periods: 2,
+    schedule,
+    validateEachPeriod: false,
+  });
+  assert.equal(result.validation.ok, true);
+  assert.ok(result.summary.periodRecords.every((period) => period.validation.skipped));
+  assert.equal(
+    result.summary.periodRecords[1].goldRelease.fromIndex,
+    result.summary.periodRecords[0].goldRelease.toIndex
+  );
+  assert.ok(
+    result.summary.periodRecords[0].goldRelease.toIndex >=
+      result.summary.periodRecords[0].goldRelease.fromIndex
+  );
+  const wet = result.hydrology.history.find((entry) => entry.period === 1);
+  const dry = result.hydrology.history.find((entry) => entry.period === 2);
+  assert.ok(wet && dry);
+  assert.notEqual(wet.fingerprint.networkMask, dry.fingerprint.networkMask);
+
+  const keyed = runV2Simulation({
+    seed: "m7-schedule",
+    size: 20,
+    periods: 1,
+    startPeriod: 4,
+    schedule: { 4: { runoff: 1.5 } },
+  });
+  assert.equal(keyed.summary.periodRecords[0].period, 4);
+  assert.equal(keyed.validation.ok, true);
+});
+
+test("V2 intégration M7: calibration multi-graines sans forcer les résultats", () => {
+  const seeds = ["yukon-1901", "bonanza-creek-42", "klondike-7"];
+  const fingerprints = new Set();
+  for (const seed of seeds) {
+    const result = runV2Simulation({
+      seed,
+      size: 20,
+      periods: 2,
+      validateEachPeriod: false,
+    });
+    assert.equal(result.validation.ok, true, seed);
+    assert.equal(result.summary.sources.count, INITIAL_STATE_DEFAULTS.sourceCount);
+    assert.ok(result.summary.gold.storedTotal > 0, seed);
+    assert.ok(
+      !result.warnings.some((warning) => warning.code === "noSources"),
+      seed
+    );
+    fingerprints.add(result.summary.fingerprint);
+  }
+  assert.equal(fingerprints.size, seeds.length);
+});
+
+test("V2 intégration M7: inspection, export et instantané", () => {
+  const result = runV2Simulation({
+    seed: "m7-export",
+    size: 20,
+    periods: 1,
+  });
+  const sourceCell = result.sources[0].cell;
+  const inspected = inspectV2Cell(result, sourceCell);
+  assert.equal(inspected.cell, sourceCell);
+  assert.equal(inspected.x, sourceCell % 20);
+  assert.ok(Array.isArray(inspected.strata));
+  assert.ok(Number.isFinite(inspected.grade));
+  assert.equal(inspected.source.cell, sourceCell);
+
+  const exported = exportV2CellData(result);
+  assert.equal(exported.size, 20);
+  assert.equal(exported.fields.surface.length, 400);
+  assert.equal(exported.fields.goldFine.length, 400);
+  assert.equal(exported.fields.networkMask.length, 400);
+  assert.ok(exported.fields.paleochannelMask.some((value) => value === 1));
+
+  const snapshot = snapshotV2Simulation(result);
+  assert.ok(snapshot.meta);
+  assert.ok(snapshot.parameters);
+  assert.ok(snapshot.summary);
+  assert.ok(snapshot.sources);
+  assert.ok(snapshot.geology);
+  assert.equal(snapshot.validation.ok, true);
+  assert.equal(summarizeV2Simulation(result).fingerprint, result.summary.fingerprint);
+});
+
+test("V2 intégration M7: options, erreurs et isolation du pipeline", () => {
+  assert.equal(M7_DEFAULTS.size, 64);
+  assert.equal(M7_EROSION_DEFAULTS.baseDepth, 1);
+  assert.equal(M7_SEDIMENTATION_DEFAULTS.referenceThickness, 0.75);
+  assert.throws(() => runV2Simulation({ size: 3 }), /size/);
+  assert.throws(() => runV2Simulation({ periods: -1 }), /periods/);
+  assert.throws(() => runV2Simulation({ startPeriod: 0 }), /startPeriod/);
+  assert.throws(() => runV2Simulation({ runoff: -1 }), /runoff/);
+  assert.throws(
+    () => runV2Simulation({ size: 16, periods: 1, terrain: { valleyDepth: -1 } }),
+    /valleyDepth/
+  );
+  const result = runV2Simulation({ size: 16, periods: 0 });
+  assert.equal(result.summary.periods, 0);
+  assert.equal(result.validation.ok, true);
+  assert.throws(() => inspectV2Cell(result, -1), /cellule/);
+  assert.throws(() => inspectV2Cell(result, result.geology.cellCount), /cellule/);
+  assert.throws(() => runV2Simulation({ schedule: 42 }), /schedule/);
+  assert.equal(DEFAULT_ENGINE, "legacy");
+  assert.throws(() => generateWorld({ seed: "yukon-1901", engine: "v2" }), /non implémenté/);
+});
+
+test("V2 intégration M7B: flux et cumuls de volumes explicites", () => {
+  const result = runV2Simulation({
+    seed: "m7b-volumes",
+    size: 24,
+    cellMeters: 4,
+    periods: 3,
+    validateEachPeriod: false,
+  });
+  const erosionHistory = result.erosion.getHistory();
+  const sedimentationHistory = result.sedimentation.getHistory();
+  assert.equal(erosionHistory.length, 3);
+  assert.equal(sedimentationHistory.length, 3);
+
+  let erosionCumulative = 0;
+  let depositCumulative = 0;
+  let exportCumulative = 0;
+  for (let index = 0; index < 3; index++) {
+    const erosion = erosionHistory[index];
+    const sedimentation = sedimentationHistory[index];
+    const period = result.summary.periodRecords[index];
+
+    assert.ok(
+      Math.abs(erosion.removedBulkVolumePeriod - erosion.removedBulkVolume) <=
+        TOLERANCE.volume
+    );
+    erosionCumulative += erosion.removedBulkVolumePeriod;
+    assert.ok(
+      Math.abs(erosion.removedBulkVolumeCumulative - erosionCumulative) <=
+        TOLERANCE.volume
+    );
+    assert.ok(
+      Math.abs(
+        period.erosion.removedBulkVolumeCumulative -
+          erosion.removedBulkVolumeCumulative
+      ) <= TOLERANCE.volume
+    );
+
+    if (index === 0) {
+      assert.ok(
+        Math.abs(
+          sedimentation.depositedBulkVolumePeriod -
+            sedimentation.depositedBulkVolume
+        ) <= TOLERANCE.volume
+      );
+      assert.ok(
+        Math.abs(
+          sedimentation.exportedBulkVolumePeriod -
+            sedimentation.exportedBulkVolume
+        ) <= TOLERANCE.volume
+      );
+    } else {
+      const previous = sedimentationHistory[index - 1];
+      assert.ok(
+        Math.abs(
+          sedimentation.depositedBulkVolumePeriod -
+            (sedimentation.depositedBulkVolume -
+              previous.depositedBulkVolume)
+        ) <= TOLERANCE.volume
+      );
+      assert.ok(
+        Math.abs(
+          sedimentation.exportedBulkVolumePeriod -
+            (sedimentation.exportedBulkVolume - previous.exportedBulkVolume)
+        ) <= TOLERANCE.volume
+      );
+    }
+
+    assert.ok(
+      Math.abs(
+        sedimentation.depositedBulkVolume -
+          sedimentation.depositedBulkVolumeCumulative
+      ) <= TOLERANCE.volume
+    );
+    assert.ok(
+      Math.abs(
+        sedimentation.exportedBulkVolume -
+          sedimentation.exportedBulkVolumeCumulative
+      ) <= TOLERANCE.volume
+    );
+    depositCumulative += sedimentation.depositedBulkVolumePeriod;
+    exportCumulative += sedimentation.exportedBulkVolumePeriod;
+  }
+
+  const lastSedimentation = sedimentationHistory.at(-1);
+  assert.ok(depositCumulative > 0);
+  assert.ok(exportCumulative > 0);
+  assert.ok(
+    Math.abs(depositCumulative - lastSedimentation.depositedBulkVolume) <=
+      TOLERANCE.volume
+  );
+  assert.ok(
+    Math.abs(exportCumulative - lastSedimentation.exportedBulkVolume) <=
+      TOLERANCE.volume
+  );
+  assert.ok(
+    lastSedimentation.depositedBulkVolumePeriod <
+      lastSedimentation.depositedBulkVolume
+  );
+});
+
+test("V2 intégration M7B: compteurs géomorphologiques et unités stratigraphiques", () => {
+  const result = runV2Simulation({
+    seed: "m7b-structures",
+    size: 24,
+    cellMeters: 4,
+    periods: 2,
+    validateEachPeriod: false,
+  });
+  const geomorphology = result.summary.geomorphology;
+  assert.equal(geomorphology.abandonmentEvents, geomorphology.paleochannelSegments);
+  assert.equal(geomorphology.paleochannelSegments, geomorphology.paleochannels);
+  assert.ok(geomorphology.paleochannelSpatialGroups > 0);
+  assert.ok(
+    geomorphology.paleochannelSpatialGroups <=
+      geomorphology.paleochannelSegments
+  );
+  assert.equal(
+    geomorphology.preservedPaleochannels +
+      geomorphology.destroyedPaleochannels,
+    geomorphology.paleochannelSegments
+  );
+  assert.equal(geomorphology.terraceIndividuals, geomorphology.terraces);
+  assert.ok(geomorphology.terraceSets > 0);
+  assert.ok(geomorphology.terraceSets <= geomorphology.terraceIndividuals);
+  assert.ok(
+    geomorphology.terraceSetsByPaleochannel <= geomorphology.terraceSets
+  );
+  assert.equal(
+    geomorphology.preservedTerraces + geomorphology.destroyedTerraces,
+    geomorphology.terraceIndividuals
+  );
+
+  const stratigraphy = result.summary.stratigraphy;
+  assert.ok(stratigraphy.strataCount > 0);
+  assert.ok(stratigraphy.depositStrataCount > 0);
+  assert.ok(stratigraphy.unconformityCount > 0);
+  assert.ok(stratigraphy.zeroThicknessCount >= stratigraphy.unconformityCount);
+  assert.ok(stratigraphy.unitCount > 0);
+  assert.ok(stratigraphy.unitCount <= stratigraphy.depositStrataCount);
+  assert.ok(stratigraphy.maxUnitsPerCell <= stratigraphy.maxStrataPerCell);
+  assert.ok(stratigraphy.meanStrataPerUnit >= 1);
+  assert.deepEqual(summarizeStratigraphy(result.geology), stratigraphy);
+
+  let maxCell = 0;
+  let maxStrata = 0;
+  for (let cell = 0; cell < result.geology.cellCount; cell++) {
+    const count = result.geology.getColumn(cell).strata.length;
+    if (count > maxStrata) {
+      maxStrata = count;
+      maxCell = cell;
+    }
+  }
+  const units = buildStratigraphicUnits(result.geology, { cell: maxCell });
+  assert.ok(units.length > 0);
+  assert.ok(units.length <= maxStrata);
+  for (const unit of units) {
+    assert.equal(unit.eventIds.length, unit.depositCount);
+    assert.ok(unit.thickness > 0);
+    assert.ok(unit.bulkVolume > 0);
+    assert.notEqual(unit.process, PROCESS.UNCONFORMITY);
+    assert.equal(unit.periodStart, unit.period);
+    assert.equal(unit.periodEnd, unit.period);
+    assert.ok(unit.topOffset >= unit.bottomOffset);
+    assert.ok(unit.topAltitude >= unit.bottomAltitude);
+  }
+  const inspected = inspectV2Cell(result, maxCell);
+  assert.deepEqual(inspected.stratigraphicUnits, units);
+});
+
+test("V2 intégration M7B: invariant global de conservation", () => {
+  const result = runV2Simulation({
+    seed: "m7b-conservation",
+    size: 24,
+    cellMeters: 4,
+    periods: 2,
+  });
+  assert.ok(result.conservation);
+  assert.equal(result.conservation.ok, true);
+  for (const balance of Object.values(result.conservation.balances)) {
+    assert.ok(
+      Math.abs(balance.residual) <= balance.tolerance,
+      `${balance.label}: ${balance.residual} > ${balance.tolerance}`
+    );
+  }
+  assert.equal(result.validation.checks.conservation.ok, true);
+
+  const recomputed = computeConservationBalance({
+    geology: result.geology,
+    transport: result.sedimentation.getTransport(),
+    gold: result.gold,
+    initialTotals: result.initialTotals,
+    initialSourceTotals: result.initialSourceTotals,
+  });
+  assert.equal(recomputed.ok, true);
+  assert.ok(
+    Math.abs(
+      recomputed.balances.bulkVolume.residual -
+        result.conservation.balances.bulkVolume.residual
+    ) <= TOLERANCE.volume
+  );
+  const validation = validateV2Simulation(result);
+  assert.equal(validation.ok, true);
+  assert.ok(validation.conservation);
+});
+
+test("V2 diagnostic M7B: --details produit les sections texte", () => {
+  const output = execFileSync(
+    process.execPath,
+    ["tools/diagnose-v2.js", "--size=12", "--periods=1", "--details"],
+    { cwd: process.cwd(), encoding: "utf8" }
+  );
+  assert.match(output, /Détails de conservation:/);
+  assert.match(output, /Détails géomorphologie:/);
+  assert.match(output, /Détails stratigraphie:/);
+  assert.match(output, /Détails validation:/);
+  assert.match(output, /cumul/);
 });
 
 function makeErosionConfig(overrides = {}) {

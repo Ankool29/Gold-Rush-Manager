@@ -191,6 +191,19 @@ export class SedimentationState {
       exportEventIds: exportEventIds.slice(),
     });
 
+    const previous = this.history.at(-1);
+    const depositedBulkVolumeCumulative = transportTotals.deposited.bulkVolume;
+    const exportedBulkVolumeCumulative = transportTotals.exported.bulkVolume;
+    const depositedBulkVolumePeriod =
+      depositedBulkVolumeCumulative -
+      (previous?.depositedBulkVolumeCumulative ??
+        previous?.depositedBulkVolume ??
+        0);
+    const exportedBulkVolumePeriod =
+      exportedBulkVolumeCumulative -
+      (previous?.exportedBulkVolumeCumulative ??
+        previous?.exportedBulkVolume ??
+        0);
     const record = {
       period: targetPeriod,
       reason,
@@ -207,12 +220,16 @@ export class SedimentationState {
       maxStepsReached: routing.stats.maxStepsReached,
       travelSteps: routing.stats.travelSteps,
       surfaceChanged: routing.surfaceChanged,
-      depositedBulkVolume: transportTotals.deposited.bulkVolume,
+      depositedBulkVolume: depositedBulkVolumeCumulative,
+      depositedBulkVolumePeriod,
+      depositedBulkVolumeCumulative,
       depositedSolidVolume: transportTotals.deposited.solidVolume,
       depositedMass: transportTotals.deposited.mass,
       depositedGoldFine: transportTotals.deposited.goldFine,
       depositedGoldCoarse: transportTotals.deposited.goldCoarse,
-      exportedBulkVolume: transportTotals.exported.bulkVolume,
+      exportedBulkVolume: exportedBulkVolumeCumulative,
+      exportedBulkVolumePeriod,
+      exportedBulkVolumeCumulative,
       exportedSolidVolume: transportTotals.exported.solidVolume,
       exportedMass: transportTotals.exported.mass,
       exportedGoldFine: transportTotals.exported.goldFine,

@@ -74,6 +74,18 @@ riches du Yukon, avec concentration préférentielle dans les chenaux.
   pièges, concentration, remaniement) n'est pas branché sur le générateur
   legacy et n'a pas été calibré contre des données de terrain. Ses poids de
   pièges et ses fractions de concentration sont des hypothèses de conception.
+- L'orchestrateur expérimental V2 M7 (`runV2Simulation`) enchaîne M1–M6 avec un
+  relief initial et un remplissage alluvial déterministes, mais reste séparé du
+  pipeline et de l'interface. M7B ajoute des diagnostics explicites
+  flux/cumuls, une vue stratigraphique à deux niveaux et un invariant global de
+  conservation. Les temps mesurés sous Node.js sur plateforme `android/arm64`
+  sont d'environ 3,7 s pour 64×64×6 périodes sans validation par période, 6,8 s
+  avec validation, 9,6 s pour 256×256×4 et 20,2 s pour 256×256×6. La mémoire
+  après exécution atteint ~732 Mo RSS à 256×256×6, au-dessus de la cible
+  Android de 100–150 Mo. La croissance des strates (jusqu'à 235 par cellule et
+  171 401 strates au total) est le principal risque mémoire documenté ; la vue
+  en unités réduit l'affichage mais ne compacte pas le stockage. Le rendu
+  navigateur Android et la comparaison A/B legacy/V2 restent à mesurer.
 
 **Avertissement** : ce modèle ne constitue pas une simulation géologique
 scientifiquement validée. C'est un générateur procédural cohérent, observable

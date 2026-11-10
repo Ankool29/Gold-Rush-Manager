@@ -5,9 +5,10 @@
 GÉO-01B et GÉO-02A.
 **Statut** : conception validée par GÉO-02C/M0. Les fondations M1
 (GÉO-02D/M1), l'hydrologie M2 (GÉO-02E/M2), l'érosion M3 (GÉO-02F/M3), la
-sédimentation M4 (GÉO-02G/M4) et la géomorphologie M5 (GÉO-02H/M5) sont
-réalisées et testées localement ; le générateur V2 n'est pas implémenté et le
-générateur legacy reste la référence.
+sédimentation M4 (GÉO-02G/M4), la géomorphologie M5 (GÉO-02H/M5), le cycle de
+l'or M6 (GÉO-02I/M6) et l'orchestrateur expérimental M7 (GÉO-02J/M7) sont
+réalisés et testés localement ; le générateur V2 jouable n'est pas branché et
+le générateur legacy reste la référence.
 **Objectif** : remplacer progressivement l'assemblage actuel de chenaux
 indépendants par une **succession de périodes géologiques héritées**, avec
 conservation de l'histoire dans le sous-sol, bilans de matière et gisements
@@ -544,11 +545,21 @@ Chaque mission est indépendante, testable et conserve la référence legacy.
   poids de pièges non calibrés, pas de branchement V2. Détails :
   `docs/V2-GOLD-CYCLE-M6.md`.
 
-### M7 — Calibration, Android et interface
+### M7 — Orchestrateur, calibration, Android et interface
 
-- Valider mémoire/temps sur Android, adapter l'interface aux strates datées.
-- Comparer legacy/v2 sur plusieurs graines avec les critères géologiques.
-- Figer les empreintes de référence et documenter les limites.
+- Réalisé en GÉO-02J/M7 : `runV2Simulation`, état initial déterministe,
+  séquence complète M1–M6, diagnostic, export, benchmark et calibration
+  multi-graines. V2 reste expérimental et non branché.
+- Mesures Node.js sur plateforme `android/arm64` : 64×64×6 périodes ~3,7 s sans
+  validation par période, ~6,8 s avec ; 256×256×4 ~9,6 s ; 256×256×6 ~20,2 s.
+  Mémoire après exécution à 256×256×6 : ~732 Mo RSS, au-dessus de la cible
+  Android. Aucune mesure dans l'application Android native.
+- Restent à faire : comparaison A/B legacy/V2 sur ≥ 10 graines avec métriques
+  géologiques, réduction mémoire (compaction des strates et libération des
+  historiques), mesure sur appareil réel, adaptation de l'interface aux strates
+  datées et branchement explicite dans `pipeline.js`.
+- Les empreintes legacy restent figées ; `audit/legacy-reference.json` n'est
+  pas régénéré.
 
 Chaque mission doit être validée avant la suivante. Aucune ne doit modifier
 simultanément plusieurs systèmes.
@@ -633,8 +644,10 @@ bilans de matière à chaque période. Elle remplace l'assemblage actuel par une
 véritable succession héritée, sans imposer les cinq couches actuelles, sans
 voxels 3D coûteux et sans physique inutilement lourde.
 
-La mise en œuvre doit être **progressive** (M0–M7), avec conservation du
+La mise en œuvre devait être **progressive** (M0–M7), avec conservation du
 générateur legacy et comparaison A/B à chaque étape. La conception a été
 validée par M0 ; les fondations M1, l'hydrologie M2, l'érosion M3, la
-sédimentation M4, la géomorphologie M5 et le cycle de l'or M6 sont réalisées ;
-l'étape M7 reste à réaliser.
+sédimentation M4, la géomorphologie M5, le cycle de l'or M6 et l'orchestrateur
+expérimental M7 sont réalisés et testés localement. Le branchement jouable, la
+comparaison A/B complète, la mesure mémoire sur appareil réel et l'interface
+des strates datées restent des étapes ultérieures.

@@ -19,7 +19,9 @@ limites connues.
 | GÉO-02F / M3 | Érosion géologique et production de sédiments V2 | Terminé (implémentation testée, validation à faire) |
 | GÉO-02G / M4 | Transport, tri et dépôt chronologique des sédiments V2 | Terminé (validé) |
 | GÉO-02H / M5 | Paléochenaux et terrasses alluviales V2 | Terminé (validé) |
-| GÉO-02I / M6 | Cycle de l'or couplé V2 | Terminé (implémentation testée, validation à faire) |
+| GÉO-02I / M6 | Cycle de l'or couplé V2 | Terminé (validé) |
+| GÉO-02J / M7 | Orchestrateur V2, diagnostic, calibration et performances | Terminé (implémentation testée, validation à faire) |
+| GÉO-02J / M7B | Consolidation des diagnostics, stratigraphie et conservation globale | Terminé (implémentation testée, validation à faire) |
 | H-01 | Harnais de développement (règles, décisions, historique, commandes) | Terminé |
 
 ## GÉO-01 — Générateur géologique de placers
@@ -340,9 +342,9 @@ indisponible.
 
 ## GÉO-02I / M6 — Cycle de l'or couplé V2
 
-**Statut** : implémentation terminée et testée localement, en attente de
-validation utilisateur. 76/76 tests ; les 61 tests M1–M5 restent verts ;
-empreintes legacy inchangées ; générateur V2 toujours indisponible.
+**Statut** : terminé et validé. 76/76 tests à la clôture ; les 61 tests M1–M5
+restent verts ; empreintes legacy inchangées ; générateur V2 toujours
+indisponible.
 
 - `src/v2/goldCycle.js` : `GoldSourceLedger`, `classifyGoldTraps` et
   `concentrateGoldInTraps` ; sources finies, libération proportionnelle,
@@ -375,6 +377,100 @@ empreintes legacy inchangées ; générateur V2 toujours indisponible.
   poids de pièges non calibrés, pas de branchement V2 ni d'interface.
   `audit/legacy-reference.json` non régénéré.
 
+## GÉO-02J / M7 — Orchestrateur V2, diagnostic, calibration et performances
+
+**Statut** : implémentation terminée et testée localement, en attente de
+validation utilisateur. 86/86 tests après M7B ; les 76 tests M1–M6 restent
+verts ;
+empreintes legacy inchangées sur les 5 graines ; générateur V2 toujours
+indisponible dans `pipeline.js`.
+
+- `src/v2/initialState.js` : `buildInitialTerrain`, `buildInitialGeology` et
+  `placeGoldSources` ; relief déterministe, vallée et affluents, remplissage
+  alluvial P0 en trois couches (gravier/sable/silt, sans or) et sources finies
+  réparties sur le réseau.
+- `src/v2/simulation.js` : `runV2Simulation`, `validateV2Simulation`,
+  `summarizeV2Simulation`, `snapshotV2Simulation`, `inspectV2Cell`,
+  `exportV2CellData`, `SimulationV2Error`, `M7_EROSION_DEFAULTS` et
+  `M7_SEDIMENTATION_DEFAULTS`.
+- `src/v2/constants.js` : `INITIAL_STATE_DEFAULTS` et `M7_DEFAULTS`.
+- Séquence par période : hydrologie optionnelle, érosion M3, libération M6,
+  transport/dépôt M4, analyse M5, concentration M6, rafraîchissement M5
+  facultatif, validation et enregistrement.
+- Calendrier configurable (`schedule`) pour le ruissellement, le seuil de
+  réseau, l'érosion, la sédimentation et la concentration.
+- Validation par période activée par défaut (`validateEachPeriod: true`) et
+  validation finale systématique ; mode `strict` pour lever une erreur.
+- Résumé complet : relief, strates, réseau, or, sources, paléochenaux,
+  terrasses, budgets, périodes (`periodRecords`), temps et empreinte.
+- Outils : `tools/diagnose-v2.js` (texte/JSON, détails, cellule, export) et
+  `tools/benchmark-v2.js` (tailles, graines, répétitions, validation).
+- 6 tests d'intégration M7 ajoutés (10 avec M7B) : état initial, simulation complète,
+  calendrier/chronologie, calibration multi-graines, inspection/export et
+  options/erreurs/isolation du pipeline.
+- Calibration 64×64, 6 périodes, 3 graines : validation OK, 1 484–2 274 g
+  d'or stocké, 165–185 paléochenaux, 828–863 terrasses ; aucune présence
+  forcée.
+- Performances mesurées sous Node.js `v24.22.1`, plateforme `android/arm64`,
+  8 CPU : 64×64×4 périodes ~2,1 s sans validation par période ; 64×64×6
+  ~3,7 s sans validation par période et ~6,8 s avec ; 256×256×4 ~9,6 s ;
+  256×256×6 ~20,2 s. Mémoire après exécution à 256×256×6 : ~732 Mo RSS
+  (~530 Mo de heap), au-dessus de la cible Android de 100–150 Mo. Aucune mesure
+  dans l'application Android native ni le navigateur mobile.
+- Documentation : `docs/V2-INTEGRATION-M7.md` ; contrat
+  `docs/INTERFACE-V2.md` actualisé.
+- Limites : V2 non branché, pas d'interface ni de gameplay, pas de validation
+  scientifique, croissance des strates (jusqu'à 235 par cellule et 171 401
+  strates à 256×256), mémoire excessive à 256×256, calibration non définitive,
+  comparaison A/B legacy/V2 encore à conduire. `audit/legacy-reference.json`
+  non régénéré.
+
+## GÉO-02J / M7B — Consolidation des diagnostics, stratigraphie et conservation globale
+
+**Statut** : implémentation terminée et testée localement, en attente de
+validation utilisateur. 86/86 tests ; les 76 tests M1–M6 restent verts ;
+empreintes legacy inchangées sur les 5 graines ; générateur V2 toujours
+indisponible dans `pipeline.js`.
+
+- `src/v2/erosionState.js` et `src/v2/sedimentationState.js` : distinction
+  explicite entre flux périodiques et cumuls de volumes. Les champs existants
+  restent compatibles ; `removedBulkVolume` demeure le flux M3,
+  `depositedBulkVolume`/`exportedBulkVolume` demeurent les cumuls M4.
+- `src/v2/conservation.js` : invariant global volume apparent, volume solide,
+  or fin et or grossier. Il inclut matière initiale, roche mère érodée, stock
+  final, transit, exports, source restante et attente, sans double comptage des
+  registres M3/M4/M6.
+- `src/v2/geomorphologyState.js` : `statistics()` distingue événements
+  d'abandon, segments, groupes spatiaux, structures préservées/détruites,
+  terrasses individuelles et ensembles de terrasses. Les historiques restent
+  intacts.
+- `src/v2/stratigraphy.js` : vue dérivée à deux niveaux. `StrataStore` et le
+  journal d'événements restent complets et sans plafond ; les unités regroupent
+  uniquement des dépôts consécutifs de même période, processus et lithologie,
+  sans traverser une discordance ou une érosion. Les `eventIds` et provenances
+  sont conservés.
+- `src/v2/simulation.js` : expose `initialTotals`, `initialSourceTotals`,
+  `conservation`, `summary.stratigraphy`, les compteurs géomorphologiques et
+  `inspectV2Cell().stratigraphicUnits` ; la validation finale inclut
+  `checks.conservation`.
+- `tools/diagnose-v2.js` : `--details` produit désormais les sections
+  conservation, géomorphologie, stratigraphie et validation en texte ;
+  `--json`/`--out` produisent l'instantané complet. Les périodes affichent flux
+  et cumuls.
+- 4 tests M7B ajoutés : flux/cumuls, compteurs géomorphologiques et unités
+  stratigraphiques, invariant global, sortie texte de `--details`.
+- Référence 64×64×6 (`yukon-1901`) : 32 989 strates actives, 28 798 dépôts,
+  4 181 discordances, 4 191 épaisseurs nulles, 21 179 unités dérivées, 118
+  unités max/cellule. Géomorphologie : 165 abandons, 165 segments, 32 groupes
+  spatiaux, 161 paléochenaux préservés, 4 détruits, 828 terrasses
+  individuelles, 170 ensembles, 165 paléochenaux porteurs.
+- Conservation globale sur la référence : écart volume apparent `-3,4e-4 m³`,
+  volume solide `-4,3e-2 m³`, or fin `8,1e-6 g`, or grossier `-1,5e-5 g` ;
+  validation OK.
+- Limites : le regroupement stratigraphique est volontairement conservateur et
+  ne compacte pas le stockage ; la mémoire Android et la comparaison A/B
+  legacy/V2 restent à mesurer. Aucun commit effectué.
+
 ## H-01 — Harnais de développement
 
 **Statut** : terminé.
@@ -387,15 +483,16 @@ empreintes legacy inchangées ; générateur V2 toujours indisponible.
 
 ## Prochaines étapes suggérées
 
-1. Valider M6 : sources, libération, pièges, concentration, remaniement et
-   conservation (`docs/V2-GOLD-CYCLE-M6.md`), avec les 76 tests et les 5 graines
-   legacy.
-2. Enchaîner M7 après validation de M6 : calibration, comparaison A/B,
-   performances Android et adaptation de l'interface aux strates datées ; ne
-   pas brancher le générateur V2 sur `pipeline.js` avant la fin du cycle.
-3. Définir l'adaptateur legacy → strates synthétiques avant toute exposition
+1. Valider M7/M7B : orchestrateur, état initial, diagnostic consolidé,
+   stratigraphie, conservation globale, calibration et performances
+   (`docs/V2-INTEGRATION-M7.md`), avec les 86 tests et les 5 graines legacy.
+2. Conduire la comparaison A/B legacy/V2 sur ≥ 10 graines avec des métriques
+   géologiques (pay streaks, terrasses, paléochenaux, teneurs) avant tout
+   branchement.
+3. Mesurer la mémoire et le temps dans un navigateur Android réel et décider
+   d'une éventuelle compaction des strates très fines.
+4. Définir l'adaptateur legacy → strates synthétiques avant toute exposition
    des strates dans l'interface.
-4. Revalider le rendu tactile sur Android après les changements d'affichage
-   de GÉO-01B et les futures modifications géologiques.
-5. Préparer le futur système de connaissance du joueur au-dessus de
-   `pipeline.js` (lecture seule via `getColumn()`).
+5. Ne brancher V2 sur `pipeline.js` qu'après validation explicite ; préparer
+   ensuite le système de connaissance du joueur (lecture seule via
+   `getColumn()`).

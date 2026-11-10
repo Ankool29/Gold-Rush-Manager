@@ -17,6 +17,8 @@ proposer explicitement une révision.
 | D-09 | Séparation génération / simulation / stockage / visualisation / connaissance | Acquis |
 | D-10 | Prototype d'abord : pas d'économie, machines, extraction, sondages, saisons, eau industrielle dans le périmètre actuel | Acquis |
 | D-11 | Crédibilité géologique prioritaire ; performance et nombre de périodes non figés | Acquis pour la V2 |
+| D-12 | Orchestrateur V2 expérimental séparé du pipeline tant que la validation A/B n'est pas faite | Acquis (M7) |
+| D-13 | Registre stratigraphique complet + unités dérivées, et diagnostics distinguant flux, cumuls, fragments et systèmes | Acquis (M7B) |
 
 ## D-01 — Simulation géologique crédible, pas scientifiquement validée
 
@@ -90,3 +92,39 @@ Pour le générateur chronologique V2 :
   **hypothèses de calibration**, pas des résultats à imposer artificiellement ;
 - la conservation de la matière et le déterminisme restent non négociables ;
 - la consommation mémoire doit rester raisonnable pour Android.
+
+
+## D-12 — Orchestrateur V2 expérimental séparé du pipeline
+
+M7 fournit `runV2Simulation`, le diagnostic, l'export et le benchmark pour
+valider la chaîne M1–M6 sans activer le moteur V2 dans le jeu. Le générateur V2
+reste indisponible via `generateWorld({ engine: "v2" })` et `src/pipeline.js`
+n'est pas modifié.
+
+Le branchement dans le pipeline, l'interface des strates datées et le gameplay
+devront faire l'objet d'une mission explicite après :
+
+- validation utilisateur de M7 ;
+- comparaison A/B legacy/V2 sur plusieurs graines ;
+- mesure de la mémoire et du temps sur un appareil Android réel ;
+- décision sur la compaction des strates très fines.
+
+
+## D-13 — Registre complet et unités stratigraphiques dérivées
+
+Les strates et les événements de dépôt restent la **source de vérité** et ne
+sont ni plafonnés ni fusionnés. Une vue dérivée peut regrouper uniquement des
+dépôts consécutifs de même période, processus et lithologie, sans traverser une
+discordance ou une phase d'érosion. Les unités conservent les `eventIds`, les
+volumes, les masses, l'or, les âges et les provenances disponibles.
+
+Les diagnostics distinguent explicitement :
+
+- flux périodiques et cumuls de volumes ;
+- événements historiques, segments de paléochenaux et groupes spatiaux ;
+- paléochenaux préservés/détruits, terrasses individuelles et ensembles ;
+- registre complet des strates et unités dérivées.
+
+La conservation globale est vérifiée sans additionner une seconde fois les
+budgets internes M3/M4/M6. Si un regroupement sûr n'est pas possible, la vue
+dérivée reste conservatrice et les limites sont documentées.

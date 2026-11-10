@@ -1,16 +1,19 @@
-# Interface du moteur géologique V2 — M0, fondations M1, hydrologie M2, érosion M3, sédimentation M4, géomorphologie M5 et cycle de l'or M6
+# Interface du moteur géologique V2 — M0 à M7B
 
 **Statut** : contrat préparé en M0, complété par les fondations M1
 (`StrataStore`, `GeologyState`, événements, érosion datée), par l'hydrologie
 M2 (`computeHydrology`, `HydrologyState`), par l'érosion M3
 (`computeErosionPlan`, `ErosionState`, `SedimentLedger`), par la sédimentation
-M4 (`SedimentationState`, `SedimentTransportLedger`, `routeSediment`) et par la
-géomorphologie M5 (`GeomorphologyState`, paléochenaux, terrasses). Le
-**générateur V2 n'est toujours pas implémenté** et M5 n'est pas branché sur
-`pipeline.js`. Le moteur `legacy` reste le moteur par défaut et la référence de
-comparaison. Détails M1 : `docs/V2-STRATES-M1.md` ; détails M2 :
-`docs/V2-HYDRO-M2.md` ; détails M3 : `docs/V2-EROSION-M3.md` ; détails M4 :
-`docs/V2-SEDIMENTATION-M4.md` ; détails M5 : `docs/V2-PALEO-M5.md`.
+M4 (`SedimentationState`, `SedimentTransportLedger`, `routeSediment`), par la
+géomorphologie M5 (`GeomorphologyState`, paléochenaux, terrasses), puis par le
+cycle de l'or M6 et l'orchestrateur expérimental M7 (`runV2Simulation`, état
+initial, diagnostic, export). Le **générateur V2 jouable n'est toujours pas implémenté**
+et aucun module V2 n'est branché sur `pipeline.js`. Le moteur `legacy` reste le
+moteur par défaut et la référence de comparaison. Détails M1 :
+`docs/V2-STRATES-M1.md` ; détails M2 : `docs/V2-HYDRO-M2.md` ; détails M3 :
+`docs/V2-EROSION-M3.md` ; détails M4 : `docs/V2-SEDIMENTATION-M4.md` ; détails
+M5 : `docs/V2-PALEO-M5.md` ; détails M6 : `docs/V2-GOLD-CYCLE-M6.md` ; détails
+M7/M7B : `docs/V2-INTEGRATION-M7.md`.
 
 Ce document définit ce qu'un futur moteur V2 devra respecter pour être
 utilisable sans modifier l'interface tactile, les tests de non-régression ni le
@@ -32,7 +35,7 @@ import {
 
 generateWorld({ seed: "yukon-1901" });                 // legacy (défaut)
 generateWorld({ seed: "yukon-1901", engine: "legacy" }); // explicite
-generateWorld({ seed: "yukon-1901", engine: "v2" });     // lève une erreur (M0 à M6)
+generateWorld({ seed: "yukon-1901", engine: "v2" });     // lève une erreur (M0 à M7B)
 ```
 
 - `DEFAULT_ENGINE` vaut `"legacy"`.
@@ -43,13 +46,14 @@ generateWorld({ seed: "yukon-1901", engine: "v2" });     // lève une erreur (M0
   aux paramètres géologiques**. Les paramètres legacy restent identiques.
 - Le monde retourné porte `world.engine = "legacy" | "v2"`.
 
-En M0 à M6, `engine: "v2"` lève une erreur `Moteur V2 non implémenté` :
+En M0 à M7B, `engine: "v2"` lève une erreur `Moteur V2 non implémenté` :
 c'est volontaire. M1 fournit les fondations de stockage et d'érosion ; M2
 fournit l'hydrologie évolutive ; M3 fournit l'érosion et le registre
 sédimentaire ; M4 fournit le transport, le tri et le dépôt chronologique ; M5
-fournit les paléochenaux et les terrasses ; M6 fournit le cycle de l'or couplé,
-mais aucune génération complète. Le générateur V2 sera branché dans une mission
-ultérieure, après validation du cycle géologique.
+fournit les paléochenaux et les terrasses ; M6 fournit le cycle de l'or couplé ;
+M7 fournit un orchestrateur expérimental complet et des outils de diagnostic,
+mais aucune génération jouable ni branchement. Le générateur V2 sera branché
+dans une mission ultérieure, après validation et comparaison A/B.
 
 ---
 
@@ -225,7 +229,7 @@ Le rapport indique, pour chaque graine :
 - les erreurs de moteur indisponible ;
 - les comparaisons d'empreintes et le nombre de divergences.
 
-En M0 à M6, `v2` est volontairement indisponible. `--strict` échoue donc tant que
+En M0 à M7B, `v2` est volontairement indisponible. `--strict` échoue donc tant que
 le générateur V2 n'est pas implémenté ; le mode par défaut reste informatif.
 
 ### Tests
@@ -260,7 +264,11 @@ le générateur V2 n'est pas implémenté ; le mode par défaut reste informatif
 - depuis M6, les sources finies, la libération proportionnelle, le transport
   fin/grossier de l'or, les pièges M5, la concentration sans création de masse,
   les pièges stériles, le gravier basal, le remaniement, la conservation avec
-  exports/transit et le déterminisme multi-cycles.
+  exports/transit et le déterminisme multi-cycles ;
+- depuis M7/M7B, l'orchestrateur M1–M6, le relief initial, les sources, le
+  calendrier, les flux/cumuls, les compteurs géomorphologiques, les unités
+  stratigraphiques, l'invariant global de conservation, l'inspection/export et
+  l'isolation du pipeline legacy.
 
 ---
 
@@ -687,3 +695,122 @@ M6 ne fournit pas :
 M6 ne crée pas d'or : la concentration déplace de l'or existant et la
 libération retire l'or des sources. La conservation fine/grossière est vérifiée
 par `GoldCycleState.validate()`.
+
+
+---
+
+## 13. Périmètre M7
+
+Inclus :
+
+- `src/v2/initialState.js` : `buildInitialTerrain`, `buildInitialGeology` et
+  `placeGoldSources` ;
+- `src/v2/simulation.js` : `runV2Simulation`, `validateV2Simulation`,
+  `summarizeV2Simulation`, `snapshotV2Simulation`, `inspectV2Cell`,
+  `exportV2CellData`, `SimulationV2Error`, `M7_EROSION_DEFAULTS` et
+  `M7_SEDIMENTATION_DEFAULTS` ;
+- `src/v2/constants.js` : `INITIAL_STATE_DEFAULTS` et `M7_DEFAULTS` ;
+- `src/v2/conservation.js` : `computeConservationBalance` ;
+- `src/v2/stratigraphy.js` : `buildStratigraphicUnits`,
+  `summarizeStratigraphy` ;
+- `src/v2/index.js` : exports publics M7/M7B ;
+- `tools/diagnose-v2.js` et `tools/benchmark-v2.js` ;
+- 10 tests d'intégration supplémentaires, soit 86/86 ;
+- documentation `docs/V2-INTEGRATION-M7.md`.
+
+Contrat public M7 :
+
+```js
+const result = runV2Simulation({
+  seed: "yukon-1901",
+  size: 64,
+  cellMeters: 4,
+  periods: 6,
+  startPeriod: 1,
+  runoff: 1,
+  channelThreshold: null,
+  validateEachPeriod: true,
+  strict: true,
+  refreshAfterConcentration: true,
+  schedule: null,
+});
+
+const validation = validateV2Simulation(result);
+const summary = summarizeV2Simulation(result);
+const snapshot = snapshotV2Simulation(result);
+const cell = inspectV2Cell(result, 123);
+const exportData = exportV2CellData(result);
+const units = buildStratigraphicUnits(result.geology, { cell: 123 });
+const stratigraphy = summarizeStratigraphy(result.geology);
+const conservation = computeConservationBalance({
+  geology: result.geology,
+  transport: result.sedimentation.getTransport(),
+  gold: result.gold,
+  initialTotals: result.initialTotals,
+  initialSourceTotals: result.initialSourceTotals,
+});
+```
+
+Champs stables du résultat :
+
+- `engine`, `seed`, `size`, `cellMeters`, `periods`, `startPeriod` ;
+- `terrain`, `initial`, `sources` ;
+- `geology`, `hydrology`, `erosion`, `sedimentation`, `gold`, `geomorphology` ;
+- `periodRecords`, `timings`, `validation`, `summary`, `warnings` ;
+- `initialTotals`, `initialSourceTotals`, `conservation` ;
+- `summary.periods` est un nombre ; les détails par période sont dans
+  `summary.periodRecords` ;
+- `summary.fingerprint` combine surface, toit de roche mère et or fin/grossier.
+
+Champs M7B :
+
+- `periodRecords[].erosion.removedBulkVolumePeriod` (flux) et
+  `removedBulkVolumeCumulative` (cumul) ; `removedBulkVolume` reste le flux ;
+- `periodRecords[].sedimentation.depositedBulkVolumePeriod` et
+  `exportedBulkVolumePeriod` (flux) ; `depositedBulkVolume` et
+  `exportedBulkVolume` restent les cumuls, avec les alias
+  `depositedBulkVolumeCumulative` et `exportedBulkVolumeCumulative` ;
+- `summary.conservation` : `initial`, `bedrockEroded`, `final`, `balances`,
+  `ok` et `issues` ;
+- `summary.geomorphology` : `abandonmentEvents`, `paleochannelSegments`,
+  `paleochannelSpatialGroups`, `preservedPaleochannels`,
+  `destroyedPaleochannels`, `terraceIndividuals`, `terraceSets`,
+  `terraceSetsByPaleochannel`, `preservedTerraces`, `destroyedTerraces` ;
+- `summary.stratigraphy` : `strataCount`, `depositStrataCount`,
+  `unconformityCount`, `zeroThicknessCount`, `unitCount`, `maxUnitsPerCell`,
+  `meanStrataPerUnit`, `groupedDeposits` ;
+- `inspectV2Cell().stratigraphicUnits` : unités dérivées de la cellule, avec
+  `eventIds`, volumes, or, âges, processus, lithologie et provenances.
+
+Invariant global M7B :
+
+```text
+volume initial + roche mère érodée
+  = stock géologique final + transit + exports
+
+or initial (alluvions + sources)
+  = or stocké + transit + exports + source restante + attente
+```
+
+Les budgets internes M3/M4/M6 ne sont pas additionnés à nouveau. Les unités
+stratigraphiques sont une vue dérivée : `StrataStore` et le journal
+d'événements restent les sources de vérité, sans plafond de strates.
+
+Séquence obligatoire par période :
+
+1. hydrologie éventuelle ;
+2. érosion M3 ;
+3. libération de l'or M6 ;
+4. transport et dépôt M4 ;
+5. analyse M5 ;
+6. concentration M6 ;
+7. rafraîchissement M5 facultatif ;
+8. validation.
+
+M7 ne fournit pas :
+
+- le branchement du générateur V2 dans `src/pipeline.js` ;
+- une interface tactile ou un rendu des strates datées ;
+- l'adaptateur legacy → strates ;
+- la validation scientifique ou la calibration définitive ;
+- de mesure dans l'application Android native.

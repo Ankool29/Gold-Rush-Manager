@@ -299,6 +299,44 @@ export class GeomorphologyState {
     return terrace ? clone(terrace) : null;
   }
 
+  statistics() {
+    const eventCounts = countEventTypes(this.geology.events.all());
+    const paleochannels = this.paleochannels;
+    const terraces = this.terraces;
+    const terraceSetsByPaleochannel = new Set(
+      terraces.map((terrace) => terrace.paleochannelId)
+    ).size;
+    return {
+      abandonmentEvents: eventCounts[EVENT_TYPE.PALEOCHANNEL] ?? 0,
+      reactivationEvents:
+        eventCounts[EVENT_TYPE.PALEOCHANNEL_REACTIVATION] ?? 0,
+      paleochannelDestructionEvents:
+        eventCounts[EVENT_TYPE.PALEOCHANNEL_DESTRUCTION] ?? 0,
+      terraceDestructionEvents:
+        eventCounts[EVENT_TYPE.TERRACE_DESTRUCTION] ?? 0,
+      paleochannelSegments: paleochannels.length,
+      paleochannelSpatialGroups: countSpatialGroups(
+        paleochannels,
+        this.geology.size
+      ),
+      preservedPaleochannels: paleochannels.filter(
+        (entry) => entry.status !== GEOMORPHIC_STATUS.DESTROYED
+      ).length,
+      destroyedPaleochannels: paleochannels.filter(
+        (entry) => entry.status === GEOMORPHIC_STATUS.DESTROYED
+      ).length,
+      terraceIndividuals: terraces.length,
+      terraceSets: countTerraceSets(terraces, this.geology.size),
+      terraceSetsByPaleochannel,
+      preservedTerraces: terraces.filter(
+        (entry) => entry.status !== GEOMORPHIC_STATUS.DESTROYED
+      ).length,
+      destroyedTerraces: terraces.filter(
+        (entry) => entry.status === GEOMORPHIC_STATUS.DESTROYED
+      ).length,
+    };
+  }
+
   snapshot() {
     return {
       currentPeriod: this.currentPeriod,
@@ -947,6 +985,76 @@ function preservationFrom(fraction) {
   if (fraction <= 0) return DESTROYED;
   if (fraction < 1 - 1e-9) return PARTIAL;
   return PRESERVED;
+}
+
+function countEventTypes(events) {
+  const counts = {};
+  for (const event of events) {
+    const key = event.type ?? "unknown";
+    counts[key] = (counts[key] ?? 0) + 1;
+  }
+  return counts;
+}
+
+function countSpatialGroups(structures, size) {
+  if (structures.length === 0) return 0;
+  const parent = Array.from({ length: structures.length }, (_, index) => index);
+  const find = (index) => {
+    while (parent[index] !== index) {
+      parent[index] = parent[parent[index]];
+      index = parent[index];
+    }
+    return index;
+  };
+  const union = (a, b) => {
+    const rootA = find(a);
+    const rootB = find(b);
+    if (rootA !== rootB) parent[rootB] = rootA;
+  };
+  const owners = new Map();
+  for (let index = 0; index < structures.length; index++) {
+    for (const cell of structures[index].cells) {
+      const list = owners.get(cell);
+      if (list) list.push(index);
+      else owners.set(cell, [index]);
+    }
+  }
+  for (const [cell, ids] of owners) {
+    const x = cell % size;
+    const y = Math.floor(cell / size);
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        if (dx === 0 && dy === 0) continue;
+        const nx = x + dx;
+        const ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= size || ny >= size) continue;
+        const neighbors = owners.get(ny * size + nx);
+        if (!neighbors) continue;
+        for (const id of ids) {
+          for (const neighbor of neighbors) union(id, neighbor);
+        }
+      }
+    }
+  }
+  let groups = 0;
+  for (let index = 0; index < structures.length; index++) {
+    if (find(index) === index) groups++;
+  }
+  return groups;
+}
+
+function countTerraceSets(terraces, size) {
+  const byPaleochannel = new Map();
+  for (const terrace of terraces) {
+    const list = byPaleochannel.get(terrace.paleochannelId);
+    if (list) list.push(terrace);
+    else byPaleochannel.set(terrace.paleochannelId, [terrace]);
+  }
+  let sets = 0;
+  for (const group of byPaleochannel.values()) {
+    sets += countSpatialGroups(group, size);
+  }
+  return sets;
 }
 
 function isStatus(value) {

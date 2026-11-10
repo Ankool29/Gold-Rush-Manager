@@ -263,6 +263,36 @@ export const GOLD_CYCLE_DEFAULTS = Object.freeze({
   maxTrapWeight: 1,
 });
 
+export const INITIAL_STATE_DEFAULTS = Object.freeze({
+  uplandBase: 100,
+  uplandAmp: 18,
+  valleyDepth: 16,
+  valleyWidth: 9,
+  mainCurveAmp: 14,
+  tributaries: 3,
+  fillDepth: 4.5,
+  fillWidthFactor: 1.15,
+  sourceCount: 5,
+  minSourceMass: 700,
+  maxSourceMass: 2200,
+  sourceThickness: 2,
+  sourceFineFraction: 0.6,
+  sourceMinSeparation: 5,
+});
+
+export const M7_DEFAULTS = Object.freeze({
+  seed: "yukon-1901",
+  size: 64,
+  cellMeters: 4,
+  periods: 6,
+  startPeriod: 1,
+  runoff: 1,
+  channelThreshold: null,
+  validateEachPeriod: true,
+  strict: true,
+  refreshAfterConcentration: true,
+});
+
 export const GEOMORPHOLOGY_DEFAULTS = Object.freeze({
   minAbandonedReachLength: 3,
   maxResidualDischargeFraction: 0.5,

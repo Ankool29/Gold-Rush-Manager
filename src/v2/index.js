@@ -25,12 +25,33 @@ export {
   summarizeStrata,
 } from "./geomorphology.js";
 export { GeomorphologyState } from "./geomorphologyState.js";
+export { computeConservationBalance } from "./conservation.js";
+export {
+  buildStratigraphicUnits,
+  summarizeStratigraphy,
+} from "./stratigraphy.js";
 export {
   GoldSourceLedger,
   classifyGoldTraps,
   concentrateGoldInTraps,
 } from "./goldCycle.js";
 export { GoldCycleState } from "./goldCycleState.js";
+export {
+  buildInitialGeology,
+  buildInitialTerrain,
+  placeGoldSources,
+} from "./initialState.js";
+export {
+  M7_EROSION_DEFAULTS,
+  M7_SEDIMENTATION_DEFAULTS,
+  SimulationV2Error,
+  exportV2CellData,
+  inspectV2Cell,
+  runV2Simulation,
+  snapshotV2Simulation,
+  summarizeV2Simulation,
+  validateV2Simulation,
+} from "./simulation.js";
 export {
   EROSION_DEFAULTS,
   EROSION_MECHANISM,
@@ -40,6 +61,8 @@ export {
   GEOMORPHIC_STATUS_NAMES,
   GEOMORPHOLOGY_DEFAULTS,
   GOLD_CYCLE_DEFAULTS,
+  INITIAL_STATE_DEFAULTS,
+  M7_DEFAULTS,
   TERRACE_TYPE,
   TERRACE_TYPE_NAMES,
   SEDIMENTATION_DEFAULTS,

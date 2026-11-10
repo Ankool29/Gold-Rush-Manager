@@ -80,6 +80,9 @@ export class ErosionState {
     const eventIds = Array.from(
       new Set(result.materials.map((material) => material.eventId))
     );
+    const previous = this.history.at(-1);
+    const removedBulkVolumeCumulative =
+      (previous?.removedBulkVolumeCumulative ?? 0) + result.stats.bulkVolume;
     const record = {
       period: targetPeriod,
       reason,
@@ -93,6 +96,8 @@ export class ErosionState {
       lateralCellsEroded: result.lateralResults.length,
       sedimentRecords: result.materials.length,
       removedBulkVolume: result.stats.bulkVolume,
+      removedBulkVolumePeriod: result.stats.bulkVolume,
+      removedBulkVolumeCumulative,
       removedSolidVolume: result.stats.solidVolume,
       removedMass: result.stats.mass,
       removedGoldFine: result.stats.goldFine,

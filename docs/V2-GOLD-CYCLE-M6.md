@@ -1,8 +1,9 @@
 # Cycle de l'or couplé V2 — GÉO-02I / M6
 
-**Statut** : implémentation M6 terminée et testée localement, en attente de
-validation utilisateur. **76/76 tests** ; les 61 tests M1–M5 restent verts ;
-empreintes legacy inchangées ; générateur V2 toujours indisponible.
+**Statut** : M6 terminée et validée. **76/76 tests** à la clôture ; les 61 tests
+M1–M5 restent verts ; empreintes legacy inchangées ; générateur V2 toujours
+indisponible. M7 fournit désormais l'orchestrateur expérimental
+(`docs/V2-INTEGRATION-M7.md`).
 
 Le moteur `legacy` reste le moteur par défaut et la référence. M6 n'est pas
 branché sur `src/pipeline.js` et ne modifie ni le gameplay ni l'interface
