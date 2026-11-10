@@ -6,6 +6,7 @@ export function computeConservationBalance({
   gold,
   initialTotals,
   initialSourceTotals,
+  samples = null,
 } = {}) {
   validateInputs({
     geology,
@@ -13,6 +14,7 @@ export function computeConservationBalance({
     gold,
     initialTotals,
     initialSourceTotals,
+    samples,
   });
 
   const stored = geology.totals();
@@ -20,6 +22,7 @@ export function computeConservationBalance({
   const sourceTotals = gold.getSources().totals();
   const inventory = gold.inventory();
   const bedrock = geology.budgets.bedrock;
+  const sampleTotals = samples ? samples.totals() : emptySampleTotals();
 
   const initial = {
     bulkVolume: initialTotals.bulkVolume ?? 0,
@@ -51,6 +54,23 @@ export function computeConservationBalance({
     sourceRemainingGoldCoarse: sourceTotals.remainingCoarse,
     pendingGoldFine: inventory.pendingFine,
     pendingGoldCoarse: inventory.pendingCoarse,
+    sampledBulkVolume: sampleTotals.extractedBulkVolume,
+    sampledSolidVolume: sampleTotals.extractedSolidVolume,
+    sampledMass: sampleTotals.extractedMass,
+    sampledGoldFine: sampleTotals.extractedGoldFine,
+    sampledGoldCoarse: sampleTotals.extractedGoldCoarse,
+    sampleProcessedBulkVolume: sampleTotals.processedBulkVolume,
+    sampleProcessedSolidVolume: sampleTotals.processedSolidVolume,
+    sampleProcessedMass: sampleTotals.processedMass,
+    sampleResidueBulkVolume: sampleTotals.residueBulkVolume,
+    sampleResidueSolidVolume: sampleTotals.residueSolidVolume,
+    sampleResidueMass: sampleTotals.residueMass,
+    sampleRecoveredGoldFine: sampleTotals.recoveredGoldFine,
+    sampleRecoveredGoldCoarse: sampleTotals.recoveredGoldCoarse,
+    sampleLostGoldFine: sampleTotals.lostGoldFine,
+    sampleLostGoldCoarse: sampleTotals.lostGoldCoarse,
+    sampleUnprocessedGoldFine: sampleTotals.unprocessedGoldFine,
+    sampleUnprocessedGoldCoarse: sampleTotals.unprocessedGoldCoarse,
   };
 
   const balances = {
@@ -58,7 +78,8 @@ export function computeConservationBalance({
       initial.bulkVolume + bedrockEroded.bulkVolume,
       final.storedBulkVolume +
         final.transitBulkVolume +
-        final.exportedBulkVolume,
+        final.exportedBulkVolume +
+        final.sampledBulkVolume,
       "volume apparent",
       "volume"
     ),
@@ -66,7 +87,8 @@ export function computeConservationBalance({
       initial.solidVolume + bedrockEroded.solidVolume,
       final.storedSolidVolume +
         final.transitSolidVolume +
-        final.exportedSolidVolume,
+        final.exportedSolidVolume +
+        final.sampledSolidVolume,
       "volume solide",
       "volume"
     ),
@@ -76,7 +98,8 @@ export function computeConservationBalance({
         final.transitGoldFine +
         final.exportedGoldFine +
         final.sourceRemainingGoldFine +
-        final.pendingGoldFine,
+        final.pendingGoldFine +
+        final.sampledGoldFine,
       "or fin",
       "gold"
     ),
@@ -86,7 +109,8 @@ export function computeConservationBalance({
         final.transitGoldCoarse +
         final.exportedGoldCoarse +
         final.sourceRemainingGoldCoarse +
-        final.pendingGoldCoarse,
+        final.pendingGoldCoarse +
+        final.sampledGoldCoarse,
       "or grossier",
       "gold"
     ),
@@ -107,6 +131,10 @@ export function computeConservationBalance({
     }
   }
 
+  if (samples) {
+    issues.push(...checkSampleBudget(geology.budgets.sample, sampleTotals));
+  }
+
   return {
     ok: issues.length === 0,
     issues,
@@ -114,7 +142,61 @@ export function computeConservationBalance({
     bedrockEroded,
     final,
     balances,
+    samples: sampleTotals,
   };
+}
+
+function emptySampleTotals() {
+  return {
+    extractedBulkVolume: 0,
+    extractedSolidVolume: 0,
+    extractedMass: 0,
+    extractedGoldFine: 0,
+    extractedGoldCoarse: 0,
+    processedBulkVolume: 0,
+    processedSolidVolume: 0,
+    processedMass: 0,
+    residueBulkVolume: 0,
+    residueSolidVolume: 0,
+    residueMass: 0,
+    recoveredGoldFine: 0,
+    recoveredGoldCoarse: 0,
+    lostGoldFine: 0,
+    lostGoldCoarse: 0,
+    unprocessedGoldFine: 0,
+    unprocessedGoldCoarse: 0,
+  };
+}
+
+function checkSampleBudget(budget, totals) {
+  if (!budget) {
+    return [{ type: "sampleBudget", key: "absent" }];
+  }
+  const checks = [
+    ["removedBulkVolume", totals.extractedBulkVolume, "volume"],
+    ["removedSolidVolume", totals.extractedSolidVolume, "volume"],
+    ["removedGoldFine", totals.extractedGoldFine, "gold"],
+    ["removedGoldCoarse", totals.extractedGoldCoarse, "gold"],
+  ];
+  const issues = [];
+  for (const [key, expected, kind] of checks) {
+    const value = budget[key] ?? 0;
+    const scale = Math.max(Math.abs(value), Math.abs(expected), 1);
+    const tolerance =
+      kind === "gold"
+        ? Math.max(TOLERANCE.gold, scale * 1e-7)
+        : Math.max(TOLERANCE.volume, scale * 1e-6);
+    if (Math.abs(value - expected) > tolerance) {
+      issues.push({
+        type: "sampleBudget",
+        key,
+        value,
+        expected,
+        tolerance,
+      });
+    }
+  }
+  return issues;
 }
 
 function makeBalance(left, right, label, kind) {
@@ -138,6 +220,7 @@ function validateInputs({
   gold,
   initialTotals,
   initialSourceTotals,
+  samples,
 }) {
   if (!geology || typeof geology.totals !== "function") {
     throw new TypeError("geology doit exposer totals()");
@@ -157,5 +240,11 @@ function validateInputs({
   }
   if (!initialSourceTotals || typeof initialSourceTotals !== "object") {
     throw new TypeError("initialSourceTotals requis");
+  }
+  if (
+    samples != null &&
+    (typeof samples !== "object" || typeof samples.totals !== "function")
+  ) {
+    throw new TypeError("samples doit exposer totals()");
   }
 }

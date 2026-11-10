@@ -58,6 +58,7 @@ export const EVENT_TYPE = Object.freeze({
   GOLD_RELEASE: "goldRelease",
   GOLD_CONCENTRATION: "goldConcentration",
   GOLD_REWORKING: "goldReworking",
+  SAMPLE: "sample",
 });
 
 export const MATERIAL = Object.freeze({

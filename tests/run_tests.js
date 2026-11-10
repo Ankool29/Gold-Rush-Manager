@@ -54,6 +54,13 @@ import {
   TRANSPORT_STATUS,
   EVENT_TYPE,
 } from "../src/v2/index.js";
+import {
+  PlayerKnowledge,
+  PROSPECTION_TOOLS,
+  ProspectionService,
+  SampleLedger,
+  simulatePan,
+} from "../src/prospection/index.js";
 import { getColumn } from "../src/geo/columns.js";
 import { meanOffset } from "../src/sim/channels.js";
 import { hashArray } from "../src/audit/ledger.js";
@@ -3291,6 +3298,352 @@ test("V2 intégration M7B: invariant global de conservation", () => {
   const validation = validateV2Simulation(result);
   assert.equal(validation.ok, true);
   assert.ok(validation.conservation);
+});
+
+test("V2 prospection M8B: extraction locale, provenance et budget sample", () => {
+  const state = makeGeologyState(2);
+  const cell = 1;
+  addThreeStrata(state, cell);
+  const before = state.totals();
+
+  const result = state.extractMaterial(cell, {
+    volume: 0.4,
+    sampleArea: 0.2,
+    period: 4,
+    reason: "test M8B",
+  });
+
+  assert.ok(Math.abs(result.removedVolume - 0.4) <= TOLERANCE.volume);
+  assert.ok(Math.abs(result.removedBulkVolume - 0.4) <= TOLERANCE.volume);
+  assert.ok(Math.abs(result.sampleDepth - 2) <= TOLERANCE.thickness);
+  assert.ok(Math.abs(result.sampleFraction - 0.0125) <= 1e-12);
+  assert.equal(result.removedStrata.length, 1);
+  assert.equal(result.removedStrata[0].period, 3);
+  assert.equal(result.removedStrata[0].partial, true);
+  assert.ok(
+    Math.abs(result.removedGoldFine - 0.1 * 0.0125 * (2 / 3)) <=
+      TOLERANCE.gold
+  );
+  assert.ok(
+    Math.abs(result.removedGoldCoarse - 0.4 * 0.0125 * (2 / 3)) <=
+      TOLERANCE.gold
+  );
+  assert.ok(
+    Math.abs(result.removedSolidVolume - 2 * 0.2 * 0.7) <=
+      TOLERANCE.volume
+  );
+
+  const column = state.getColumn(cell);
+  const top = column.strata.at(-1);
+  assert.ok(Math.abs(top.thickness - (3 - 2 * 0.0125)) <= 1e-5);
+  assert.equal(state.events.get(result.sampleEventId).type, EVENT_TYPE.SAMPLE);
+  assert.equal(state.budgets.sample.count, 1);
+  assert.ok(
+    Math.abs(
+      state.budgets.sample.removedBulkVolume - result.removedVolume
+    ) <= TOLERANCE.volume
+  );
+
+  const after = state.totals();
+  assert.ok(
+    Math.abs(before.bulkVolume - after.bulkVolume - result.removedVolume) <=
+      TOLERANCE.volume
+  );
+  assert.ok(
+    Math.abs(before.goldFine - after.goldFine - result.removedGoldFine) <=
+      TOLERANCE.gold
+  );
+  assert.ok(
+    Math.abs(
+      before.goldCoarse - after.goldCoarse - result.removedGoldCoarse
+    ) <= TOLERANCE.gold
+  );
+  const validation = state.validate();
+  assert.ok(validation.ok, JSON.stringify(validation.issues));
+});
+
+test("V2 prospection M8B: prélèvement pleine cellule et strates historiques conservées", () => {
+  const state = makeGeologyState(1);
+  const cell = 0;
+  addThreeStrata(state, cell);
+
+  const result = state.extractMaterial(cell, {
+    volume: 4 * state.cellArea,
+    sampleArea: state.cellArea,
+    period: 4,
+  });
+
+  assert.ok(Math.abs(result.sampleDepth - 4) <= TOLERANCE.thickness);
+  assert.equal(result.removedStrata.length, 2);
+  assert.equal(result.removedStrata[0].period, 3);
+  assert.equal(result.removedStrata[1].period, 2);
+
+  const column = state.getColumn(cell);
+  assert.equal(column.strata.length, 3);
+  assert.deepEqual(column.strata.map((stratum) => stratum.period), [1, 2, 3]);
+  assert.ok(Math.abs(column.strata[0].thickness - 1) <= TOLERANCE.thickness);
+  assert.ok(Math.abs(column.strata[1].thickness - 1) <= TOLERANCE.thickness);
+  assert.equal(column.strata[2].thickness, 0);
+  assert.equal(column.strata[2].goldFine, 0);
+  assert.equal(column.strata[2].goldCoarse, 0);
+  assert.ok(Math.abs(column.surface - 102) <= TOLERANCE.altitude);
+  const validation = state.validate();
+  assert.ok(validation.ok, JSON.stringify(validation.issues));
+});
+
+test("V2 prospection M8B: volumes et géométries impossibles refusés", () => {
+  const empty = makeGeologyState(1);
+  assert.throws(
+    () => empty.extractMaterial(0, { volume: 1, sampleArea: 1 }),
+    /disponible/
+  );
+
+  const state = makeGeologyState(1);
+  addThreeStrata(state, 0);
+  assert.throws(
+    () => state.extractMaterial(0, { volume: 0, sampleArea: 1 }),
+    /volume/
+  );
+  assert.throws(
+    () => state.extractMaterial(0, { volume: 1, sampleArea: 0 }),
+    /sampleArea/
+  );
+  assert.throws(
+    () => state.extractMaterial(0, { volume: 1, sampleArea: 17 }),
+    /surface/
+  );
+  assert.throws(
+    () => state.extractMaterial(0, { volume: 1, sampleArea: 1, period: 2 }),
+    /antérieure/
+  );
+  assert.throws(
+    () => state.extractMaterial(0, { volume: 100, sampleArea: 1 }),
+    /disponible/
+  );
+});
+
+test("V2 prospection M8B: prélèvements répétés et conservation cumulée", () => {
+  const state = makeGeologyState(1);
+  addThreeStrata(state, 0);
+  const before = state.totals();
+  const first = state.extractMaterial(0, { volume: 0.1, sampleArea: 0.1 });
+  const second = state.extractMaterial(0, { volume: 0.1, sampleArea: 0.1 });
+
+  assert.equal(state.budgets.sample.count, 2);
+  assert.ok(
+    Math.abs(
+      state.budgets.sample.removedBulkVolume - 0.2
+    ) <= TOLERANCE.volume
+  );
+  assert.ok(
+    Math.abs(
+      state.budgets.sample.removedGoldFine -
+        (first.removedGoldFine + second.removedGoldFine)
+    ) <= TOLERANCE.gold
+  );
+  assert.equal(state.getColumn(0).strata.length, 3);
+  const after = state.totals();
+  assert.ok(
+    Math.abs(before.bulkVolume - after.bulkVolume - 0.2) <= TOLERANCE.volume
+  );
+  const validation = state.validate();
+  assert.ok(validation.ok, JSON.stringify(validation.issues));
+});
+
+test("V2 prospection M8B: battée statistique déterministe et conservation", () => {
+  const options = {
+    goldFine: 1,
+    goldCoarse: 0.5,
+    sampleVolume: 0.02,
+    seed: "m8b-pan",
+    sampleId: 7,
+    tool: PROSPECTION_TOOLS.pan,
+    waterLiters: 20,
+    durationSeconds: 600,
+  };
+  const a = simulatePan(options);
+  const b = simulatePan(options);
+  assert.deepEqual(a, b);
+  assert.equal(a.detected, true);
+  assert.ok(a.fine.particleCount > 1);
+  assert.ok(a.coarse.particleCount > 1);
+  assert.ok(a.fine.recoveryProbability > 0 && a.fine.recoveryProbability < 1);
+  assert.ok(
+    Math.abs(a.recoveredFine + a.lostFine - options.goldFine) <=
+      TOLERANCE.gold
+  );
+  assert.ok(
+    Math.abs(a.recoveredCoarse + a.lostCoarse - options.goldCoarse) <=
+      TOLERANCE.gold
+  );
+  assert.ok(a.observedFine <= a.recoveredFine + TOLERANCE.gold);
+  assert.ok(a.observedCoarse <= a.recoveredCoarse + TOLERANCE.gold);
+
+  const other = simulatePan({ ...options, sampleId: 8 });
+  assert.notEqual(other.rngLabel, a.rngLabel);
+
+  const sterile = simulatePan({
+    ...options,
+    goldFine: 1e-9,
+    goldCoarse: 0,
+  });
+  assert.equal(sterile.detected, false);
+  assert.equal(sterile.observedFine, 0);
+  assert.ok(
+    Math.abs(sterile.recoveredFine + sterile.lostFine - 1e-9) <= 1e-12
+  );
+});
+
+test("V2 prospection M8B: service, connaissance joueur et conservation globale", () => {
+  const result = runV2Simulation({
+    seed: "m8b-service",
+    size: 20,
+    cellMeters: 4,
+    periods: 1,
+  });
+  let cell = -1;
+  let shallowestGold = Infinity;
+  let thickness = 0;
+  for (let index = 0; index < result.geology.cellCount; index++) {
+    const column = result.geology.getColumn(index);
+    const current = column.surface - column.bedrockTop;
+    if (current > thickness) thickness = current;
+    let depth = 0;
+    for (let position = column.strata.length - 1; position >= 0; position--) {
+      const stratum = column.strata[position];
+      if (
+        stratum.goldFine + stratum.goldCoarse > 0 &&
+        depth < shallowestGold
+      ) {
+        shallowestGold = depth;
+        cell = index;
+      }
+      depth += stratum.thickness;
+    }
+  }
+  assert.ok(cell >= 0, "aucune cellule aurifère");
+  assert.ok(thickness > 0.4);
+
+  const service = ProspectionService.fromSimulation(result, {
+    seed: "m8b-service/prospection",
+  });
+  const sample = service.extractSample({
+    cell,
+    volume: 0.02,
+    sampleArea: 0.05,
+  });
+  assert.equal(sample.id, 0);
+  assert.ok(sample.strata.length > 0);
+  assert.equal(sample.pan, null);
+  assert.doesNotMatch(JSON.stringify(sample), /goldFine|goldCoarse/);
+
+  const pan = service.panSample(sample.id);
+  assert.equal(pan.sampleId, sample.id);
+  assert.equal(typeof pan.detected, "boolean");
+  assert.match(pan.interpretation, /or observé|ne prouve pas/);
+
+  const knowledge = service.getKnowledge(cell);
+  assert.equal(knowledge.sampleCount, 1);
+  assert.equal(knowledge.panCount, 1);
+  assert.doesNotMatch(
+    JSON.stringify(service.snapshot()),
+    /goldFine|goldCoarse/
+  );
+  assert.doesNotMatch(
+    JSON.stringify(service.observeCell(cell)),
+    /goldFine|goldCoarse/
+  );
+
+  const validation = service.validate();
+  assert.ok(validation.ok, JSON.stringify(validation.issues));
+  assert.ok(validation.conservation);
+  assert.equal(validation.conservation.ok, true);
+  const audit = service.getInternalAudit();
+  assert.ok(
+    Math.abs(
+      audit.samples.extractedBulkVolume - sample.volume
+    ) <= TOLERANCE.volume
+  );
+  assert.ok(
+    audit.samples.extractedGoldFine + audit.samples.extractedGoldCoarse > 0
+  );
+  assert.ok(
+    Math.abs(
+      audit.conservation.final.sampledGoldFine -
+        audit.samples.extractedGoldFine
+    ) <= TOLERANCE.gold
+  );
+  assert.ok(
+    Math.abs(
+      audit.conservation.final.sampledGoldCoarse -
+        audit.samples.extractedGoldCoarse
+    ) <= TOLERANCE.gold
+  );
+
+  const simulationValidation = validateV2Simulation(result, {
+    samples: service.state.samples,
+  });
+  assert.equal(simulationValidation.ok, true);
+});
+
+test("V2 prospection M8B: conditions, outils et résultat négatif non concluant", () => {
+  const state = makeGeologyState(1);
+  state.addDeposit(0, {
+    period: 1,
+    process: PROCESS.BAR,
+    litho: LITHO.SAND,
+    thickness: 2,
+    porosity: 0.3,
+    goldFine: 0,
+    goldCoarse: 0,
+  });
+  const service = new ProspectionService({
+    geology: state,
+    seed: "m8b-sterile",
+  });
+
+  assert.throws(
+    () => service.extractSample({ cell: 0, tool: "pan", waterLiters: 1 }),
+    /eau/
+  );
+  assert.throws(
+    () =>
+      service.extractSample({
+        cell: 0,
+        tool: "shovel",
+        volume: 0.2,
+        sampleArea: 0.05,
+      }),
+    /profondeur/
+  );
+
+  const sample = service.extractSample({
+    cell: 0,
+    tool: "pan",
+    volume: 0.02,
+    sampleArea: 0.05,
+    conditions: { frozen: true },
+  });
+  assert.equal(sample.tool, "pan");
+  assert.ok(sample.durationSeconds > 1000);
+  assert.ok(sample.waterLiters >= 20);
+
+  const pan = service.panSample(sample.id);
+  assert.equal(pan.detected, false);
+  assert.equal(pan.observedTotal, 0);
+  assert.match(pan.interpretation, /ne prouve pas l'absence/);
+  const knowledge = service.getKnowledge(0);
+  assert.equal(knowledge.negativeCount, 1);
+  assert.equal(knowledge.detected, false);
+  assert.match(knowledge.interpretation, /ne prouve pas l'absence/);
+  assert.doesNotMatch(JSON.stringify(knowledge), /goldFine|goldCoarse/);
+
+  const ledger = new SampleLedger();
+  const player = new PlayerKnowledge();
+  assert.equal(ledger.length, 0);
+  assert.equal(player.size, 0);
+  const validation = service.validate();
+  assert.ok(validation.ok, JSON.stringify(validation.issues));
 });
 
 test("V2 diagnostic M7B: --details produit les sections texte", () => {

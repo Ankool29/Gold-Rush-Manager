@@ -22,6 +22,7 @@ limites connues.
 | GÉO-02I / M6 | Cycle de l'or couplé V2 | Terminé (validé) |
 | GÉO-02J / M7 | Orchestrateur V2, diagnostic, calibration et performances | Terminé (implémentation testée, validation à faire) |
 | GÉO-02J / M7B | Consolidation des diagnostics, stratigraphie et conservation globale | Terminé (implémentation testée, validation à faire) |
+| GÉO-02K / M8B | Prospection physique, battée statistique et connaissance joueur V2 | Terminé (implémentation testée, validation à faire) |
 | H-01 | Harnais de développement (règles, décisions, historique, commandes) | Terminé |
 
 ## GÉO-01 — Générateur géologique de placers
@@ -471,6 +472,48 @@ indisponible dans `pipeline.js`.
   ne compacte pas le stockage ; la mémoire Android et la comparaison A/B
   legacy/V2 restent à mesurer. Aucun commit effectué.
 
+## GÉO-02K / M8B — Prospection physique, battée statistique et connaissance joueur
+
+**Statut** : implémentation terminée et testée localement, en attente de
+validation utilisateur. **93/93 tests** (86 existants + 7 M8B) ; les tests
+M1–M7B restent verts ; empreintes legacy inchangées ; V2 toujours indisponible
+dans `pipeline.js`. Aucun commit effectué.
+
+- `src/v2/strataStore.js` : extraction locale depuis le haut de la colonne,
+  réduction d'épaisseur moyenne, retrait proportionnel de l'or, conservation des
+  strates à épaisseur nulle et provenance complète.
+- `src/v2/geologyState.js` : `extractMaterial()` valide volume, surface,
+  profondeur et chronologie ; met à jour `budgets.sample` ; ajoute un événement
+  `EVENT_TYPE.SAMPLE` ; rafraîchit la surface.
+- `src/v2/conservation.js` : invariant global étendu aux volumes et à l'or
+  prélevés, contrôle du budget `sample` et de son ledger.
+- `src/v2/simulation.js` et `src/v2/goldCycleState.js` : validation de
+  simulation avec `samples` ; l'inventaire d'or soustrait l'or prélevé.
+- `src/prospection/` : constantes d'outils/conditions, géométrie et plans,
+  battée particulaire binomiale déterministe, ledger exact, connaissance joueur
+  filtrée, état et service de prospection.
+- `ProspectionService` sépare `snapshot()`/`getKnowledge()` (public, sans teneur
+  exacte) de `getInternalAudit()` (diagnostic hors vue joueur). Un garde-fou
+  interdit les clés d'or exactes dans `PlayerKnowledge`.
+- La battée ne lit pas la teneur exacte : elle divise l'or extrait en particules
+  fines/grossières et tire un nombre binomial de particules récupérées. Un
+  résultat négatif est affiché comme non concluant, jamais comme preuve
+  d'absence.
+- `tools/prospect-v2.js` : démonstration CLI reproductible avec observation,
+  prélèvement, battée, connaissance joueur et audit interne séparé ; options
+  `--json`, `--cell`, `--volume`, `--area`, `--extract-tool`, `--pan-tool`,
+  `--water`, `--duration`, `--frozen`, `--season`, `--skip-pan`.
+- 7 tests M8B ajoutés : extraction/provenance/budget, colonne complète et
+  strates historiques, refus des géométries impossibles, prélèvements répétés,
+  battée statistique, service/conservation globale avec or prélevé, conditions
+  et résultat négatif non concluant.
+- Documentation : `docs/V2-PROSPECTION-M8B.md` ; contrat
+  `docs/INTERFACE-V2.md` actualisé.
+- Limites : échantillonnage de la colonne moyenne et non d'un trou 3D, pas de
+  nappe/pompage/rejets, conditions saisonnières simplifiées, paramètres de
+  battée non validés scientifiquement, pas d'économie/machines/sauvegarde/UI.
+  `audit/legacy-reference.json` non modifié.
+
 ## H-01 — Harnais de développement
 
 **Statut** : terminé.
@@ -485,14 +528,16 @@ indisponible dans `pipeline.js`.
 
 1. Valider M7/M7B : orchestrateur, état initial, diagnostic consolidé,
    stratigraphie, conservation globale, calibration et performances
-   (`docs/V2-INTEGRATION-M7.md`), avec les 86 tests et les 5 graines legacy.
-2. Conduire la comparaison A/B legacy/V2 sur ≥ 10 graines avec des métriques
+   (`docs/V2-INTEGRATION-M7.md`), avec les 5 graines legacy.
+2. Valider M8B : extraction, battée, connaissance joueur filtrée, conservation
+   avec prélèvements et CLI (`docs/V2-PROSPECTION-M8B.md`), avec les 93 tests.
+3. Conduire la comparaison A/B legacy/V2 sur ≥ 10 graines avec des métriques
    géologiques (pay streaks, terrasses, paléochenaux, teneurs) avant tout
    branchement.
-3. Mesurer la mémoire et le temps dans un navigateur Android réel et décider
+4. Mesurer la mémoire et le temps dans un navigateur Android réel et décider
    d'une éventuelle compaction des strates très fines.
-4. Définir l'adaptateur legacy → strates synthétiques avant toute exposition
+5. Définir l'adaptateur legacy → strates synthétiques avant toute exposition
    des strates dans l'interface.
-5. Ne brancher V2 sur `pipeline.js` qu'après validation explicite ; préparer
+6. Ne brancher V2 sur `pipeline.js` qu'après validation explicite ; préparer
    ensuite le système de connaissance du joueur (lecture seule via
    `getColumn()`).

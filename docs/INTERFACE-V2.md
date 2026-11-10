@@ -1,4 +1,4 @@
-# Interface du moteur géologique V2 — M0 à M7B
+# Interface du moteur géologique V2 — M0 à M8B
 
 **Statut** : contrat préparé en M0, complété par les fondations M1
 (`StrataStore`, `GeologyState`, événements, érosion datée), par l'hydrologie
@@ -13,7 +13,8 @@ moteur par défaut et la référence de comparaison. Détails M1 :
 `docs/V2-STRATES-M1.md` ; détails M2 : `docs/V2-HYDRO-M2.md` ; détails M3 :
 `docs/V2-EROSION-M3.md` ; détails M4 : `docs/V2-SEDIMENTATION-M4.md` ; détails
 M5 : `docs/V2-PALEO-M5.md` ; détails M6 : `docs/V2-GOLD-CYCLE-M6.md` ; détails
-M7/M7B : `docs/V2-INTEGRATION-M7.md`.
+M7/M7B : `docs/V2-INTEGRATION-M7.md` ; M8B :
+`docs/V2-PROSPECTION-M8B.md`.
 
 Ce document définit ce qu'un futur moteur V2 devra respecter pour être
 utilisable sans modifier l'interface tactile, les tests de non-régression ni le
@@ -35,7 +36,7 @@ import {
 
 generateWorld({ seed: "yukon-1901" });                 // legacy (défaut)
 generateWorld({ seed: "yukon-1901", engine: "legacy" }); // explicite
-generateWorld({ seed: "yukon-1901", engine: "v2" });     // lève une erreur (M0 à M7B)
+generateWorld({ seed: "yukon-1901", engine: "v2" });     // lève une erreur (M0 à M8B)
 ```
 
 - `DEFAULT_ENGINE` vaut `"legacy"`.
@@ -46,7 +47,7 @@ generateWorld({ seed: "yukon-1901", engine: "v2" });     // lève une erreur (M0
   aux paramètres géologiques**. Les paramètres legacy restent identiques.
 - Le monde retourné porte `world.engine = "legacy" | "v2"`.
 
-En M0 à M7B, `engine: "v2"` lève une erreur `Moteur V2 non implémenté` :
+En M0 à M8B, `engine: "v2"` lève une erreur `Moteur V2 non implémenté` :
 c'est volontaire. M1 fournit les fondations de stockage et d'érosion ; M2
 fournit l'hydrologie évolutive ; M3 fournit l'érosion et le registre
 sédimentaire ; M4 fournit le transport, le tri et le dépôt chronologique ; M5
@@ -229,7 +230,7 @@ Le rapport indique, pour chaque graine :
 - les erreurs de moteur indisponible ;
 - les comparaisons d'empreintes et le nombre de divergences.
 
-En M0 à M7B, `v2` est volontairement indisponible. `--strict` échoue donc tant que
+En M0 à M8B, `v2` est volontairement indisponible. `--strict` échoue donc tant que
 le générateur V2 n'est pas implémenté ; le mode par défaut reste informatif.
 
 ### Tests
@@ -268,7 +269,10 @@ le générateur V2 n'est pas implémenté ; le mode par défaut reste informatif
 - depuis M7/M7B, l'orchestrateur M1–M6, le relief initial, les sources, le
   calendrier, les flux/cumuls, les compteurs géomorphologiques, les unités
   stratigraphiques, l'invariant global de conservation, l'inspection/export et
-  l'isolation du pipeline legacy.
+  l'isolation du pipeline legacy ;
+- depuis M8B, les prélèvements destructifs locaux, la battée statistique, la
+  conservation avec or prélevé et la connaissance joueur filtrée, toujours hors
+  pipeline et hors gameplay.
 
 ---
 
@@ -814,3 +818,84 @@ M7 ne fournit pas :
 - l'adaptateur legacy → strates ;
 - la validation scientifique ou la calibration définitive ;
 - de mesure dans l'application Android native.
+
+---
+
+## 14. Périmètre M8B
+
+M8B ajoute une couche de prospection expérimentale au-dessus de la simulation
+V2. Elle n'est pas branchée dans `src/pipeline.js` et ne change pas
+`generateWorld({ engine: "v2" })`, qui reste indisponible.
+
+Modules :
+
+- `src/prospection/constants.js` : `PROSPECTION_TOOLS`,
+  `PROSPECTION_DEFAULTS`, conditions par défaut ;
+- `src/prospection/sampling.js` : `computeExtractionPlan`, `computePanPlan`,
+  `simulatePan`, `simulateGoldClass` ;
+- `src/prospection/sampleLedger.js` : `SampleLedger` ;
+- `src/prospection/playerKnowledge.js` : `PlayerKnowledge` ;
+- `src/prospection/prospectionState.js` : `ProspectionState` ;
+- `src/prospection/prospectionService.js` : `ProspectionService` ;
+- `src/prospection/index.js` : exports publics M8B ;
+- `tools/prospect-v2.js` : démonstration CLI.
+
+Contrat public M8B :
+
+```js
+const service = ProspectionService.fromSimulation(result, {
+  seed: "yukon-1901/prospection",
+  conditions: { season: "été", waterAvailable: 0 },
+});
+
+const observation = service.observeCell({ cell: 123 });
+const sample = service.extractSample({
+  cell: 123,
+  volume: 0.02,
+  sampleArea: 0.05,
+  tool: "shovel",
+  period: 1,
+});
+const pan = service.panSample(sample.id, {
+  tool: "pan",
+  waterAvailable: 100,
+  durationSeconds: 240,
+});
+const knowledge = service.getKnowledge();
+const publicSnapshot = service.snapshot();
+const internalAudit = service.getInternalAudit();
+const validation = service.validate();
+```
+
+`snapshot()` et `getKnowledge()` sont filtrés : ils ne contiennent pas l'or
+exact prélevé, récupéré ou perdu. `getInternalAudit()` expose les ledgers exacts
+et les budgets `sample` pour le diagnostic et la conservation.
+
+Ajouts M8B au moteur V2 :
+
+- `StrataStore.extract(cell, { volume, sampleArea })` ;
+- `GeologyState.extractMaterial(cell, options)` et `geology.budgets.sample` ;
+- `EVENT_TYPE.SAMPLE` ;
+- `computeConservationBalance({ ..., samples })` ;
+- `validateV2Simulation(result, { samples })` et
+  `GoldCycleState.validate({ samples })`.
+
+Invariant global étendu :
+
+```text
+volume initial + roche mère érodée
+  = stock géologique final + transit + exports + prélèvements
+
+or initial (alluvions + sources)
+  = or stocké + transit + exports + source restante + attente + or prélevé
+```
+
+M8B ne fournit pas :
+
+- le branchement dans `src/pipeline.js` ou dans le gameplay ;
+- une interface tactile ou un rendu des prélèvements ;
+- une géométrie de trou 2D/3D, une nappe phréatique ou un pompage ;
+- l'économie, les machines, les sondages, les saisons complètes ou l'eau
+  industrielle ;
+- une validation scientifique des paramètres de battée ;
+- une sauvegarde/restauration de l'état de prospection.

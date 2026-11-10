@@ -85,6 +85,14 @@ export class GeologyState {
         erodedSolidVolume: 0,
         erodedMass: 0,
       },
+      sample: {
+        count: 0,
+        removedBulkVolume: 0,
+        removedSolidVolume: 0,
+        removedMass: 0,
+        removedGoldFine: 0,
+        removedGoldCoarse: 0,
+      },
     };
 
     const initial = this.strata.totals();
@@ -296,6 +304,65 @@ export class GeologyState {
     };
   }
 
+  extractMaterial(cell, { volume, sampleArea, period, reason, tool, conditions } = {}) {
+    this._validateCell(cell);
+    if (!Number.isFinite(volume) || volume <= 0) {
+      throw new RangeError("volume doit être un nombre fini > 0");
+    }
+    if (!Number.isFinite(sampleArea) || sampleArea <= 0) {
+      throw new RangeError("sampleArea doit être un nombre fini > 0");
+    }
+    if (sampleArea > this.cellArea + TOLERANCE.volume) {
+      throw new RangeError("sampleArea dépasse la surface de la cellule");
+    }
+
+    const targetPeriod = period ?? this.currentPeriod;
+    validateUint32(targetPeriod, "period");
+    const top = this.strata.peek(cell);
+    if (top && targetPeriod < top.period) {
+      throw new RangeError(
+        `la période de prélèvement ${targetPeriod} est antérieure à la strate sommitale ${top.period}`
+      );
+    }
+
+    const result = this.strata.extract(cell, { volume, sampleArea });
+    const event = this.events.add({
+      type: EVENT_TYPE.SAMPLE,
+      period: targetPeriod,
+      cell,
+      reason: reason ?? "prélèvement de prospection",
+      tool: tool ?? null,
+      conditions: conditions ?? null,
+      requestedVolume: result.requestedVolume,
+      removedVolume: result.removedVolume,
+      removedSolidVolume: result.removedSolidVolume,
+      removedMass: result.removedMass,
+      removedGoldFine: result.removedGoldFine,
+      removedGoldCoarse: result.removedGoldCoarse,
+      sampleArea: result.sampleArea,
+      sampleDepth: result.sampleDepth,
+      sampleFraction: result.sampleFraction,
+      removedStratumCount: result.removedStratumCount,
+      removedStrata: result.removedStrata,
+    });
+
+    this._refreshSurface(cell);
+    this._touchPeriod(targetPeriod);
+
+    this.budgets.sample.count++;
+    this.budgets.sample.removedBulkVolume += result.removedBulkVolume;
+    this.budgets.sample.removedSolidVolume += result.removedSolidVolume;
+    this.budgets.sample.removedMass += result.removedMass;
+    this.budgets.sample.removedGoldFine += result.removedGoldFine;
+    this.budgets.sample.removedGoldCoarse += result.removedGoldCoarse;
+
+    return {
+      ...result,
+      sampleEventId: event.id,
+      period: targetPeriod,
+    };
+  }
+
   recordUnconformity(cell, options = {}) {
     this._validateCell(cell);
     const period = options.period ?? this.currentPeriod;
@@ -421,8 +488,11 @@ export class GeologyState {
 
     const totals = this.totals();
     const sediment = this.budgets.sediment;
+    const sample = this.budgets.sample;
     const sedimentBalance =
-      sediment.depositedBulkVolume - sediment.erodedBulkVolume;
+      sediment.depositedBulkVolume -
+      sediment.erodedBulkVolume -
+      sample.removedBulkVolume;
     if (Math.abs(sedimentBalance - totals.bulkVolume) > TOLERANCE.volume) {
       issues.push({
         type: "sedimentBudget",
@@ -430,9 +500,21 @@ export class GeologyState {
         stored: totals.bulkVolume,
       });
     }
+    const sedimentSolidBalance =
+      sediment.depositedSolidVolume -
+      sediment.erodedSolidVolume -
+      sample.removedSolidVolume;
+    if (Math.abs(sedimentSolidBalance - totals.solidVolume) > TOLERANCE.volume) {
+      issues.push({
+        type: "sedimentSolidBudget",
+        value: sedimentSolidBalance,
+        stored: totals.solidVolume,
+      });
+    }
 
     const gold = this.budgets.gold;
-    const fineBalance = gold.depositedFine - gold.erodedFine;
+    const fineBalance =
+      gold.depositedFine - gold.erodedFine - sample.removedGoldFine;
     if (Math.abs(fineBalance - totals.goldFine) > TOLERANCE.gold) {
       issues.push({
         type: "goldFineBudget",
@@ -440,7 +522,8 @@ export class GeologyState {
         stored: totals.goldFine,
       });
     }
-    const coarseBalance = gold.depositedCoarse - gold.erodedCoarse;
+    const coarseBalance =
+      gold.depositedCoarse - gold.erodedCoarse - sample.removedGoldCoarse;
     if (Math.abs(coarseBalance - totals.goldCoarse) > TOLERANCE.gold) {
       issues.push({
         type: "goldCoarseBudget",
@@ -453,6 +536,15 @@ export class GeologyState {
       if (!Number.isFinite(value) || value < 0) {
         issues.push({ type: "bedrockBudget", key, value });
       }
+    }
+
+    for (const [key, value] of Object.entries(sample)) {
+      if (!Number.isFinite(value) || value < 0) {
+        issues.push({ type: "sampleBudget", key, value });
+      }
+    }
+    if (!Number.isInteger(sample.count) || sample.count < 0) {
+      issues.push({ type: "sampleBudget", key: "count", value: sample.count });
     }
 
     for (const key of ["sourceReleasedFine", "sourceReleasedCoarse"]) {

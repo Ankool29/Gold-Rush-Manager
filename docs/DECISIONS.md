@@ -8,17 +8,18 @@ proposer explicitement une révision.
 |---|---|---|
 | D-01 | Simulation géologique crédible, pas scientifiquement validée | Acquis (prototype) |
 | D-02 | Or et sous-sol persistants | Acquis (prototype) |
-| D-03 | Prospection incertaine | À venir |
+| D-03 | Prospection incertaine | Partiel (M8B) |
 | D-04 | Le terrain influence l'exploitation | Partiel |
 | D-05 | Saisons | À venir |
 | D-06 | Machines autonomes | À venir |
 | D-07 | Eau et économie | À venir |
 | D-08 | Déterminisme et auditabilité | Acquis |
 | D-09 | Séparation génération / simulation / stockage / visualisation / connaissance | Acquis |
-| D-10 | Prototype d'abord : pas d'économie, machines, extraction, sondages, saisons, eau industrielle dans le périmètre actuel | Acquis |
+| D-10 | Prototype d'abord : pas d'économie, machines, sondages, saisons, eau industrielle dans le périmètre actuel ; extraction de prospection limitée autorisée depuis M8B | Révisé (M8B) |
 | D-11 | Crédibilité géologique prioritaire ; performance et nombre de périodes non figés | Acquis pour la V2 |
 | D-12 | Orchestrateur V2 expérimental séparé du pipeline tant que la validation A/B n'est pas faite | Acquis (M7) |
 | D-13 | Registre stratigraphique complet + unités dérivées, et diagnostics distinguant flux, cumuls, fragments et systèmes | Acquis (M7B) |
+| D-14 | Prospection destructive locale et connaissance joueur séparée de la vérité exacte | Acquis (M8B) |
 
 ## D-01 — Simulation géologique crédible, pas scientifiquement validée
 
@@ -36,9 +37,14 @@ exploitation modifiera ces colonnes ; elle ne régénérera jamais le monde.
 ## D-03 — Prospection incertaine
 
 Le joueur ne voit pas les teneurs réelles. Sa connaissance est partielle
-(indices de surface, futurs sondages). L'interface diagnostic actuelle est un
-outil de **développement**, pas une vue de jeu : le futur système de connaissance
-du joueur se branchera au-dessus de `pipeline.js` via `getColumn()`.
+(indices de surface, prélèvements, battées). M8B fournit une première couche de
+prospection destructive : `ProspectionService` expose une observation filtrée
+(présence détectée, teneur estimée, confiance, interprétation) tandis que
+l'or exact prélevé/récupéré/perdu reste dans le ledger interne. Un résultat
+négatif est explicitement non concluant. L'interface diagnostic actuelle reste
+un outil de **développement**, pas une vue de jeu : le futur système de
+connaissance du joueur se branchera au-dessus de `pipeline.js` via
+`getColumn()`, sans exposer `GeologyState` ni `GoldCycleState`.
 
 ## D-04 — Le terrain influence l'exploitation
 
@@ -77,8 +83,10 @@ connaissance restent des modules distincts (`src/gen`, `src/sim`, `src/gold`,
 ## D-10 — Prototype d'abord
 
 Hors périmètre tant que les fondations ne sont pas stables : économie, machines,
-extraction, sondages, saisons, gestion de l'eau industrielle. Toute mission qui
-les introduit doit d'abord mettre à jour ce journal et `docs/MISSIONS.md`.
+sondages, saisons, gestion de l'eau industrielle. M8B autorise une **extraction
+de prospection limitée** (prélèvements et battée), sans exploitation minière,
+sans économie et sans machines. Toute mission qui introduit un autre volet doit
+d'abord mettre à jour ce journal et `docs/MISSIONS.md`.
 
 ## D-11 — Crédibilité géologique prioritaire, performance non plafonnée
 
@@ -128,3 +136,22 @@ Les diagnostics distinguent explicitement :
 La conservation globale est vérifiée sans additionner une seconde fois les
 budgets internes M3/M4/M6. Si un regroupement sûr n'est pas possible, la vue
 dérivée reste conservatrice et les limites sont documentées.
+
+## D-14 — Prospection destructive locale et connaissance séparée
+
+M8B introduit une prospection physique sur la V2 :
+
+- le prélèvement est **local et destructif** : il retire une fraction d'une
+  cellule et met à jour les budgets géologiques ; le monde n'est jamais
+  régénéré ;
+- les budgets `sample` et le ledger de prospection conservent la vérité exacte
+  (volume, masse, or prélevé/récupéré/perdu) pour l'audit et la conservation ;
+- le joueur ne reçoit qu'une connaissance filtrée : présence détectée ou non,
+  teneur estimée, confiance et interprétation ;
+- un résultat négatif ne prouve jamais l'absence de gisement ;
+- la battée est un modèle statistique déterministe par particules, pas une
+  lecture de la teneur exacte ;
+- l'extraction ne passe pas par `geology.erode()` et ne modifie ni le legacy ni
+  le pipeline de génération ;
+- V2 et la prospection restent expérimentaux tant que la validation A/B et la
+  validation utilisateur ne sont pas faites.

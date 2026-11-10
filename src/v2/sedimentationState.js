@@ -479,6 +479,7 @@ function cloneBudgets(budgets) {
     sediment: { ...budgets.sediment },
     gold: { ...budgets.gold },
     bedrock: { ...budgets.bedrock },
+    sample: { ...budgets.sample },
   };
 }
 

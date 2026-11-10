@@ -86,6 +86,13 @@ riches du Yukon, avec concentration préférentielle dans les chenaux.
   171 401 strates au total) est le principal risque mémoire documenté ; la vue
   en unités réduit l'affichage mais ne compacte pas le stockage. Le rendu
   navigateur Android et la comparaison A/B legacy/V2 restent à mesurer.
+- La prospection expérimentale V2 M8B ajoute des prélèvements destructifs et une
+  battée statistique déterministe. L'échantillonnage porte sur la colonne
+  moyenne d'une cellule, pas sur un trou tridimensionnel ; il ne modélise ni
+  nappe phréatique, ni pompage, ni effondrement. Les probabilités de récupération,
+  seuils de détection et masses de particules sont des hypothèses de calibration,
+  pas des mesures historiques. Un résultat négatif ne prouve pas l'absence de
+  gisement.
 
 **Avertissement** : ce modèle ne constitue pas une simulation géologique
 scientifiquement validée. C'est un générateur procédural cohérent, observable

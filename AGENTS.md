@@ -48,6 +48,7 @@ mission, humaine ou agent (Codex, LLM local).
 | Lancer le prototype | `python3 -m http.server 8080` puis http://localhost:8080 |
 | Tests | `npm test` |
 | Tests sans npm | `node tests/run_tests.js` |
+| Démonstration prospection V2 | `npm run prospect:v2 -- --seed=m8b-demo --size=20 --periods=1` |
 | Audit de génération | bouton « Audit JSON » de l'interface ; fichier `audit/audit-report.json` (régénéré par les tests) |
 
 Détails de lancement (Android, réseau local, alternatives) : voir `README.md`.

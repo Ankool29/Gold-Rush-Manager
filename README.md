@@ -65,6 +65,9 @@ l'inspection/export, la calibration multi-graines et l'isolation du pipeline.
 Depuis M7B, ils distinguent aussi les flux et cumuls de volumes, les segments,
 groupes spatiaux et ensembles géomorphologiques, les unités stratigraphiques
 dérivées, l'invariant global de conservation et la sortie texte de `--details`.
+Depuis M8B, ils couvrent en plus les prélèvements destructifs locaux, la battée
+statistique déterministe, la conservation avec or prélevé et la séparation entre
+connaissance joueur filtrée et audit interne.
 
 ## Moteurs legacy / V2
 
@@ -73,7 +76,7 @@ Le moteur `legacy` reste le moteur par défaut et la référence géologique.
 ```js
 generateWorld({ seed: "yukon-1901" });                    // legacy
 generateWorld({ seed: "yukon-1901", engine: "legacy" });  // explicite
-generateWorld({ seed: "yukon-1901", engine: "v2" });      // erreur (M0 à M7B)
+generateWorld({ seed: "yukon-1901", engine: "v2" });      // erreur (M0 à M8B)
 ```
 
 Le générateur V2 n'est pas implémenté : `src/v2/generator.js` est un stub
@@ -83,13 +86,15 @@ l'érosion M3 (`computeErosionPlan`, `ErosionState`, `SedimentLedger`), la
 sédimentation M4 (`SedimentationState`, `SedimentTransportLedger`,
 `routeSediment`), la géomorphologie M5 (`GeomorphologyState`, paléochenaux,
 terrasses), le cycle de l'or M6 (`GoldCycleState`, `GoldSourceLedger`,
-sources, pièges, concentration, remaniement) et l'orchestrateur expérimental M7
-(`runV2Simulation`, état initial, diagnostic, export) sont disponibles dans
-`src/v2/` mais ne sont pas branchés sur la génération. Le contrat V2 est décrit
-dans `docs/INTERFACE-V2.md`, les détails M1 dans `docs/V2-STRATES-M1.md`, M2
-dans `docs/V2-HYDRO-M2.md`, M3 dans `docs/V2-EROSION-M3.md`, M4 dans
-`docs/V2-SEDIMENTATION-M4.md`, M5 dans `docs/V2-PALEO-M5.md`, M6 dans
-`docs/V2-GOLD-CYCLE-M6.md` et M7 dans `docs/V2-INTEGRATION-M7.md`.
+sources, pièges, concentration, remaniement), l'orchestrateur expérimental M7
+(`runV2Simulation`, état initial, diagnostic, export) et la prospection M8B
+(`ProspectionService`, prélèvements, battée, connaissance joueur) sont
+disponibles dans `src/v2/` et `src/prospection/` mais ne sont pas branchés sur
+la génération. Le contrat V2 est décrit dans `docs/INTERFACE-V2.md`, les détails
+M1 dans `docs/V2-STRATES-M1.md`, M2 dans `docs/V2-HYDRO-M2.md`, M3 dans
+`docs/V2-EROSION-M3.md`, M4 dans `docs/V2-SEDIMENTATION-M4.md`, M5 dans
+`docs/V2-PALEO-M5.md`, M6 dans `docs/V2-GOLD-CYCLE-M6.md`, M7 dans
+`docs/V2-INTEGRATION-M7.md` et M8B dans `docs/V2-PROSPECTION-M8B.md`.
 
 Diagnostic et performances de l'orchestrateur expérimental :
 
@@ -98,6 +103,13 @@ npm run diagnose:v2 -- --seed=yukon-1901 --size=64 --periods=6
 npm run diagnose:v2 -- --json --out=/tmp/v2-report.json
 npm run benchmark:v2 -- --sizes=32,64,128 --periods=4
 npm run benchmark:v2 -- --sizes=64 --periods=6 --validate
+```
+
+Démonstration de prospection (expérimentale, hors gameplay) :
+
+```bash
+npm run prospect:v2 -- --seed=m8b-demo --size=20 --periods=1
+npm run --silent prospect:v2 -- --seed=m8b-demo --json
 ```
 
 Référence et comparaison :
@@ -146,20 +158,25 @@ src/
            (fondations M1, hydrologie M2, érosion M3, sédimentation M4,
            géomorphologie M5, cycle de l'or M6 et orchestrateur M7,
            non branchés)
+  prospection/ constants.js, sampling.js, sampleLedger.js, playerKnowledge.js,
+           prospectionState.js, prospectionService.js, index.js
+           (prospection M8B, non branchée)
   engines.js (registre legacy/v2), pipeline.js (sélecteur et point d'entrée)
   ui/      main.js, mapView.js, layers.js, columnView.js
 tools/     generate-reference.js, compare-engines.js, diagnose-v2.js,
-           benchmark-v2.js
+           benchmark-v2.js, prospect-v2.js
 tests/     run_tests.js
 audit/     audit-report.json, legacy-reference.json (5 graines)
 docs/      INTERFACE-V2.md, V2-STRATES-M1.md, V2-HYDRO-M2.md,
            V2-EROSION-M3.md, V2-SEDIMENTATION-M4.md, V2-PALEO-M5.md,
-           V2-GOLD-CYCLE-M6.md, V2-INTEGRATION-M7.md, CONCEPTION-GEO-02B.md,
-           AUDIT-GEO-02A.md
+           V2-GOLD-CYCLE-M6.md, V2-INTEGRATION-M7.md, V2-PROSPECTION-M8B.md,
+           CONCEPTION-GEO-02B.md, AUDIT-GEO-02A.md
 ```
 
-Le futur système de connaissance du joueur se branchera au-dessus de
-`pipeline.js` et lira les colonnes via `getColumn()` sans toucher au générateur.
+La prospection M8B fournit déjà une connaissance joueur filtrée au-dessus de la
+simulation V2, sans toucher au générateur. Le futur branchement dans le gameplay
+lira les colonnes via `getColumn()` et restera séparé de `GeologyState` et
+`GoldCycleState`.
 
 ## Paramètres (modifiables dans `src/core/config.js`)
 

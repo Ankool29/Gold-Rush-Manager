@@ -305,7 +305,7 @@ export class GoldCycleState {
     };
   }
 
-  validate() {
+  validate({ samples = null } = {}) {
     const issues = [];
     const geologyValidation = this.geology.validate();
     if (!geologyValidation.ok) {
@@ -349,6 +349,9 @@ export class GoldCycleState {
     }
 
     const inventory = this.inventory();
+    const sampleTotals = samples?.totals?.() ?? null;
+    const sampledFine = sampleTotals?.extractedGoldFine ?? 0;
+    const sampledCoarse = sampleTotals?.extractedGoldCoarse ?? 0;
     for (const [name, expected, actual] of [
       [
         "goldFine",
@@ -357,7 +360,8 @@ export class GoldCycleState {
           inventory.inTransitFine +
           inventory.exportedFine +
           inventory.pendingFine +
-          inventory.sourceRemainingFine,
+          inventory.sourceRemainingFine +
+          sampledFine,
       ],
       [
         "goldCoarse",
@@ -366,7 +370,8 @@ export class GoldCycleState {
           inventory.inTransitCoarse +
           inventory.exportedCoarse +
           inventory.pendingCoarse +
-          inventory.sourceRemainingCoarse,
+          inventory.sourceRemainingCoarse +
+          sampledCoarse,
       ],
     ]) {
       if (Math.abs(expected - actual) > TOLERANCE.gold) {

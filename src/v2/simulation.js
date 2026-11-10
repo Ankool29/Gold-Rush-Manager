@@ -302,12 +302,13 @@ export function runV2Simulation(options = {}) {
   return result;
 }
 
-export function validateV2Simulation(result) {
+export function validateV2Simulation(result, { samples = null } = {}) {
   if (!result || typeof result !== "object") {
     throw new TypeError("résultat de simulation requis");
   }
   return validateSimulationStates(result, {
     period: result.periodRecords?.at(-1)?.period ?? null,
+    samples,
   });
 }
 
@@ -676,7 +677,7 @@ function validateSimulationStates(
     initialTotals,
     initialSourceTotals,
   },
-  { period = null } = {}
+  { period = null, samples = null } = {}
 ) {
   const issues = [];
   const checks = {};
@@ -687,7 +688,7 @@ function validateSimulationStates(
   addValidation(issues, checks, "geomorphology", () =>
     geomorphology.validate()
   );
-  addValidation(issues, checks, "gold", () => gold.validate());
+  addValidation(issues, checks, "gold", () => gold.validate({ samples }));
 
   for (let cell = 0; cell < geology.cellCount; cell++) {
     if (!Number.isFinite(geology.surface[cell])) {
@@ -711,20 +712,25 @@ function validateSimulationStates(
   }
 
   const inventory = gold.inventory();
+  const sampleTotals = samples?.totals?.() ?? null;
+  const sampledFine = sampleTotals?.extractedGoldFine ?? 0;
+  const sampledCoarse = sampleTotals?.extractedGoldCoarse ?? 0;
   const expectedFine =
     inventory.initialFine -
     (inventory.storedFine +
       inventory.inTransitFine +
       inventory.exportedFine +
       inventory.pendingFine +
-      inventory.sourceRemainingFine);
+      inventory.sourceRemainingFine +
+      sampledFine);
   const expectedCoarse =
     inventory.initialCoarse -
     (inventory.storedCoarse +
       inventory.inTransitCoarse +
       inventory.exportedCoarse +
       inventory.pendingCoarse +
-      inventory.sourceRemainingCoarse);
+      inventory.sourceRemainingCoarse +
+      sampledCoarse);
   if (Math.abs(expectedFine) > TOLERANCE.gold) {
     issues.push({
       source: "gold",
@@ -751,6 +757,7 @@ function validateSimulationStates(
         gold,
         initialTotals,
         initialSourceTotals,
+        samples,
       });
       checks.conservation = conservation;
       if (!conservation.ok) {
@@ -1065,6 +1072,7 @@ function cloneBudgets(budgets) {
     sediment: { ...budgets.sediment },
     gold: { ...budgets.gold },
     bedrock: { ...budgets.bedrock },
+    sample: { ...budgets.sample },
   };
 }
 

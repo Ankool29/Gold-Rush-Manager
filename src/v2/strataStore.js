@@ -1,4 +1,4 @@
-import { TOLERANCE } from "./constants.js";
+import { MATERIAL_PROPERTIES, TOLERANCE } from "./constants.js";
 
 const DEFAULT_INITIAL_CAPACITY = 1024;
 const UINT32_MAX = 0xffffffff;
@@ -240,6 +240,108 @@ export class StrataStore {
       removedStratumCount: removedStrata.length,
       fullyRemovedCount,
       unmetThickness: remaining > TOLERANCE.thickness ? remaining : 0,
+    };
+  }
+
+  extract(cell, { volume, sampleArea } = {}) {
+    this._validateCell(cell);
+    if (!Number.isFinite(volume) || volume <= 0) {
+      throw new RangeError("volume doit être un nombre fini > 0");
+    }
+    if (!Number.isFinite(sampleArea) || sampleArea <= 0) {
+      throw new RangeError("sampleArea doit être un nombre fini > 0");
+    }
+    if (sampleArea > this.cellArea + TOLERANCE.volume) {
+      throw new RangeError("sampleArea dépasse la surface de la cellule");
+    }
+
+    const totalThicknessBefore = this.totalThickness(cell);
+    const availableVolume = totalThicknessBefore * sampleArea;
+    if (volume > availableVolume + TOLERANCE.volume) {
+      throw new RangeError(
+        `volume prélevé supérieur au matériau disponible (${availableVolume})`
+      );
+    }
+
+    const depth = volume / sampleArea;
+    const sampleFraction = Math.min(1, sampleArea / this.cellArea);
+    const sampleDepth = Math.min(depth, totalThicknessBefore);
+    let remaining = sampleDepth;
+    let removedThickness = 0;
+    let removedSolidVolume = 0;
+    let removedMass = 0;
+    let removedGoldFine = 0;
+    let removedGoldCoarse = 0;
+    const removedStrata = [];
+
+    let index = this.top[cell];
+    while (remaining > TOLERANCE.thickness && index >= 0) {
+      const next = this.next[index];
+      const thickness = this.thickness[index];
+      if (thickness <= TOLERANCE.thickness) {
+        index = next;
+        continue;
+      }
+
+      const porosity = this.porosity[index];
+      const litho = this.litho[index];
+      const take = Math.min(remaining, thickness);
+      const sampledFraction = take / thickness;
+      const cellThicknessRemoved = take * sampleFraction;
+      const fine = this.goldFine[index] * sampleFraction * sampledFraction;
+      const coarse =
+        this.goldCoarse[index] * sampleFraction * sampledFraction;
+      const solidVolume =
+        take * sampleArea * (1 - porosity);
+      const density = MATERIAL_PROPERTIES[litho]?.grainDensity ?? 0;
+
+      removedStrata.push({
+        eventId: this.eventId[index],
+        period: this.period[index],
+        process: this.process[index],
+        litho,
+        thickness: take,
+        sampledFraction,
+        cellThicknessRemoved,
+        porosity,
+        goldFine: fine,
+        goldCoarse: coarse,
+        partial: take < thickness - TOLERANCE.thickness,
+      });
+
+      removedThickness += take;
+      removedSolidVolume += solidVolume;
+      removedMass += solidVolume * density;
+      removedGoldFine += fine;
+      removedGoldCoarse += coarse;
+
+      this.thickness[index] = Math.max(0, thickness - cellThicknessRemoved);
+      this.goldFine[index] = Math.max(0, this.goldFine[index] - fine);
+      this.goldCoarse[index] = Math.max(0, this.goldCoarse[index] - coarse);
+
+      remaining = Math.max(0, remaining - take);
+      index = next;
+    }
+
+    return {
+      requestedVolume: volume,
+      removedVolume: removedThickness * sampleArea,
+      removedBulkVolume: removedThickness * sampleArea,
+      removedSolidVolume,
+      removedMass,
+      removedGoldFine,
+      removedGoldCoarse,
+      removedStrata,
+      removedStratumCount: removedStrata.length,
+      sampleArea,
+      sampleDepth,
+      sampleFraction,
+      totalThicknessBefore,
+      totalThicknessAfter: this.totalThickness(cell),
+      unmetVolume:
+        remaining > TOLERANCE.thickness
+          ? remaining * sampleArea
+          : 0,
     };
   }
 
