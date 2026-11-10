@@ -15,7 +15,8 @@ limites connues.
 | GÉO-02B | Conception d'un générateur géologique chronologique | Terminé (conception validée par M0) |
 | GÉO-02C / M0 | Référence legacy, sélection legacy/v2 et outils de comparaison | Terminé |
 | GÉO-02D / M1 | Fondations du sous-sol chronologique V2 (strates, état, érosion datée) | Terminé |
-| GÉO-02E / M2 | Hydrologie évolutive V2 (MFD, dépressions, bassins, réseau, historique) | En cours (implémentation testée, validation à faire) |
+| GÉO-02E / M2 | Hydrologie évolutive V2 (MFD, dépressions, bassins, réseau, historique) | Terminé (32/32) |
+| GÉO-02F / M3 | Érosion géologique et production de sédiments V2 | Terminé (implémentation testée, validation à faire) |
 | H-01 | Harnais de développement (règles, décisions, historique, commandes) | Terminé |
 
 ## GÉO-01 — Générateur géologique de placers
@@ -188,8 +189,7 @@ sur les 5 graines ; générateur V2 toujours indisponible.
 
 ## GÉO-02E / M2 — Hydrologie évolutive V2
 
-**Statut** : implémentation terminée et testée localement, en attente de
-validation utilisateur. 32/32 tests ; empreintes legacy strictement identiques
+**Statut** : terminé. 32/32 tests ; empreintes legacy strictement identiques
 sur les 5 graines ; générateur V2 toujours indisponible.
 
 - `src/v2/hydrology.js` : `computeHydrology` et `validateHydrology` ;
@@ -217,6 +217,44 @@ sur les 5 graines ; générateur V2 toujours indisponible.
   Performances mesurées localement sur 256 × 256 (~195 ms de calcul), à
   revérifier sur Android. `audit/legacy-reference.json` non régénéré.
 
+## GÉO-02F / M3 — Érosion géologique et production de sédiments V2
+
+**Statut** : implémentation terminée et testée localement, en attente de
+validation utilisateur. 41/41 tests ; empreintes legacy strictement identiques
+sur les 5 graines ; générateur V2 toujours indisponible.
+
+- `src/v2/erosion.js` : `computeErosionPlan`, `applyErosionPlan` et
+  `erodeTerrain` ; stream power à partir du débit et de la pente M2, incision
+  verticale, érosion latérale conditionnelle, résistance des lithologies,
+  retrait du haut vers le bas et érosion de roche mère.
+- `src/v2/erosionState.js` : `ErosionState` ; séquence hydrologie → plan →
+  application → surface → recalcul hydrologie, historique par période,
+  validation des budgets et conservation.
+- `src/v2/sedimentLedger.js` : `SedimentLedger` ; registre SoA des sédiments
+  produits avec volume en place, volume solide, masse, or fin/grossier,
+  origine, lithologie, classe, mécanisme, événement et période.
+- `src/v2/constants.js` : `MATERIAL`, `GRAIN_CLASS`, `EROSION_MECHANISM`,
+  `MATERIAL_PROPERTIES`, `EROSION_DEFAULTS`, `EVENT_TYPE.BEDROCK_EROSION`,
+  `TOLERANCE.mass`.
+- `src/v2/geologyState.js` : `erodeBedrock`, budget de roche mère et
+  validation associée.
+- `src/v2/index.js` : exports publics M3.
+- Modèle : `P = (Q/Qref)^a × (S/Sref)^b`, profondeur potentielle
+  `D = baseDepth × P`, capacité par couche `D × érodabilité`, plafonds
+  sédimentaires et roche mère. L'érosion latérale reste limitée aux berges
+  hors réseau et ne transporte rien.
+- 9 tests V2 ajoutés : plan d'érosion, meubles/roche mère, partiel/complet/
+  multi-strates, relief et réseau, conservation volumes/masses/or, déterminisme
+  multi-événements, érosion latérale, plusieurs topographies et cas limites,
+  registre sédimentaire M4.
+- Documentation : `docs/V2-EROSION-M3.md` ; contrat `docs/INTERFACE-V2.md`
+  actualisé.
+- Limites : pas de transport, dépôt, export, tri granulométrique, concentration
+  aurifère, déplétion de sources, terrasses ou paléochenaux ; roche mère
+  stérile ; masse sédimentaire portée par le registre, pas par un budget de
+  masse M1 ; performances Android non mesurées. `audit/legacy-reference.json`
+  non régénéré.
+
 ## H-01 — Harnais de développement
 
 **Statut** : terminé.
@@ -229,9 +267,9 @@ sur les 5 graines ; générateur V2 toujours indisponible.
 
 ## Prochaines étapes suggérées
 
-1. Valider M2 : hydrologie évolutive, dépressions, réseau et historique
-   (`docs/V2-HYDRO-M2.md`), avec les 32 tests et les 5 graines legacy.
-2. Enchaîner M3 à M7 une mission à la fois, avec validation et comparaison A/B
+1. Valider M3 : érosion, production sédimentaire, roche mère et registre
+   (`docs/V2-EROSION-M3.md`), avec les 41 tests et les 5 graines legacy.
+2. Enchaîner M4 à M7 une mission à la fois, avec validation et comparaison A/B
    à chaque étape ; ne pas brancher le générateur V2 sur `pipeline.js` avant la
    fin du cycle.
 3. Définir l'adaptateur legacy → strates synthétiques avant toute exposition

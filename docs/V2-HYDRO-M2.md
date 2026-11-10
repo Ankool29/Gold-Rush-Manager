@@ -1,9 +1,10 @@
 # Hydrologie évolutive V2 — GÉO-02E / M2
 
-**Statut** : implémentation M2 terminée et testée localement, en attente de
-validation utilisateur. Le générateur V2 n'est **toujours pas disponible** ;
+**Statut** : terminé. 32/32 tests ; empreintes legacy strictement identiques
+sur les 5 graines. Le générateur V2 n'est **toujours pas disponible** ;
 `legacy` reste le moteur par défaut et la référence. M2 n'est pas branché sur
-`src/pipeline.js` et ne modifie ni le gameplay ni l'interface tactile.
+`src/pipeline.js` et ne modifie ni le gameplay ni l'interface tactile. M3
+s'appuie depuis sur cette hydrologie ; voir `docs/V2-EROSION-M3.md`.
 
 ---
 
@@ -407,6 +408,8 @@ Contrat attendu pour M3 :
    production sédimentaire ;
 6. ne pas activer le générateur V2 dans le jeu avant la fin du cycle M3–M7.
 
-M3 devra ajouter l'érosion de roche mère, la production sédimentaire et la
-libération d'or des sources. M4 devra ajouter le transport, le dépôt et
-l'empilement des strates. Aucun de ces éléments n'est inclus dans M2.
+M3 a depuis ajouté l'érosion de roche mère et la production sédimentaire à
+partir des strates, avec un registre d'or fin/grossier ; la déplétion des
+sources reste hors périmètre. Voir `docs/V2-EROSION-M3.md`. M4 devra ajouter le
+transport, le dépôt et l'empilement des strates. Aucun de ces éléments n'est
+inclus dans M2.

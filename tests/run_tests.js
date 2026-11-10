@@ -8,6 +8,15 @@ import {
   HydrologyState,
   computeHydrology,
   validateHydrology,
+  computeErosionPlan,
+  applyErosionPlan,
+  erodeTerrain,
+  ErosionState,
+  SedimentLedger,
+  EROSION_DEFAULTS,
+  EROSION_MECHANISM,
+  GRAIN_CLASS,
+  MATERIAL,
   PROCESS,
   LITHO,
   TOLERANCE,
@@ -728,6 +737,594 @@ test("V2 hydrologie: capture et conservation de l'historique après érosion", (
   const changedOptions = alternative.recompute({ period: 1, boundary: "open" });
   assert.equal(changedOptions.recomputed, true);
 });
+
+test("V2 érosion M3: le plan suit l'hydrologie, la pente et le débit", () => {
+  const size = 7;
+  const geology = makeGeologyFromSurface(
+    makeSurface(size, (x, y) => 20 - x * 1.5 - y * 0.2),
+    size,
+    4
+  );
+  const hydrology = computeHydrology({
+    surface: geology.surface,
+    size,
+    cellMeters: 4,
+    channelThreshold: 1,
+  });
+  const planA = computeErosionPlan({ geology, hydrology });
+  const planB = computeErosionPlan({ geology, hydrology });
+
+  assert.ok(planA.cells.length > 0, "aucune cellule érosive planifiée");
+  assert.deepEqual(planA.cells, planB.cells);
+  for (const entry of planA.cells) {
+    assert.ok(hydrology.network.mask[entry.cell], "cellule hors réseau");
+    assert.equal(entry.receiver, hydrology.down[entry.cell]);
+    assert.ok(entry.slope > 0, "pente non positive");
+    assert.ok(entry.discharge > 0, "débit non positif");
+    assert.ok(entry.power > 0, "puissance non positive");
+  }
+});
+
+test("V2 érosion M3: meubles et roche mère répondent différemment", () => {
+  const size = 5;
+  const bedrock = makeSurface(size, (x, y) => 20 - x * 2 - y * 0.2);
+  const soft = makeGeologyFromSurface(bedrock, size, 4);
+  const hard = makeGeologyFromSurface(bedrock, size, 4);
+  for (let cell = 0; cell < size * size; cell++) {
+    soft.addDeposit(cell, {
+      period: 1,
+      process: PROCESS.CHANNEL,
+      litho: LITHO.SAND,
+      thickness: 10,
+      porosity: 0.3,
+      goldFine: 1,
+      goldCoarse: 0.5,
+    });
+  }
+
+  const hydrologySoft = computeHydrology({
+    surface: soft.surface,
+    size,
+    cellMeters: 4,
+    channelThreshold: 1,
+  });
+  const hydrologyHard = computeHydrology({
+    surface: hard.surface,
+    size,
+    cellMeters: 4,
+    channelThreshold: 1,
+  });
+  const options = {
+    baseDepth: 1,
+    maxDepthPerPeriod: 1,
+    maxBedrockDepthPerPeriod: 0.2,
+  };
+  const softResult = erodeTerrain({
+    geology: soft,
+    hydrology: hydrologySoft,
+    period: 1,
+    options,
+  });
+  const hardResult = erodeTerrain({
+    geology: hard,
+    hydrology: hydrologyHard,
+    period: 1,
+    options,
+  });
+
+  assert.ok(softResult.materials.length > 0);
+  assert.ok(hardResult.materials.length > 0);
+  assert.ok(
+    softResult.materials.every(
+      (material) =>
+        material.origin === MATERIAL.SEDIMENT &&
+        material.grainClass === GRAIN_CLASS.SAND
+    )
+  );
+  assert.ok(
+    hardResult.materials.every(
+      (material) =>
+        material.origin === MATERIAL.BEDROCK &&
+        material.grainClass === GRAIN_CLASS.ROCK &&
+        material.goldFine === 0 &&
+        material.goldCoarse === 0
+    )
+  );
+  assert.ok(
+    softResult.stats.bulkVolume > hardResult.stats.bulkVolume,
+    "les meubles devraient produire plus de volume que la roche mère"
+  );
+});
+
+test("V2 érosion M3: partiel, complet et multi-strates du haut vers le bas", () => {
+  const size = 3;
+  const geology = makeGeologyState(size);
+  const cell = 4;
+  addThreeStrata(geology, cell);
+  const hydrology = computeHydrology({
+    surface: geology.surface,
+    size,
+    cellMeters: 4,
+    channelThreshold: 1,
+  });
+  const config = makeErosionConfig({ maxBedrockDepthPerPeriod: 0 });
+  const plan = (power) => ({
+    cells: [{ cell, power, receiver: -1, slope: 1, discharge: 1 }],
+    config,
+  });
+
+  const first = applyErosionPlan({
+    geology,
+    hydrology,
+    plan: plan(0.5),
+    period: 3,
+  });
+  assert.equal(first.results.length, 1);
+  assert.ok(Math.abs(first.results[0].strataDepth - 0.5) <= TOLERANCE.thickness);
+  assert.equal(first.materials.length, 1);
+  assert.equal(first.materials[0].litho, LITHO.SAND);
+  assert.equal(first.materials[0].partial, true);
+  assert.equal(first.materials[0].mechanism, EROSION_MECHANISM.VERTICAL);
+
+  const second = applyErosionPlan({
+    geology,
+    hydrology,
+    plan: plan(1.5),
+    period: 3,
+  });
+  assert.equal(second.materials.length, 1);
+  assert.equal(second.materials[0].litho, LITHO.SAND);
+  assert.equal(second.materials[0].partial, true);
+  assert.ok(
+    Math.abs(second.results[0].strataDepth - 1.5) <= TOLERANCE.thickness
+  );
+
+  const third = applyErosionPlan({
+    geology,
+    hydrology,
+    plan: plan(5),
+    period: 3,
+  });
+  assert.equal(third.results.length, 1);
+  assert.ok(third.results[0].strataDepth > 3);
+  assert.equal(third.materials.length, 3);
+  assert.deepEqual(
+    third.materials.map((material) => material.litho),
+    [LITHO.SAND, LITHO.SILT, LITHO.GRAVEL]
+  );
+  assert.deepEqual(
+    third.materials.map((material) => material.partial),
+    [false, false, true]
+  );
+  assert.ok(
+    geology.strata.totalThickness(cell) > 0 &&
+      geology.strata.totalThickness(cell) < 1
+  );
+  assert.ok(third.results[0].surfaceAfter < third.results[0].surfaceBefore);
+});
+
+test("V2 érosion M3: relief, surface et réseau restent cohérents", () => {
+  const size = 7;
+  const geology = makeGeologyFromSurface(
+    makeSurface(size, (x, y) => 20 - x * 1.2 - y * 0.15),
+    size,
+    4
+  );
+  for (let cell = 0; cell < size * size; cell++) {
+    geology.addDeposit(cell, {
+      period: 1,
+      process: PROCESS.CHANNEL,
+      litho: LITHO.SAND,
+      thickness: 1,
+      porosity: 0.3,
+      goldFine: 0.5,
+      goldCoarse: 0.25,
+    });
+  }
+  const state = new ErosionState({
+    geology,
+    hydrologyOptions: {
+      cellMeters: 4,
+      boundary: "open",
+      channelThreshold: 1,
+    },
+  });
+  const out = state.erodePeriod({ period: 1, reason: "test relief" });
+
+  assert.ok(out.result.results.length > 0);
+  assert.equal(out.record.hydrologyRecomputed, true);
+  for (const result of out.result.results) {
+    assert.ok(result.surfaceAfter < result.surfaceBefore);
+    assert.ok(
+      Math.abs(geology.surface[result.cell] - geology.computeSurface(result.cell)) <=
+        TOLERANCE.altitude
+    );
+  }
+  assert.ok(geology.validate().ok, JSON.stringify(geology.validate().issues));
+  assert.ok(state.hydrology.validate().ok);
+  assert.ok(state.validate().ok, JSON.stringify(state.validate().issues));
+  assert.equal(state.hydrology.currentPeriod, 1);
+});
+
+test("V2 érosion M3: conservation volumes, masses, or et traçabilité", () => {
+  const size = 7;
+  const geology = makeGeologyFromSurface(
+    makeSurface(size, (x, y) => 20 - x * 1.5 - y * 0.2),
+    size,
+    4
+  );
+  for (let cell = 0; cell < size * size; cell++) {
+    geology.addDeposit(cell, {
+      period: 1,
+      process: PROCESS.CHANNEL,
+      litho: LITHO.SAND,
+      thickness: 1.5,
+      porosity: 0.3,
+      goldFine: 1,
+      goldCoarse: 0.5,
+    });
+  }
+  const state = new ErosionState({
+    geology,
+    hydrologyOptions: {
+      cellMeters: 4,
+      boundary: "open",
+      channelThreshold: 1,
+    },
+  });
+  const out = state.erodePeriod({ period: 1, reason: "test conservation" });
+  const ledger = state.getSediment();
+  const totals = ledger.totals();
+
+  assert.ok(ledger.length > 0);
+  assert.ok(
+    Math.abs(totals.bulkVolume - out.result.stats.bulkVolume) <=
+      TOLERANCE.volume
+  );
+  assert.ok(Math.abs(totals.mass - out.result.stats.mass) <= TOLERANCE.mass);
+  assert.ok(
+    Math.abs(totals.goldFine - out.result.stats.goldFine) <= TOLERANCE.gold
+  );
+  assert.ok(
+    Math.abs(totals.goldCoarse - out.result.stats.goldCoarse) <= TOLERANCE.gold
+  );
+  assert.ok(
+    Math.abs(
+      totals.bulkVolume -
+        (geology.budgets.sediment.erodedBulkVolume +
+          geology.budgets.bedrock.erodedBulkVolume)
+    ) <= TOLERANCE.volume
+  );
+  assert.ok(
+    Math.abs(totals.goldFine - geology.budgets.gold.erodedFine) <=
+      TOLERANCE.gold
+  );
+  assert.ok(
+    Math.abs(totals.goldCoarse - geology.budgets.gold.erodedCoarse) <=
+      TOLERANCE.gold
+  );
+
+  const bedrockTotals = totals.byOrigin.find(
+    (entry) => entry.key === MATERIAL.BEDROCK
+  );
+  assert.ok(bedrockTotals);
+  assert.ok(
+    Math.abs(bedrockTotals.mass - geology.budgets.bedrock.erodedMass) <=
+      TOLERANCE.mass
+  );
+
+  ledger.forEach((record) => {
+    assert.ok(record.eventId >= 0);
+    assert.ok(geology.events.get(record.eventId), "événement absent");
+    assert.equal(record.period, 1);
+    assert.ok(record.cell >= 0 && record.cell < size * size);
+    assert.ok(record.origin === MATERIAL.SEDIMENT || record.origin === MATERIAL.BEDROCK);
+    assert.ok(record.grainClass >= 0 && record.grainClass <= GRAIN_CLASS.MIXED);
+    assert.ok(
+      record.mechanism === EROSION_MECHANISM.VERTICAL ||
+        record.mechanism === EROSION_MECHANISM.LATERAL
+    );
+    assert.ok(Number.isFinite(record.bulkVolume) && record.bulkVolume >= 0);
+    assert.ok(Number.isFinite(record.solidVolume) && record.solidVolume >= 0);
+    assert.ok(
+      record.solidVolume <= record.bulkVolume + TOLERANCE.volume,
+      "volume solide supérieur au volume en place"
+    );
+    assert.ok(Number.isFinite(record.mass) && record.mass >= 0);
+    assert.ok(Number.isFinite(record.goldFine) && record.goldFine >= 0);
+    assert.ok(Number.isFinite(record.goldCoarse) && record.goldCoarse >= 0);
+    if (record.origin === MATERIAL.BEDROCK) {
+      assert.equal(record.goldFine, 0);
+      assert.equal(record.goldCoarse, 0);
+    }
+  });
+
+  const validation = state.validate();
+  assert.ok(validation.ok, JSON.stringify(validation.issues));
+  assert.ok(validation.totals.count > 0);
+});
+
+test("V2 érosion M3: déterminisme et stabilité sur plusieurs événements", () => {
+  const size = 7;
+  const build = () => {
+    const geology = makeGeologyFromSurface(
+      makeSurface(size, (x, y) => 20 - x * 1.2 - y * 0.15),
+      size,
+      4
+    );
+    for (let cell = 0; cell < size * size; cell++) {
+      geology.addDeposit(cell, {
+        period: 1,
+        process: PROCESS.CHANNEL,
+        litho: LITHO.SAND,
+        thickness: 1,
+        porosity: 0.3,
+        goldFine: 1,
+        goldCoarse: 0.5,
+      });
+    }
+    return {
+      geology,
+      state: new ErosionState({
+        geology,
+        hydrologyOptions: {
+          cellMeters: 4,
+          boundary: "open",
+          channelThreshold: 1,
+        },
+      }),
+    };
+  };
+
+  const a = build();
+  const b = build();
+  const target = 4 * size + 4;
+  for (const period of [1, 2, 3]) {
+    a.state.erodePeriod({ period, reason: `période ${period}` });
+    b.state.erodePeriod({ period, reason: `période ${period}` });
+    if (period < 3) {
+      for (const scenario of [a, b]) {
+        scenario.geology.addDeposit(target, {
+          period: period + 1,
+          process: PROCESS.OVERBANK,
+          litho: LITHO.SILT,
+          thickness: 0.5,
+          porosity: 0.4,
+          goldFine: 0.2,
+          goldCoarse: 0.1,
+        });
+      }
+    }
+  }
+
+  assert.deepEqual(a.state.snapshot(), b.state.snapshot());
+  assert.equal(a.state.getHistory().length, 3);
+  assert.ok(a.state.validate().ok, JSON.stringify(a.state.validate().issues));
+  assert.ok(b.state.validate().ok, JSON.stringify(b.state.validate().issues));
+  for (const value of a.geology.surface) assert.ok(Number.isFinite(value));
+});
+
+test("V2 érosion M3: érosion latérale sous conditions, hors réseau", () => {
+  const size = 3;
+  const bedrock = new Float32Array(size * size).fill(10);
+  bedrock[3] = 12;
+  const geology = new GeologyState({ size, cellMeters: 1, bedrockTop: bedrock });
+  geology.addDeposit(4, {
+    period: 1,
+    process: PROCESS.CHANNEL,
+    litho: LITHO.SAND,
+    thickness: 2,
+    porosity: 0.2,
+    goldFine: 1,
+    goldCoarse: 0,
+  });
+  geology.addDeposit(3, {
+    period: 1,
+    process: PROCESS.CHANNEL,
+    litho: LITHO.SAND,
+    thickness: 2,
+    porosity: 0.2,
+    goldFine: 2,
+    goldCoarse: 0,
+  });
+
+  const mask = new Uint8Array(size * size);
+  mask[4] = 1;
+  const hydrology = {
+    size,
+    cellCount: size * size,
+    cellMeters: 1,
+    cellArea: 1,
+    filled: geology.surface,
+    down: new Int32Array(size * size).fill(-1),
+    discharge: new Float64Array(size * size).fill(1),
+    network: { mask },
+  };
+  const config = makeErosionConfig({
+    maxDepthPerPeriod: 2,
+    maxBedrockDepthPerPeriod: 2,
+    minStreamPower: 0.01,
+    lateralFraction: 0.1,
+    lateralMinBankHeight: 0.25,
+    maxLateralDepthPerPeriod: 0.5,
+    maxLateralBedrockDepthPerPeriod: 0.05,
+  });
+  const bankBefore = geology.surface[3];
+  const applied = applyErosionPlan({
+    geology,
+    hydrology,
+    plan: {
+      cells: [{ cell: 4, power: 1, receiver: -1, slope: 1, discharge: 1 }],
+      config,
+    },
+    period: 1,
+  });
+
+  assert.equal(applied.results.length, 1);
+  assert.ok(applied.results[0].removedDepth > 0);
+  assert.equal(applied.lateralResults.length, 1);
+  const lateral = applied.lateralResults[0];
+  assert.equal(lateral.cell, 3);
+  assert.ok(lateral.removedDepth > 0);
+  assert.ok(lateral.removedDepth <= 0.5 + TOLERANCE.thickness);
+  assert.ok(
+    lateral.materials.length > 0 &&
+      lateral.materials.every(
+        (material) =>
+          material.cell === 3 &&
+          material.mechanism === EROSION_MECHANISM.LATERAL
+      )
+  );
+  assert.ok(geology.surface[3] < bankBefore);
+  assert.equal(mask[3], 0);
+});
+
+test("V2 érosion M3: plusieurs topographies et cas limites", () => {
+  const size = 7;
+  const surfaces = [
+    ["plate", makeSurface(size, () => 10)],
+    ["pente", makeSurface(size, (x, y) => 10 - x * 1.5 - y * 0.1)],
+    [
+      "cuvette",
+      makeSurface(size, (x, y) => 10 + Math.max(0, 2 - Math.abs(x - 3) - Math.abs(y - 3))),
+    ],
+    [
+      "crête",
+      makeSurface(size, (x, y) => 10 - Math.abs(x - 3) - Math.abs(y - 3)),
+    ],
+  ];
+
+  for (const [name, surface] of surfaces) {
+    const geology = makeGeologyFromSurface(surface, size, 1);
+    for (let cell = 0; cell < size * size; cell++) {
+      geology.addDeposit(cell, {
+        period: 1,
+        process: PROCESS.CHANNEL,
+        litho: LITHO.SAND,
+        thickness: 1,
+        porosity: 0.3,
+        goldFine: 0.5,
+        goldCoarse: 0.25,
+      });
+    }
+    const state = new ErosionState({
+      geology,
+      hydrologyOptions: {
+        boundary: "closed",
+        outlets: makeEdgeOutlets(size),
+        channelThreshold: 1,
+      },
+    });
+    state.erodePeriod({ period: 1, reason: name });
+    const validation = state.validate();
+    assert.ok(validation.ok, `${name}: ${JSON.stringify(validation.issues)}`);
+    for (const value of geology.surface) {
+      assert.ok(Number.isFinite(value), `${name}: surface non finie`);
+    }
+  }
+
+  const geology = makeGeologyFromSurface(
+    makeSurface(size, (x, y) => 10 - x * 1.5 - y * 0.1),
+    size,
+    1
+  );
+  const options = { hydrologyOptions: { boundary: "open", channelThreshold: 1 } };
+  assert.throws(
+    () =>
+      new ErosionState({
+        geology,
+        ...options,
+        erosionOptions: { maxDepthPerPeriod: -1 },
+      }).erodePeriod({ period: 1 }),
+    /maxDepthPerPeriod/
+  );
+  assert.throws(
+    () =>
+      new ErosionState({
+        geology,
+        ...options,
+        erosionOptions: { lateralFraction: 2 },
+      }).erodePeriod({ period: 1 }),
+    /lateralFraction/
+  );
+  assert.throws(
+    () =>
+      new ErosionState({
+        geology,
+        ...options,
+        erosionOptions: { referenceSlope: 0 },
+      }).erodePeriod({ period: 1 }),
+    /referenceSlope/
+  );
+});
+
+test("V2 érosion M3: registre sédimentaire exploitable par M4", () => {
+  const size = 5;
+  const geology = makeGeologyFromSurface(
+    makeSurface(size, (x, y) => 20 - x * 1.5 - y * 0.2),
+    size,
+    4
+  );
+  for (let cell = 0; cell < size * size; cell++) {
+    geology.addDeposit(cell, {
+      period: 1,
+      process: PROCESS.CHANNEL,
+      litho: LITHO.SAND,
+      thickness: 1,
+      porosity: 0.3,
+      goldFine: 1,
+      goldCoarse: 0.5,
+    });
+  }
+  const state = new ErosionState({
+    geology,
+    hydrologyOptions: {
+      cellMeters: 4,
+      boundary: "open",
+      channelThreshold: 1,
+    },
+  });
+  state.erodePeriod({ period: 1, reason: "M4" });
+  const ledger = state.getSediment();
+  const snapshot = ledger.snapshot();
+  const totals = ledger.totals();
+
+  assert.ok(snapshot.byEvent.length > 0);
+  assert.ok(totals.byOrigin.length > 0);
+  assert.ok(totals.byGrainClass.length > 0);
+  for (const entry of snapshot.byEvent) {
+    assert.ok(geology.events.get(entry.eventId));
+    assert.ok(entry.count > 0);
+    assert.ok(entry.bulkVolume >= 0);
+    assert.ok(Number.isFinite(entry.mass));
+  }
+  const first = ledger.record(0);
+  const byCell = ledger.byCell(first.cell);
+  const byEvent = ledger.byEvent(first.eventId);
+  assert.ok(byCell.length > 0);
+  assert.ok(byEvent.length > 0);
+  assert.ok(byCell.every((record) => record.cell === first.cell));
+  assert.ok(byEvent.every((record) => record.eventId === first.eventId));
+
+  const empty = new SedimentLedger();
+  assert.equal(empty.length, 0);
+  assert.ok(empty.validate().ok);
+  assert.equal(empty.totals().count, 0);
+});
+
+function makeErosionConfig(overrides = {}) {
+  return {
+    ...EROSION_DEFAULTS,
+    baseDepth: 1,
+    maxDepthPerPeriod: 10,
+    maxBedrockDepthPerPeriod: 2,
+    referenceDischarge: 1,
+    referenceSlope: 0.02,
+    minStreamPower: 0.01,
+    lateralFraction: 0,
+    ...overrides,
+  };
+}
 
 function makeGeologyState(size) {
   const bedrockTop = new Float32Array(size * size).fill(100);

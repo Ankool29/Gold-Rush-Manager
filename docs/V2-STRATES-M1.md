@@ -291,3 +291,7 @@ M1 fournissent déjà :
 M2 a depuis défini les champs hydrologiques par période, l'ordre des opérations
 et les empreintes de période, sans modifier le générateur legacy. Voir
 `docs/V2-HYDRO-M2.md`.
+
+M3 a depuis ajouté l'érosion verticale/latérale, l'érosion de roche mère et le
+registre sédimentaire au-dessus de ces fondations, sans modifier le générateur
+legacy. Voir `docs/V2-EROSION-M3.md`.

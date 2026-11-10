@@ -1,6 +1,12 @@
 import { StrataStore } from "./strataStore.js";
 import { EventLog } from "./events.js";
-import { EVENT_TYPE, LITHO, PROCESS, TOLERANCE } from "./constants.js";
+import {
+  EVENT_TYPE,
+  LITHO,
+  MATERIAL_PROPERTIES,
+  PROCESS,
+  TOLERANCE,
+} from "./constants.js";
 
 const UINT32_MAX = 0xffffffff;
 
@@ -71,6 +77,11 @@ export class GeologyState {
         depositedCoarse: 0,
         erodedFine: 0,
         erodedCoarse: 0,
+      },
+      bedrock: {
+        erodedBulkVolume: 0,
+        erodedSolidVolume: 0,
+        erodedMass: 0,
       },
     };
 
@@ -214,6 +225,74 @@ export class GeologyState {
     };
   }
 
+  erodeBedrock(cell, thickness, options = {}) {
+    this._validateCell(cell);
+    if (!Number.isFinite(thickness) || thickness < 0) {
+      throw new RangeError("thickness doit être un nombre fini >= 0");
+    }
+
+    const period = options.period ?? this.currentPeriod;
+    validateUint32(period, "period");
+    const top = this.strata.peek(cell);
+    if (top && period < top.period) {
+      throw new RangeError(
+        `la période d'érosion de roche mère ${period} est antérieure à la strate sommitale ${top.period}`
+      );
+    }
+    if (thickness <= TOLERANCE.thickness) {
+      return {
+        requestedThickness: thickness,
+        removedThickness: 0,
+        removedBulkVolume: 0,
+        removedSolidVolume: 0,
+        removedMass: 0,
+        removedGoldFine: 0,
+        removedGoldCoarse: 0,
+        erosionEventId: null,
+        bedrockTop: this.bedrockTop[cell],
+      };
+    }
+
+    const removedThickness = thickness;
+    const bulkVolume = removedThickness * this.cellArea;
+    const solidVolume = bulkVolume;
+    const density = MATERIAL_PROPERTIES[LITHO.BEDROCK].grainDensity;
+    const mass = solidVolume * density;
+
+    this.bedrockTop[cell] -= removedThickness;
+    const event = this.events.add({
+      type: EVENT_TYPE.BEDROCK_EROSION,
+      period,
+      cell,
+      requestedThickness: thickness,
+      removedThickness,
+      removedBulkVolume: bulkVolume,
+      removedSolidVolume: solidVolume,
+      removedMass: mass,
+      removedGoldFine: 0,
+      removedGoldCoarse: 0,
+    });
+
+    this._refreshSurface(cell);
+    this._touchPeriod(period);
+
+    this.budgets.bedrock.erodedBulkVolume += bulkVolume;
+    this.budgets.bedrock.erodedSolidVolume += solidVolume;
+    this.budgets.bedrock.erodedMass += mass;
+
+    return {
+      requestedThickness: thickness,
+      removedThickness,
+      removedBulkVolume: bulkVolume,
+      removedSolidVolume: solidVolume,
+      removedMass: mass,
+      removedGoldFine: 0,
+      removedGoldCoarse: 0,
+      erosionEventId: event.id,
+      bedrockTop: this.bedrockTop[cell],
+    };
+  }
+
   recordUnconformity(cell, options = {}) {
     this._validateCell(cell);
     const period = options.period ?? this.currentPeriod;
@@ -289,6 +368,9 @@ export class GeologyState {
 
     for (let cell = 0; cell < this.cellCount; cell++) {
       previousPeriod = -1;
+      if (!Number.isFinite(this.bedrockTop[cell])) {
+        issues.push({ cell, type: "bedrockTop", value: this.bedrockTop[cell] });
+      }
       let expectedSurface = this.bedrockTop[cell];
       const strata = this.strata.column(cell);
 
@@ -358,6 +440,12 @@ export class GeologyState {
         value: coarseBalance,
         stored: totals.goldCoarse,
       });
+    }
+
+    for (const [key, value] of Object.entries(this.budgets.bedrock)) {
+      if (!Number.isFinite(value) || value < 0) {
+        issues.push({ type: "bedrockBudget", key, value });
+      }
     }
 
     return {

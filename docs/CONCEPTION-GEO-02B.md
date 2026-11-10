@@ -4,9 +4,9 @@
 **Version de référence** : prototype GÉO-01 / 0.1.0, après audits GÉO-01A,
 GÉO-01B et GÉO-02A.
 **Statut** : conception validée par GÉO-02C/M0. Les fondations M1
-(GÉO-02D/M1) et l'hydrologie M2 (GÉO-02E/M2) sont réalisées et testées
-localement ; le générateur V2 n'est pas implémenté et le générateur legacy reste
-la référence.
+(GÉO-02D/M1), l'hydrologie M2 (GÉO-02E/M2) et l'érosion M3 (GÉO-02F/M3) sont
+réalisées et testées localement ; le générateur V2 n'est pas implémenté et le
+générateur legacy reste la référence.
 **Objectif** : remplacer progressivement l'assemblage actuel de chenaux
 indépendants par une **succession de périodes géologiques héritées**, avec
 conservation de l'histoire dans le sous-sol, bilans de matière et gisements
@@ -452,9 +452,25 @@ Chaque mission est indépendante, testable et conserve la référence legacy.
 
 ### M3 — Érosion et production sédimentaire
 
-- Érosion de roche mère par période, lithologie, versants.
-- Production de sédiments et libération d'or des sources.
-- Tests : roche érodée = sédiments produits, sources déplétées, pas de négatifs.
+- Réalisé en GÉO-02F/M3 : `computeErosionPlan`, `applyErosionPlan`,
+  `erodeTerrain`, `ErosionState` et `SedimentLedger` dans `src/v2/`.
+- Stream power fondé sur le débit et la pente M2, profondeur potentielle
+  `baseDepth × P`, résistance lithologique, plafonds par période.
+- Incision verticale du haut vers le bas, partielle ou complète, multi-strates,
+  puis érosion de roche mère après épuisement des sédiments.
+- Érosion latérale limitée aux berges hors réseau ; aucun transport ni dépôt.
+- Registre sédimentaire avec volume en place, volume solide, masse, or
+  fin/grossier, origine, lithologie, classe, mécanisme, événement et période.
+- Séquence en une passe : hydrologie → plan → application → surface → recalcul
+  hydrologie → événements et bilans.
+- Tests : plan d'érosion, meubles/roche mère, partiel/complet/multi-strates,
+  relief et réseau, conservation volumes/masses/or, déterminisme
+  multi-événements, érosion latérale, topographies et cas limites, interface
+  M4.
+- Limites : pas de transport, dépôt, export, tri granulométrique,
+  concentration aurifère, déplétion de sources, terrasses ni paléochenaux ;
+  roche mère stérile ; performances Android non mesurées. Détails :
+  `docs/V2-EROSION-M3.md`.
 
 ### M4 — Transport, dépôt et strates
 
@@ -566,5 +582,5 @@ voxels 3D coûteux et sans physique inutilement lourde.
 
 La mise en œuvre doit être **progressive** (M0–M7), avec conservation du
 générateur legacy et comparaison A/B à chaque étape. La conception a été
-validée par M0 ; les fondations M1 et l'hydrologie M2 sont réalisées ; les
-étapes M3 à M7 restent à réaliser une par une.
+validée par M0 ; les fondations M1, l'hydrologie M2 et l'érosion M3 sont
+réalisées ; les étapes M4 à M7 restent à réaliser une par une.
