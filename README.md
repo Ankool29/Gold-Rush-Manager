@@ -27,9 +27,11 @@ Puis ouvrir http://localhost:8080 .
 
 ```bash
 npm test        # ou : node tests/run_tests.js
+npm run check   # suite complète + vérification des espaces blancs
+node tests/run_tests.js --filter=M8B   # tests ciblés
 ```
 
-86 tests automatiques couvrent : reproductibilité (graine), différence entre
+93 tests automatiques couvrent : reproductibilité (graine), différence entre
 graines, continuité du drainage jusqu'à l'exutoire, présence du réseau,
 tracés de chenaux distincts, cohérence des couches (épaisseurs, sommation,
 roche mère sous la surface), continuité des alluvions en vallée, bilan de
@@ -68,6 +70,13 @@ dérivées, l'invariant global de conservation et la sortie texte de `--details`
 Depuis M8B, ils couvrent en plus les prélèvements destructifs locaux, la battée
 statistique déterministe, la conservation avec or prélevé et la séparation entre
 connaissance joueur filtrée et audit interne.
+
+## Harnais de développement
+
+Les règles communes et le protocole de mission sont dans `AGENTS.md`. Le suivi
+des anomalies de l'audit Codex est dans `docs/AUDIT-REGISTER.md` et le modèle de
+mission dans `docs/MISSION-TEMPLATE.md`. Les commits restent manuels et soumis à
+une validation humaine explicite.
 
 ## Moteurs legacy / V2
 
@@ -170,7 +179,8 @@ audit/     audit-report.json, legacy-reference.json (5 graines)
 docs/      INTERFACE-V2.md, V2-STRATES-M1.md, V2-HYDRO-M2.md,
            V2-EROSION-M3.md, V2-SEDIMENTATION-M4.md, V2-PALEO-M5.md,
            V2-GOLD-CYCLE-M6.md, V2-INTEGRATION-M7.md, V2-PROSPECTION-M8B.md,
-           CONCEPTION-GEO-02B.md, AUDIT-GEO-02A.md
+           CONCEPTION-GEO-02B.md, AUDIT-GEO-02A.md, AUDIT-REGISTER.md,
+           MISSION-TEMPLATE.md
 ```
 
 La prospection M8B fournit déjà une connaissance joueur filtrée au-dessus de la

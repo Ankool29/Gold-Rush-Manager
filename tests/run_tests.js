@@ -69,8 +69,17 @@ import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
 
+const filterArg = process.argv.find((arg) => arg.startsWith("--filter="));
+const filter = filterArg
+  ? filterArg.slice("--filter=".length).trim().toLowerCase()
+  : null;
+let skipped = 0;
 const results = [];
 function test(name, fn) {
+  if (filter && !name.toLowerCase().includes(filter)) {
+    skipped++;
+    return;
+  }
   try {
     fn();
     results.push({ name, ok: true });
@@ -4166,5 +4175,12 @@ test("Audit: registre complet conservé", () => {
 });
 
 const fails = results.filter((r) => !r.ok);
-console.log(`\n${results.length - fails.length}/${results.length} tests réussis`);
+if (results.length === 0) {
+  console.error(`Aucun test ne correspond au filtre: ${filter}`);
+  process.exit(1);
+}
+console.log(
+  `\n${results.length - fails.length}/${results.length} tests réussis` +
+    (filter ? ` (filtre « ${filter} », ${skipped} ignoré(s))` : "")
+);
 if (fails.length) process.exit(1);

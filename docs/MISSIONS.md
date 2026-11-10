@@ -23,6 +23,7 @@ limites connues.
 | GÉO-02J / M7 | Orchestrateur V2, diagnostic, calibration et performances | Terminé (implémentation testée, validation à faire) |
 | GÉO-02J / M7B | Consolidation des diagnostics, stratigraphie et conservation globale | Terminé (implémentation testée, validation à faire) |
 | GÉO-02K / M8B | Prospection physique, battée statistique et connaissance joueur V2 | Terminé (implémentation testée, validation à faire) |
+| GÉO-02L / M9 | Harnais de développement léger, registre d'audit et validation | Terminé |
 | H-01 | Harnais de développement (règles, décisions, historique, commandes) | Terminé |
 
 ## GÉO-01 — Générateur géologique de placers
@@ -514,6 +515,28 @@ dans `pipeline.js`. Aucun commit effectué.
   battée non validés scientifiquement, pas d'économie/machines/sauvegarde/UI.
   `audit/legacy-reference.json` non modifié.
 
+## GÉO-02L / M9 — Harnais de développement léger
+
+**Statut** : terminé. Aucun algorithme géologique, hydrologique, aurifère ou de
+prospection modifié ; aucune tolérance physique changée ; références legacy
+intactes. Aucun commit effectué.
+
+- `AGENTS.md` : règles communes, protocole de mission, validation, protocole
+  Git et rôles DeepSeek/Codex.
+- `docs/AUDIT-REGISTER.md` : registre compact P1-01 à P1-06, P2-01 à P2-06 et
+  P3-01. Les détails non fournis par le rapport Codex restent explicitement à
+  compléter.
+- `docs/MISSION-TEMPLATE.md` : modèle court de mission, critères d'acceptation,
+  conditions d'arrêt et rapport final.
+- `tests/run_tests.js` : option `--filter=<texte>` pour les tests ciblés, sans
+  dépendance ni nouveau framework.
+- `package.json` : commande `npm run check` (suite complète + `git diff --check`).
+- `README.md` : commandes de validation et nombre de tests actualisés.
+- Validation : 93/93 tests, filtrage ciblé vérifié, `git diff --check` propre.
+- Limites : le rapport d'audit Codex n'étant pas présent dans le dépôt, le
+  registre ne qualifie pas encore les 13 anomalies ; aucune correction d'audit
+  n'est incluse dans M9.
+
 ## H-01 — Harnais de développement
 
 **Statut** : terminé.
@@ -526,18 +549,21 @@ dans `pipeline.js`. Aucun commit effectué.
 
 ## Prochaines étapes suggérées
 
-1. Valider M7/M7B : orchestrateur, état initial, diagnostic consolidé,
+1. Qualifier les anomalies P1/P2/P3 dans `docs/AUDIT-REGISTER.md` à partir du
+   rapport Codex, puis ouvrir une mission de correction par anomalie ou groupe
+   cohérent.
+2. Valider M7/M7B : orchestrateur, état initial, diagnostic consolidé,
    stratigraphie, conservation globale, calibration et performances
    (`docs/V2-INTEGRATION-M7.md`), avec les 5 graines legacy.
-2. Valider M8B : extraction, battée, connaissance joueur filtrée, conservation
+3. Valider M8B : extraction, battée, connaissance joueur filtrée, conservation
    avec prélèvements et CLI (`docs/V2-PROSPECTION-M8B.md`), avec les 93 tests.
-3. Conduire la comparaison A/B legacy/V2 sur ≥ 10 graines avec des métriques
+4. Conduire la comparaison A/B legacy/V2 sur ≥ 10 graines avec des métriques
    géologiques (pay streaks, terrasses, paléochenaux, teneurs) avant tout
    branchement.
-4. Mesurer la mémoire et le temps dans un navigateur Android réel et décider
+5. Mesurer la mémoire et le temps dans un navigateur Android réel et décider
    d'une éventuelle compaction des strates très fines.
-5. Définir l'adaptateur legacy → strates synthétiques avant toute exposition
+6. Définir l'adaptateur legacy → strates synthétiques avant toute exposition
    des strates dans l'interface.
-6. Ne brancher V2 sur `pipeline.js` qu'après validation explicite ; préparer
+7. Ne brancher V2 sur `pipeline.js` qu'après validation explicite ; préparer
    ensuite le système de connaissance du joueur (lecture seule via
    `getColumn()`).
