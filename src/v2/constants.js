@@ -16,6 +16,7 @@ export const LITHO = Object.freeze({
   SILT: 3,
   CLAY: 4,
   ORGANIC: 5,
+  ROCK: 6,
   NONE: 255,
 });
 
@@ -37,6 +38,7 @@ export const LITHO_NAMES = Object.freeze({
   [LITHO.SILT]: "limon",
   [LITHO.CLAY]: "argile",
   [LITHO.ORGANIC]: "matière organique",
+  [LITHO.ROCK]: "roche remaniée",
   [LITHO.NONE]: "aucune",
 });
 
@@ -46,6 +48,8 @@ export const EVENT_TYPE = Object.freeze({
   BEDROCK_EROSION: "bedrockErosion",
   UNCONFORMITY: "unconformity",
   HYDROLOGY: "hydrology",
+  SEDIMENT_TRANSPORT: "sedimentTransport",
+  SEDIMENT_EXPORT: "sedimentExport",
 });
 
 export const MATERIAL = Object.freeze({
@@ -88,6 +92,30 @@ export const EROSION_MECHANISM_NAMES = Object.freeze({
   [EROSION_MECHANISM.LATERAL]: "érosion latérale",
 });
 
+export const TRANSPORT_MODE = Object.freeze({
+  SUSPENSION: 0,
+  BEDLOAD: 1,
+  NONE: 2,
+});
+
+export const TRANSPORT_MODE_NAMES = Object.freeze({
+  [TRANSPORT_MODE.SUSPENSION]: "suspension",
+  [TRANSPORT_MODE.BEDLOAD]: "charriage",
+  [TRANSPORT_MODE.NONE]: "aucun",
+});
+
+export const TRANSPORT_STATUS = Object.freeze({
+  IN_TRANSIT: 0,
+  DEPOSITED: 1,
+  EXPORTED: 2,
+});
+
+export const TRANSPORT_STATUS_NAMES = Object.freeze({
+  [TRANSPORT_STATUS.IN_TRANSIT]: "en transit",
+  [TRANSPORT_STATUS.DEPOSITED]: "déposé",
+  [TRANSPORT_STATUS.EXPORTED]: "exporté",
+});
+
 export const MATERIAL_PROPERTIES = Object.freeze({
   [LITHO.BEDROCK]: Object.freeze({
     grainClass: GRAIN_CLASS.ROCK,
@@ -119,11 +147,71 @@ export const MATERIAL_PROPERTIES = Object.freeze({
     grainDensity: 1400,
     erodibility: 1.2,
   }),
+  [LITHO.ROCK]: Object.freeze({
+    grainClass: GRAIN_CLASS.ROCK,
+    grainDensity: 2700,
+    erodibility: 0.35,
+  }),
   [LITHO.NONE]: Object.freeze({
     grainClass: GRAIN_CLASS.MIXED,
     grainDensity: 0,
     erodibility: 0,
   }),
+});
+
+export const TRANSPORT_PROPERTIES = Object.freeze({
+  [GRAIN_CLASS.GRAVEL]: Object.freeze({
+    mode: TRANSPORT_MODE.BEDLOAD,
+    mobility: 0.15,
+    capacityScale: 0.18,
+    settlingVelocity: 0.5,
+  }),
+  [GRAIN_CLASS.SAND]: Object.freeze({
+    mode: TRANSPORT_MODE.BEDLOAD,
+    mobility: 0.5,
+    capacityScale: 0.8,
+    settlingVelocity: 0.05,
+  }),
+  [GRAIN_CLASS.SILT]: Object.freeze({
+    mode: TRANSPORT_MODE.SUSPENSION,
+    mobility: 1.0,
+    capacityScale: 1.5,
+    settlingVelocity: 0.002,
+  }),
+  [GRAIN_CLASS.CLAY]: Object.freeze({
+    mode: TRANSPORT_MODE.SUSPENSION,
+    mobility: 1.25,
+    capacityScale: 2.0,
+    settlingVelocity: 0.0005,
+  }),
+  [GRAIN_CLASS.ORGANIC]: Object.freeze({
+    mode: TRANSPORT_MODE.SUSPENSION,
+    mobility: 1.4,
+    capacityScale: 1.8,
+    settlingVelocity: 0.001,
+  }),
+  [GRAIN_CLASS.ROCK]: Object.freeze({
+    mode: TRANSPORT_MODE.BEDLOAD,
+    mobility: 0.08,
+    capacityScale: 0.1,
+    settlingVelocity: 0.8,
+  }),
+  [GRAIN_CLASS.MIXED]: Object.freeze({
+    mode: TRANSPORT_MODE.BEDLOAD,
+    mobility: 0.5,
+    capacityScale: 0.8,
+    settlingVelocity: 0.05,
+  }),
+});
+
+export const SEDIMENTATION_DEFAULTS = Object.freeze({
+  referenceDischarge: null,
+  referenceSlope: 0.02,
+  referenceThickness: 1,
+  dischargeExponent: 0.5,
+  slopeExponent: 1,
+  maxTravelSteps: null,
+  lowEnergyThreshold: 0.5,
 });
 
 export const EROSION_DEFAULTS = Object.freeze({

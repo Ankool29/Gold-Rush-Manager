@@ -17,6 +17,7 @@ limites connues.
 | GÉO-02D / M1 | Fondations du sous-sol chronologique V2 (strates, état, érosion datée) | Terminé |
 | GÉO-02E / M2 | Hydrologie évolutive V2 (MFD, dépressions, bassins, réseau, historique) | Terminé (32/32) |
 | GÉO-02F / M3 | Érosion géologique et production de sédiments V2 | Terminé (implémentation testée, validation à faire) |
+| GÉO-02G / M4 | Transport, tri et dépôt chronologique des sédiments V2 | Terminé (implémentation testée, validation à faire) |
 | H-01 | Harnais de développement (règles, décisions, historique, commandes) | Terminé |
 
 ## GÉO-01 — Générateur géologique de placers
@@ -255,6 +256,46 @@ sur les 5 graines ; générateur V2 toujours indisponible.
   masse M1 ; performances Android non mesurées. `audit/legacy-reference.json`
   non régénéré.
 
+## GÉO-02G / M4 — Transport, tri et dépôt chronologique des sédiments V2
+
+**Statut** : implémentation terminée et testée localement, en attente de
+validation utilisateur. 49/49 tests ; empreintes legacy strictement identiques
+sur les 5 graines ; générateur V2 toujours indisponible.
+
+- `src/v2/sedimentTransport.js` : `computeTransportCapacity` et
+  `routeSediment` ; capacité dépendante du débit, de la pente et de la classe
+  granulométrique, routage D8, tri suspension/charriage, dépôt chenal/barre/
+  plaine/lac/bassin fermé, export aux exutoires et stocks en transit.
+- `src/v2/transportLedger.js` : `SedimentTransportLedger` ; paquets de sédiment
+  avec quantités initiales, restantes, déposées et exportées, événements de
+  dépôt/export, cellule courante et mode de transport.
+- `src/v2/sedimentationState.js` : `SedimentationState` ; ingestion du registre
+  M3, transport, dépôt, strates, surface, recalcul hydrologique, historique et
+  validation des bilans.
+- `src/v2/geologyState.js` : `addDeposit` accepte des métadonnées
+  d'événement (`eventData`) pour conserver la source, la classe, le mode de
+  transport et l'environnement de dépôt.
+- `src/v2/constants.js` : `TRANSPORT_MODE`, `TRANSPORT_STATUS`,
+  `TRANSPORT_PROPERTIES`, `SEDIMENTATION_DEFAULTS`, `LITHO.ROCK`,
+  `EVENT_TYPE.SEDIMENT_TRANSPORT` et `EVENT_TYPE.SEDIMENT_EXPORT`.
+- Modèle : `E = (Q/Qref)^a × (S/Sref)^b`, capacité
+  `capacityScale × referenceThickness × cellArea × E`, dépôt de l'excédent,
+  transport du reste, capacité partagée par cellule/classe/période.
+- Conventions : volume en place, volume solide, porosité, épaisseur et masse
+  explicites ; l'or suit la fraction de sédiment hôte ; la roche mère stérile
+  est déposée en `LITHO.ROCK`.
+- 8 tests V2 ajoutés : capacité débit/pente/granulométrie, réseau et tri
+  fin/grossier, faibles énergies/lacs/bassins fermés, strates datées et
+  volumes, relief et hydrologie recalculée, conservation matière/or/exports/
+  transit, déterminisme multi-événements/topographies, historique et interface
+  M5.
+- Documentation : `docs/V2-SEDIMENTATION-M4.md` ; contrat
+  `docs/INTERFACE-V2.md` actualisé.
+- Limites : routage D8 sans répartition MFD, pas de remobilisation des dépôts,
+  pas de tri préférentiel de l'or, capacités de calibration, croissance du
+  nombre de strates, reprise nécessitant `processedCount`, performances Android
+  non mesurées. `audit/legacy-reference.json` non régénéré.
+
 ## H-01 — Harnais de développement
 
 **Statut** : terminé.
@@ -267,9 +308,9 @@ sur les 5 graines ; générateur V2 toujours indisponible.
 
 ## Prochaines étapes suggérées
 
-1. Valider M3 : érosion, production sédimentaire, roche mère et registre
-   (`docs/V2-EROSION-M3.md`), avec les 41 tests et les 5 graines legacy.
-2. Enchaîner M4 à M7 une mission à la fois, avec validation et comparaison A/B
+1. Valider M4 : transport, tri, dépôt chronologique, strates et bilans
+   (`docs/V2-SEDIMENTATION-M4.md`), avec les 49 tests et les 5 graines legacy.
+2. Enchaîner M5 à M7 une mission à la fois, avec validation et comparaison A/B
    à chaque étape ; ne pas brancher le générateur V2 sur `pipeline.js` avant la
    fin du cycle.
 3. Définir l'adaptateur legacy → strates synthétiques avant toute exposition

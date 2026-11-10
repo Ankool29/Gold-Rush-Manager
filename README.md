@@ -29,7 +29,7 @@ Puis ouvrir http://localhost:8080 .
 npm test        # ou : node tests/run_tests.js
 ```
 
-41 tests automatiques couvrent : reproductibilité (graine), différence entre
+49 tests automatiques couvrent : reproductibilité (graine), différence entre
 graines, continuité du drainage jusqu'à l'exutoire, présence du réseau,
 tracés de chenaux distincts, cohérence des couches (épaisseurs, sommation,
 roche mère sous la surface), continuité des alluvions en vallée, bilan de
@@ -48,6 +48,11 @@ l'eau, les dépressions, le réseau et l'historique des captures. Depuis M3,
 ils couvrent aussi le plan d'érosion, l'incision verticale et latérale, la
 résistance des matériaux, l'érosion de roche mère, la conservation des volumes,
 masses et de l'or, le registre sédimentaire et le déterminisme multi-événements.
+Depuis M4, ils vérifient aussi la capacité débit/pente/granulométrie, le routage
+sur le réseau réel, le tri fin/grossier, les dépôts de faible énergie, les lacs
+et bassins fermés, les strates datées, la conservation matière/or avec exports
+et stocks en transit, le recalcul hydrologique après dépôt et le déterminisme
+multi-topographies.
 
 ## Moteurs legacy / V2
 
@@ -56,17 +61,18 @@ Le moteur `legacy` reste le moteur par défaut et la référence géologique.
 ```js
 generateWorld({ seed: "yukon-1901" });                    // legacy
 generateWorld({ seed: "yukon-1901", engine: "legacy" });  // explicite
-generateWorld({ seed: "yukon-1901", engine: "v2" });      // erreur (M0/M1/M2/M3)
+generateWorld({ seed: "yukon-1901", engine: "v2" });      // erreur (M0 à M4)
 ```
 
 Le générateur V2 n'est pas implémenté : `src/v2/generator.js` est un stub
 volontaire. Les fondations M1 (`StrataStore`, `GeologyState`, événements,
-érosion datée), l'hydrologie M2 (`computeHydrology`, `HydrologyState`) et
-l'érosion M3 (`computeErosionPlan`, `ErosionState`, `SedimentLedger`) sont
-disponibles dans `src/v2/` mais ne sont pas branchées sur la génération. Le
-contrat V2 est décrit dans `docs/INTERFACE-V2.md`, les détails M1 dans
-`docs/V2-STRATES-M1.md`, M2 dans `docs/V2-HYDRO-M2.md` et M3 dans
-`docs/V2-EROSION-M3.md`.
+érosion datée), l'hydrologie M2 (`computeHydrology`, `HydrologyState`),
+l'érosion M3 (`computeErosionPlan`, `ErosionState`, `SedimentLedger`) et la
+sédimentation M4 (`SedimentationState`, `SedimentTransportLedger`,
+`routeSediment`) sont disponibles dans `src/v2/` mais ne sont pas branchées sur
+la génération. Le contrat V2 est décrit dans `docs/INTERFACE-V2.md`, les détails
+M1 dans `docs/V2-STRATES-M1.md`, M2 dans `docs/V2-HYDRO-M2.md`, M3 dans
+`docs/V2-EROSION-M3.md` et M4 dans `docs/V2-SEDIMENTATION-M4.md`.
 
 Référence et comparaison :
 
@@ -107,15 +113,18 @@ src/
   legacy/  generator.js (générateur actuel figé, référence)
   v2/      generator.js (stub V2), constants.js, events.js, strataStore.js,
            geologyState.js, hydrology.js, hydrologyState.js, erosion.js,
-           erosionState.js, sedimentLedger.js, index.js
-           (fondations M1, hydrologie M2 et érosion M3, non branchées)
+           erosionState.js, sedimentLedger.js, sedimentTransport.js,
+           transportLedger.js, sedimentationState.js, index.js
+           (fondations M1, hydrologie M2, érosion M3 et sédimentation M4,
+           non branchées)
   engines.js (registre legacy/v2), pipeline.js (sélecteur et point d'entrée)
   ui/      main.js, mapView.js, layers.js, columnView.js
 tools/     generate-reference.js, compare-engines.js
 tests/     run_tests.js
 audit/     audit-report.json, legacy-reference.json (5 graines)
 docs/      INTERFACE-V2.md, V2-STRATES-M1.md, V2-HYDRO-M2.md,
-           V2-EROSION-M3.md, CONCEPTION-GEO-02B.md, AUDIT-GEO-02A.md
+           V2-EROSION-M3.md, V2-SEDIMENTATION-M4.md,
+           CONCEPTION-GEO-02B.md, AUDIT-GEO-02A.md
 ```
 
 Le futur système de connaissance du joueur se branchera au-dessus de

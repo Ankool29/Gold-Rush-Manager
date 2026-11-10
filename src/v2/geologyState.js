@@ -127,6 +127,7 @@ export class GeologyState {
     if (deposit.eventId == null || !this.events.get(deposit.eventId)) {
       this.events.add(
         {
+          ...(deposit.eventData ?? {}),
           type: EVENT_TYPE.DEPOSIT,
           period,
           cell,

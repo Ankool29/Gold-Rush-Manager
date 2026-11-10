@@ -1,13 +1,15 @@
-# Interface du moteur géologique V2 — M0, fondations M1, hydrologie M2 et érosion M3
+# Interface du moteur géologique V2 — M0, fondations M1, hydrologie M2, érosion M3 et sédimentation M4
 
 **Statut** : contrat préparé en M0, complété par les fondations M1
 (`StrataStore`, `GeologyState`, événements, érosion datée), par l'hydrologie
-M2 (`computeHydrology`, `HydrologyState`) et par l'érosion M3
-(`computeErosionPlan`, `ErosionState`, `SedimentLedger`). Le **générateur V2
-n'est toujours pas implémenté** et M3 n'est pas branché sur `pipeline.js`. Le
-moteur `legacy` reste le moteur par défaut et la référence de comparaison.
-Détails M1 : `docs/V2-STRATES-M1.md` ; détails M2 : `docs/V2-HYDRO-M2.md` ;
-détails M3 : `docs/V2-EROSION-M3.md`.
+M2 (`computeHydrology`, `HydrologyState`), par l'érosion M3
+(`computeErosionPlan`, `ErosionState`, `SedimentLedger`) et par la sédimentation
+M4 (`SedimentationState`, `SedimentTransportLedger`, `routeSediment`). Le
+**générateur V2 n'est toujours pas implémenté** et M4 n'est pas branché sur
+`pipeline.js`. Le moteur `legacy` reste le moteur par défaut et la référence de
+comparaison. Détails M1 : `docs/V2-STRATES-M1.md` ; détails M2 :
+`docs/V2-HYDRO-M2.md` ; détails M3 : `docs/V2-EROSION-M3.md` ; détails M4 :
+`docs/V2-SEDIMENTATION-M4.md`.
 
 Ce document définit ce qu'un futur moteur V2 devra respecter pour être
 utilisable sans modifier l'interface tactile, les tests de non-régression ni le
@@ -29,7 +31,7 @@ import {
 
 generateWorld({ seed: "yukon-1901" });                 // legacy (défaut)
 generateWorld({ seed: "yukon-1901", engine: "legacy" }); // explicite
-generateWorld({ seed: "yukon-1901", engine: "v2" });     // lève une erreur (M0/M1/M2/M3)
+generateWorld({ seed: "yukon-1901", engine: "v2" });     // lève une erreur (M0 à M4)
 ```
 
 - `DEFAULT_ENGINE` vaut `"legacy"`.
@@ -40,11 +42,12 @@ generateWorld({ seed: "yukon-1901", engine: "v2" });     // lève une erreur (M0
   aux paramètres géologiques**. Les paramètres legacy restent identiques.
 - Le monde retourné porte `world.engine = "legacy" | "v2"`.
 
-En M0 à M3, `engine: "v2"` lève une erreur `Moteur V2 non implémenté` :
+En M0 à M4, `engine: "v2"` lève une erreur `Moteur V2 non implémenté` :
 c'est volontaire. M1 fournit les fondations de stockage et d'érosion ; M2
 fournit l'hydrologie évolutive ; M3 fournit l'érosion et le registre
-sédimentaire, mais aucune génération complète. Le générateur V2 sera branché
-dans une mission ultérieure, après validation du cycle géologique.
+sédimentaire ; M4 fournit le transport, le tri et le dépôt chronologique, mais
+aucune génération complète. Le générateur V2 sera branché dans une mission
+ultérieure, après validation du cycle géologique.
 
 ---
 
@@ -132,7 +135,7 @@ casser ce contrat.
 Un moteur V2 peut remplacer les 5 couches par des strates datées, mais doit
 fournir un **adaptateur** produisant ces champs pour l'interface actuelle. Une
 future mission d'interface pourra exposer directement les strates, mais ce
-n'est pas dans le périmètre M0/M1/M2/M3.
+n'est pas dans le périmètre M0/M1/M2/M3/M4.
 
 ### 3.5 Audit et bilans
 
@@ -220,7 +223,7 @@ Le rapport indique, pour chaque graine :
 - les erreurs de moteur indisponible ;
 - les comparaisons d'empreintes et le nombre de divergences.
 
-En M0/M1/M2/M3, `v2` est volontairement indisponible. `--strict` échoue donc tant que
+En M0 à M4, `v2` est volontairement indisponible. `--strict` échoue donc tant que
 le générateur V2 n'est pas implémenté ; le mode par défaut reste informatif.
 
 ### Tests
@@ -243,7 +246,12 @@ le générateur V2 n'est pas implémenté ; le mode par défaut reste informatif
   captures après modification du relief ;
 - depuis M3, le plan d'érosion, l'incision verticale/latérale, la résistance
   des matériaux, l'érosion de roche mère, la conservation des volumes, masses
-  et de l'or, le registre sédimentaire et le déterminisme multi-événements.
+  et de l'or, le registre sédimentaire et le déterminisme multi-événements ;
+- depuis M4, la capacité débit/pente/granulométrie, le routage sur le réseau
+  réel, le tri fin/grossier, les dépôts de faible énergie, les lacs et bassins
+  fermés, les strates datées, la conservation matière/or avec exports et
+  stocks en transit, le recalcul hydrologique après dépôt, l'historique et le
+  déterminisme multi-topographies.
 
 ---
 
@@ -429,6 +437,86 @@ M3 ne fournit pas :
 - toute modification du gameplay ou de l'interface tactile ;
 - toute modification de la distribution d'or legacy.
 
-M4 devra consommer le registre sédimentaire, le réseau après érosion et
-l'historique M3, puis ajouter le transport, le dépôt, l'export et l'empilement
-des strates.
+M4 consomme désormais le registre sédimentaire, le réseau après érosion et
+l'historique M3. Voir la section 10 et `docs/V2-SEDIMENTATION-M4.md`.
+
+---
+
+## 10. Périmètre M4
+
+Inclus :
+
+- `src/v2/sedimentTransport.js` : `computeTransportCapacity` et
+  `routeSediment` ; capacité fondée sur le débit, la pente et la classe
+  granulométrique, routage D8, tri suspension/charriage, dépôt et export ;
+- `src/v2/transportLedger.js` : `SedimentTransportLedger` ; paquets avec
+  quantités initiales, restantes, déposées et exportées, cellules source,
+  courante et de dépôt, mode de transport, événements de dépôt/export ;
+- `src/v2/sedimentationState.js` : `SedimentationState` ; ingestion du registre
+  M3, transport, dépôt, strates, surface, recalcul hydrologique, historique et
+  validation ;
+- `src/v2/geologyState.js` : `addDeposit` accepte `eventData` pour conserver
+  les métadonnées de source et d'environnement ;
+- `src/v2/constants.js` : `TRANSPORT_MODE`, `TRANSPORT_STATUS`,
+  `TRANSPORT_PROPERTIES`, `SEDIMENTATION_DEFAULTS`, `LITHO.ROCK`,
+  `EVENT_TYPE.SEDIMENT_TRANSPORT`, `EVENT_TYPE.SEDIMENT_EXPORT` ;
+- `src/v2/index.js` : exports publics M4 ;
+- 8 tests V2 supplémentaires, soit 49/49 au total ;
+- documentation `docs/V2-SEDIMENTATION-M4.md`.
+
+Contrat public M4 :
+
+```js
+const capacity = computeTransportCapacity({
+  hydrology,
+  cell,
+  grainClass,
+  options,
+});
+
+const routing = routeSediment({
+  geology,
+  hydrology,
+  transport,
+  period: 1,
+  options,
+});
+
+const state = new SedimentationState({
+  erosionState,
+  transportOptions: { referenceSlope: 0.02 },
+});
+const { routing, deposits, exports, record, hydrologyBefore, hydrologyAfter } =
+  state.depositPeriod({ period: 1, reason: "crue" });
+
+const transport = state.getTransport();
+const history = state.getHistory();
+const snapshot = state.snapshot();
+```
+
+Champs stables pour M5 :
+
+- `transport.record(i)` : source, cellule courante, classe, mode, quantités
+  initiales/restantes/déposées/exportées, événements de dépôt/export ;
+- `transport.totals()` : totaux et ventilations par classe et origine ;
+- `deposits[]` : cellule, processus, lithologie, épaisseur, porosité, volumes,
+  masse, or, `sourceEventId`, `sourcePeriod`, `sourceCell`, `grainClass`,
+  `transportMode`, `environment`, capacité et énergie ;
+- `exports[]` : cellule d'exutoire, bassin, volumes, masse, or et source ;
+- `record` : périodes, événements, nombres de dépôts/exports, stocks en transit,
+  changements de surface et empreintes hydrologiques avant/après ;
+- événements `DEPOSIT` enrichis, `SEDIMENT_EXPORT` et `SEDIMENT_TRANSPORT` ;
+- `GeologyState.getColumn(cell)` : strates datées avec `eventId` et période.
+
+M4 ne fournit pas :
+
+- les terrasses, paléochenaux et la migration de chenaux (M5) ;
+- le tri préférentiel et la concentration de l'or (M6) ;
+- la déplétion des sources géologiques (M6) ;
+- le branchement du générateur V2 dans `src/pipeline.js` ;
+- l'adaptateur legacy → strates pour l'interface ;
+- toute modification du gameplay ou de l'interface tactile ;
+- toute modification de la distribution d'or legacy.
+
+M5 devra s'appuyer sur les paquets, les dépôts datés, les événements et
+l'hydrologie recalculée sans modifier les strates M4 déjà déposées.

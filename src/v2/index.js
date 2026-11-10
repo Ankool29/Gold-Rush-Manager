@@ -10,11 +10,15 @@ export {
 } from "./erosion.js";
 export { ErosionState } from "./erosionState.js";
 export { SedimentLedger } from "./sedimentLedger.js";
+export { SedimentTransportLedger } from "./transportLedger.js";
+export { computeTransportCapacity, routeSediment } from "./sedimentTransport.js";
+export { SedimentationState } from "./sedimentationState.js";
 export {
   EROSION_DEFAULTS,
   EROSION_MECHANISM,
   EROSION_MECHANISM_NAMES,
   EVENT_TYPE,
+  SEDIMENTATION_DEFAULTS,
   GRAIN_CLASS,
   GRAIN_CLASS_NAMES,
   LITHO,
@@ -25,4 +29,9 @@ export {
   PROCESS,
   PROCESS_NAMES,
   TOLERANCE,
+  TRANSPORT_MODE,
+  TRANSPORT_MODE_NAMES,
+  TRANSPORT_PROPERTIES,
+  TRANSPORT_STATUS,
+  TRANSPORT_STATUS_NAMES,
 } from "./constants.js";

@@ -25,8 +25,9 @@ l'hydrologie M2 :
 
 M3 ne réalise pas :
 
-- le transport de sédiments entre cellules ;
-- le dépôt automatique de strates ;
+- le transport de sédiments entre cellules ; il est réalisé par M4
+  (`SedimentationState`, `routeSediment`) ;
+- le dépôt automatique de strates ; il est réalisé par M4 ;
 - les terrasses, paléochenaux complets ou la migration de chenaux ;
 - le tri, la concentration ou le dépôt de l'or ;
 - la déplétion des sources géologiques : l'or libéré provient des strates
@@ -34,7 +35,8 @@ M3 ne réalise pas :
 - la génération V2 jouable ni le branchement dans `pipeline.js` ;
 - l'interface tactile ou l'adaptateur legacy → strates.
 
-Ces éléments relèvent de M4 à M7.
+Ces éléments relèvent de M4 à M7. Le registre produit par M3 est consommé par
+M4 ; voir `docs/V2-SEDIMENTATION-M4.md`.
 
 ---
 
@@ -334,7 +336,7 @@ sédimentaire M4.
 
 ## 8. Interfaces préparées pour M4
 
-M4 pourra consommer :
+M4 consomme désormais :
 
 - `ErosionState.getSediment()` : registre complet, avec `byEvent`, `byCell`,
   `totals` et `snapshot` ;
@@ -343,7 +345,8 @@ M4 pourra consommer :
 - `geology.getColumn(cell)` et `geology.events` : état et chronologie ;
 - `result.materials` : production d'une passe avant insertion dans le registre.
 
-M4 devra ajouter le transport, le dépôt, l'export et l'empilement des strates.
+M4 ajoute le transport, le dépôt, l'export et l'empilement des strates ; voir
+`docs/V2-SEDIMENTATION-M4.md`.
 M3 ne doit pas être utilisé pour interpréter des placers, des terrasses ou des
 teneurs : le tri et la concentration de l'or ne sont pas encore simulés.
 

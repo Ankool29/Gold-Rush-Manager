@@ -13,13 +13,20 @@ import {
   erodeTerrain,
   ErosionState,
   SedimentLedger,
+  SedimentTransportLedger,
+  SedimentationState,
+  computeTransportCapacity,
+  routeSediment,
   EROSION_DEFAULTS,
   EROSION_MECHANISM,
   GRAIN_CLASS,
   MATERIAL,
   PROCESS,
   LITHO,
+  SEDIMENTATION_DEFAULTS,
   TOLERANCE,
+  TRANSPORT_MODE,
+  TRANSPORT_STATUS,
   EVENT_TYPE,
 } from "../src/v2/index.js";
 import { getColumn } from "../src/geo/columns.js";
@@ -1312,6 +1319,609 @@ test("V2 érosion M3: registre sédimentaire exploitable par M4", () => {
   assert.equal(empty.totals().count, 0);
 });
 
+
+test("V2 sédimentation M4: capacité dépend du débit, de la pente et de la granulométrie", () => {
+  const size = 7;
+  const gentle = computeHydrology({
+    surface: makePlanarSurface(size, 0.01),
+    size,
+    cellMeters: 1,
+    boundary: "open",
+    channelThreshold: 1,
+  });
+  const steep = computeHydrology({
+    surface: makePlanarSurface(size, 0.1),
+    size,
+    cellMeters: 1,
+    boundary: "open",
+    channelThreshold: 1,
+  });
+  const options = { referenceDischarge: 1, referenceSlope: 0.02 };
+  const upstream = computeTransportCapacity({
+    hydrology: gentle,
+    cell: 24,
+    grainClass: GRAIN_CLASS.SAND,
+    options,
+  });
+  const downstream = computeTransportCapacity({
+    hydrology: gentle,
+    cell: 26,
+    grainClass: GRAIN_CLASS.SAND,
+    options,
+  });
+  const steepUpstream = computeTransportCapacity({
+    hydrology: steep,
+    cell: 24,
+    grainClass: GRAIN_CLASS.SAND,
+    options,
+  });
+
+  assert.ok(upstream.capacity > 0);
+  assert.ok(
+    downstream.capacity > upstream.capacity,
+    "la capacité doit augmenter avec le débit aval"
+  );
+  assert.ok(
+    steepUpstream.capacity > upstream.capacity,
+    "la capacité doit augmenter avec la pente"
+  );
+
+  const capacities = [
+    GRAIN_CLASS.GRAVEL,
+    GRAIN_CLASS.SAND,
+    GRAIN_CLASS.SILT,
+    GRAIN_CLASS.CLAY,
+  ].map(
+    (grainClass) =>
+      computeTransportCapacity({
+        hydrology: gentle,
+        cell: 24,
+        grainClass,
+        options,
+      }).capacity
+  );
+  assert.ok(capacities[0] < capacities[1]);
+  assert.ok(capacities[1] < capacities[2]);
+  assert.ok(capacities[2] < capacities[3]);
+
+  const gravel = computeTransportCapacity({
+    hydrology: gentle,
+    cell: 24,
+    grainClass: GRAIN_CLASS.GRAVEL,
+    options,
+  });
+  const silt = computeTransportCapacity({
+    hydrology: gentle,
+    cell: 24,
+    grainClass: GRAIN_CLASS.SILT,
+    options,
+  });
+  assert.equal(gravel.mode, TRANSPORT_MODE.BEDLOAD);
+  assert.equal(silt.mode, TRANSPORT_MODE.SUSPENSION);
+  assert.equal(SEDIMENTATION_DEFAULTS.referenceSlope, 0.02);
+
+  const doubled = computeTransportCapacity({
+    hydrology: gentle,
+    cell: 24,
+    grainClass: GRAIN_CLASS.SAND,
+    options: { ...options, referenceThickness: 2 },
+  });
+  assert.ok(
+    Math.abs(doubled.capacity - upstream.capacity * 2) <= TOLERANCE.relative * 10
+  );
+});
+
+test("V2 sédimentation M4: le transport suit le réseau et trie fin/grossier", () => {
+  const size = 7;
+  const geology = makeGeologyFromSurface(makePlanarSurface(size, 0.05), size, 1);
+  const hydrology = new HydrologyState({
+    geology,
+    boundary: "open",
+    channelThreshold: 1,
+  });
+  hydrology.recompute({ period: 1 });
+
+  const sediment = new SedimentLedger();
+  pushSedimentRecord(sediment, {
+    eventId: 0,
+    period: 1,
+    cell: 24,
+    litho: LITHO.GRAVEL,
+    grainClass: GRAIN_CLASS.GRAVEL,
+  });
+  pushSedimentRecord(sediment, {
+    eventId: 1,
+    period: 1,
+    cell: 24,
+    litho: LITHO.SILT,
+    grainClass: GRAIN_CLASS.SILT,
+  });
+
+  const state = new SedimentationState({
+    geology,
+    hydrologyState: hydrology,
+    sediment,
+    transportOptions: { referenceDischarge: 1, referenceSlope: 0.05 },
+  });
+  const beforeSurface = geology.surface[24];
+  const out = state.depositPeriod({ period: 1, maxTravelSteps: 1 });
+  const packets = state.getTransport().snapshot().packets;
+  const gravel = packets.find(
+    (packet) => packet.grainClass === GRAIN_CLASS.GRAVEL
+  );
+  const silt = packets.find((packet) => packet.grainClass === GRAIN_CLASS.SILT);
+
+  assert.ok(gravel && silt);
+  assert.equal(gravel.transportMode, TRANSPORT_MODE.BEDLOAD);
+  assert.equal(silt.transportMode, TRANSPORT_MODE.SUSPENSION);
+  assert.ok(
+    gravel.deposited.solidVolume > silt.deposited.solidVolume,
+    "le gravier doit se déposer avant le limon"
+  );
+  assert.ok(
+    silt.remaining.solidVolume > gravel.remaining.solidVolume,
+    "le limon doit rester plus mobile"
+  );
+  assert.equal(gravel.depositCell, 24);
+  assert.equal(silt.depositCell, null);
+  assert.equal(gravel.currentCell, 25);
+  assert.equal(silt.currentCell, 25);
+  assert.ok(
+    isOnDownstreamPath(out.hydrologyBefore.hydrology, 24, gravel.depositCell)
+  );
+  assert.ok(
+    isOnDownstreamPath(out.hydrologyBefore.hydrology, 24, gravel.currentCell)
+  );
+  assert.ok(geology.surface[24] > beforeSurface + TOLERANCE.thickness);
+  assert.ok(out.record.depositsCount >= 1);
+  assert.equal(out.record.hydrologyRecomputed, true);
+  assert.ok(state.validate().ok, JSON.stringify(state.validate().issues));
+});
+
+test("V2 sédimentation M4: dépôts de faible énergie, lacs et bassins fermés", () => {
+  const size = 5;
+  const geology = makeGeologyFromSurface(makeBowlSurface(size), size, 1);
+  const hydrology = new HydrologyState({
+    geology,
+    boundary: "closed",
+    channelThreshold: 1,
+  });
+  hydrology.recompute({ period: 1 });
+
+  const sediment = new SedimentLedger();
+  pushSedimentRecord(sediment, {
+    eventId: 0,
+    period: 1,
+    cell: 0,
+    litho: LITHO.SAND,
+    grainClass: GRAIN_CLASS.SAND,
+  });
+  pushSedimentRecord(sediment, {
+    eventId: 1,
+    period: 1,
+    cell: 0,
+    litho: LITHO.SILT,
+    grainClass: GRAIN_CLASS.SILT,
+  });
+
+  const state = new SedimentationState({
+    geology,
+    hydrologyState: hydrology,
+    sediment,
+    transportOptions: { referenceDischarge: 1, referenceSlope: 0.1 },
+  });
+  const beforeSurface = geology.surface[12];
+  const out = state.depositPeriod({ period: 1, maxTravelSteps: 20 });
+
+  assert.equal(out.record.exportsCount, 0);
+  assert.ok(out.record.inTransitBulkVolume <= TOLERANCE.volume);
+  assert.equal(out.record.depositsCount, 2);
+  for (const deposit of out.deposits) {
+    assert.equal(deposit.cell, 12);
+    assert.equal(deposit.process, PROCESS.LAKE);
+    assert.equal(deposit.environment, "lake");
+  }
+  assert.ok(geology.surface[12] > beforeSurface + TOLERANCE.thickness);
+  assert.equal(out.record.hydrologyRecomputed, true);
+  assert.ok(state.validate().ok, JSON.stringify(state.validate().issues));
+
+  const flatSize = 7;
+  const flatGeology = makeGeologyFromSurface(
+    makePlanarSurface(flatSize, 0.01),
+    flatSize,
+    1
+  );
+  const flatSediment = new SedimentLedger();
+  pushSedimentRecord(flatSediment, {
+    eventId: 0,
+    period: 1,
+    cell: 24,
+    litho: LITHO.SILT,
+    grainClass: GRAIN_CLASS.SILT,
+  });
+  const flatState = new SedimentationState({
+    geology: flatGeology,
+    hydrologyOptions: { boundary: "open", channelThreshold: 1 },
+    sediment: flatSediment,
+    transportOptions: {
+      referenceDischarge: 1,
+      referenceSlope: 0.02,
+      referenceThickness: 0.01,
+      lowEnergyThreshold: 10,
+    },
+  });
+  const flatOut = flatState.depositPeriod({ period: 1, maxTravelSteps: 20 });
+  assert.ok(flatOut.deposits.length > 0);
+  assert.ok(
+    flatOut.deposits.every(
+      (deposit) =>
+        deposit.process === PROCESS.OVERBANK &&
+        deposit.environment === "overbank"
+    )
+  );
+  assert.ok(flatState.validate().ok, JSON.stringify(flatState.validate().issues));
+});
+
+test("V2 sédimentation M4: strates datées, volume, porosité et épaisseur", () => {
+  const size = 7;
+  const geology = makeGeologyFromSurface(makePlanarSurface(size, 0.08), size, 1);
+  for (let cell = 0; cell < size * size; cell++) {
+    geology.addDeposit(cell, {
+      period: 1,
+      process: PROCESS.CHANNEL,
+      litho: LITHO.SAND,
+      thickness: 1,
+      porosity: 0.3,
+      goldFine: 1,
+      goldCoarse: 0.5,
+    });
+  }
+  const erosion = new ErosionState({
+    geology,
+    hydrologyOptions: {
+      cellMeters: 1,
+      boundary: "open",
+      channelThreshold: 1,
+    },
+  });
+  const state = new SedimentationState({
+    erosionState: erosion,
+    transportOptions: { referenceDischarge: 1, referenceSlope: 0.08 },
+  });
+
+  erosion.erodePeriod({ period: 1 });
+  const out = state.depositPeriod({ period: 1 });
+  assert.ok(out.deposits.length > 0);
+
+  for (const deposit of out.deposits) {
+    const event = geology.events.get(deposit.eventId);
+    assert.ok(event, "événement de dépôt absent");
+    assert.equal(event.type, EVENT_TYPE.DEPOSIT);
+    assert.equal(event.period, 1);
+    assert.ok(event.sourceEventId >= 0);
+    assert.equal(event.grainClass, deposit.grainClass);
+    assert.ok(event.environment);
+
+    const column = geology.getColumn(deposit.cell);
+    const stratum = column.strata.find(
+      (entry) => entry.eventId === deposit.eventId
+    );
+    assert.ok(stratum, "strate déposée absente");
+    assert.equal(stratum.period, 1);
+    assert.ok(
+      Math.abs(stratum.thickness * geology.cellArea - deposit.bulkVolume) <=
+        TOLERANCE.volume
+    );
+    if (deposit.bulkVolume > TOLERANCE.volume) {
+      const expectedPorosity = 1 - deposit.solidVolume / deposit.bulkVolume;
+      assert.ok(
+        Math.abs(stratum.porosity - expectedPorosity) <= TOLERANCE.porosity
+      );
+    }
+    assert.ok(Math.abs(stratum.goldFine - deposit.goldFine) <= TOLERANCE.gold);
+    assert.ok(
+      Math.abs(stratum.goldCoarse - deposit.goldCoarse) <= TOLERANCE.gold
+    );
+  }
+
+  for (let cell = 0; cell < geology.cellCount; cell++) {
+    const column = geology.getColumn(cell);
+    for (let i = 1; i < column.strata.length; i++) {
+      assert.ok(column.strata[i].period >= column.strata[i - 1].period);
+    }
+  }
+  assert.ok(state.validate().ok, JSON.stringify(state.validate().issues));
+});
+
+test("V2 sédimentation M4: relief modifié et hydrologie recalculée", () => {
+  const size = 7;
+  const geology = makeGeologyFromSurface(makePlanarSurface(size, 0.08), size, 1);
+  for (let cell = 0; cell < size * size; cell++) {
+    geology.addDeposit(cell, {
+      period: 1,
+      process: PROCESS.CHANNEL,
+      litho: LITHO.SAND,
+      thickness: 1,
+      porosity: 0.3,
+      goldFine: 1,
+      goldCoarse: 0.5,
+    });
+  }
+  const erosion = new ErosionState({
+    geology,
+    hydrologyOptions: {
+      cellMeters: 1,
+      boundary: "open",
+      channelThreshold: 1,
+    },
+  });
+  const state = new SedimentationState({
+    erosionState: erosion,
+    transportOptions: { referenceDischarge: 1, referenceSlope: 0.08 },
+  });
+
+  erosion.erodePeriod({ period: 1 });
+  const beforeSurface = Float32Array.from(geology.surface);
+  const beforeHistory = state.getHydrology().getHistory().length;
+  const out = state.depositPeriod({ period: 1 });
+
+  assert.equal(out.record.surfaceChanged, true);
+  assert.equal(out.record.hydrologyRecomputed, true);
+  assert.notEqual(out.record.beforeSurfaceHash, out.record.afterSurfaceHash);
+  assert.ok(state.getHydrology().getHistory().length > beforeHistory);
+  for (const deposit of out.deposits) {
+    if (deposit.thickness <= TOLERANCE.thickness) continue;
+    assert.ok(
+      geology.surface[deposit.cell] >
+        beforeSurface[deposit.cell] + TOLERANCE.thickness
+    );
+    assert.ok(
+      Math.abs(geology.surface[deposit.cell] - geology.computeSurface(deposit.cell)) <=
+        TOLERANCE.altitude
+    );
+  }
+  assert.ok(geology.validate().ok, JSON.stringify(geology.validate().issues));
+  assert.ok(state.validate().ok, JSON.stringify(state.validate().issues));
+});
+
+test("V2 sédimentation M4: conservation matière/or, exports et stocks en transit", () => {
+  const size = 7;
+  const geology = makeGeologyFromSurface(makePlanarSurface(size, 0.06), size, 1);
+  for (let cell = 0; cell < size * size; cell++) {
+    geology.addDeposit(cell, {
+      period: 1,
+      process: PROCESS.CHANNEL,
+      litho: LITHO.SAND,
+      thickness: 1,
+      porosity: 0.3,
+      goldFine: 1,
+      goldCoarse: 0.5,
+    });
+  }
+  const erosion = new ErosionState({
+    geology,
+    hydrologyOptions: {
+      cellMeters: 1,
+      boundary: "open",
+      channelThreshold: 1,
+    },
+  });
+  const state = new SedimentationState({
+    erosionState: erosion,
+    transportOptions: { referenceDischarge: 1, referenceSlope: 0.06 },
+  });
+
+  for (const period of [1, 2, 3]) {
+    erosion.erodePeriod({ period });
+    state.depositPeriod({ period });
+    assert.ok(state.validate().ok, JSON.stringify(state.validate().issues));
+  }
+  const totals = state.getTransport().totals();
+  assertTransportConservation(totals, "open");
+  assert.ok(totals.deposited.bulkVolume > 0);
+  assert.ok(totals.exported.bulkVolume > 0);
+  assert.ok(totals.remaining.bulkVolume <= TOLERANCE.volume);
+  assert.ok(
+    Math.abs(
+      state.getSediment().totals().bulkVolume - totals.initial.bulkVolume
+    ) <= TOLERANCE.volume
+  );
+
+  const bowlGeology = makeGeologyFromSurface(makeBowlSurface(5), 5, 1);
+  const bowlSediment = new SedimentLedger();
+  pushSedimentRecord(bowlSediment, {
+    eventId: 0,
+    period: 1,
+    cell: 0,
+    litho: LITHO.SAND,
+    grainClass: GRAIN_CLASS.SAND,
+  });
+  pushSedimentRecord(bowlSediment, {
+    eventId: 1,
+    period: 1,
+    cell: 0,
+    litho: LITHO.SILT,
+    grainClass: GRAIN_CLASS.SILT,
+  });
+  const bowlState = new SedimentationState({
+    geology: bowlGeology,
+    hydrologyOptions: { boundary: "closed", channelThreshold: 1 },
+    sediment: bowlSediment,
+    transportOptions: { referenceDischarge: 1, referenceSlope: 0.1 },
+  });
+  const bowlOut = bowlState.depositPeriod({ period: 1, maxTravelSteps: 20 });
+  const bowlTotals = bowlState.getTransport().totals();
+  assert.equal(bowlOut.record.exportsCount, 0);
+  assert.equal(bowlTotals.exported.bulkVolume, 0);
+  assert.ok(bowlTotals.remaining.bulkVolume <= TOLERANCE.volume);
+  assertTransportConservation(bowlTotals, "closed");
+  assert.ok(bowlState.validate().ok, JSON.stringify(bowlState.validate().issues));
+
+  const transitGeology = makeGeologyFromSurface(
+    makePlanarSurface(7, 0.05),
+    7,
+    1
+  );
+  const transitSediment = new SedimentLedger();
+  pushSedimentRecord(transitSediment, {
+    eventId: 0,
+    period: 1,
+    cell: 24,
+    litho: LITHO.SILT,
+    grainClass: GRAIN_CLASS.SILT,
+  });
+  const transitState = new SedimentationState({
+    geology: transitGeology,
+    hydrologyOptions: { boundary: "open", channelThreshold: 1 },
+    sediment: transitSediment,
+    transportOptions: { referenceDischarge: 1, referenceSlope: 0.05 },
+  });
+  const first = transitState.depositPeriod({ period: 1, maxTravelSteps: 1 });
+  assert.ok(first.record.inTransitBulkVolume > 0);
+  transitState.depositPeriod({ period: 2, maxTravelSteps: 20 });
+  const transitTotals = transitState.getTransport().totals();
+  assertTransportConservation(transitTotals, "transit");
+  assert.ok(transitState.validate().ok, JSON.stringify(transitState.validate().issues));
+});
+
+test("V2 sédimentation M4: déterminisme multi-événements et plusieurs topographies", () => {
+  const build = (surface) => {
+    const size = 7;
+    const geology = makeGeologyFromSurface(surface, size, 1);
+    for (let cell = 0; cell < size * size; cell++) {
+      geology.addDeposit(cell, {
+        period: 1,
+        process: PROCESS.CHANNEL,
+        litho: LITHO.SAND,
+        thickness: 1,
+        porosity: 0.3,
+        goldFine: 1,
+        goldCoarse: 0.5,
+      });
+    }
+    const erosion = new ErosionState({
+      geology,
+      hydrologyOptions: {
+        cellMeters: 1,
+        boundary: "open",
+        channelThreshold: 1,
+      },
+    });
+    const state = new SedimentationState({
+      erosionState: erosion,
+      transportOptions: { referenceDischarge: 1, referenceSlope: 0.05 },
+    });
+    for (const period of [1, 2, 3]) {
+      erosion.erodePeriod({ period });
+      state.depositPeriod({ period });
+    }
+    return { geology, state };
+  };
+
+  const first = build(makePlanarSurface(7, 0.05));
+  const second = build(makePlanarSurface(7, 0.05));
+  const other = build(makePlanarSurface(7, 0.09));
+
+  assert.deepEqual(first.state.snapshot(), second.state.snapshot());
+  assert.notDeepEqual(first.state.snapshot(), other.state.snapshot());
+  for (const scenario of [first, other]) {
+    assert.equal(scenario.state.getHistory().length, 3);
+    assert.ok(
+      scenario.state.validate().ok,
+      JSON.stringify(scenario.state.validate().issues)
+    );
+    for (const value of scenario.geology.surface) {
+      assert.ok(Number.isFinite(value));
+    }
+    for (let cell = 0; cell < scenario.geology.cellCount; cell++) {
+      const column = scenario.geology.getColumn(cell);
+      for (let i = 1; i < column.strata.length; i++) {
+        assert.ok(column.strata[i].period >= column.strata[i - 1].period);
+      }
+    }
+  }
+});
+
+test("V2 sédimentation M4: historique et interface M5", () => {
+  const size = 7;
+  const geology = makeGeologyFromSurface(makePlanarSurface(size, 0.07), size, 1);
+  for (let cell = 0; cell < size * size; cell++) {
+    geology.addDeposit(cell, {
+      period: 1,
+      process: PROCESS.CHANNEL,
+      litho: LITHO.SAND,
+      thickness: 1,
+      porosity: 0.3,
+      goldFine: 1,
+      goldCoarse: 0.5,
+    });
+  }
+  const erosion = new ErosionState({
+    geology,
+    hydrologyOptions: {
+      cellMeters: 1,
+      boundary: "open",
+      channelThreshold: 1,
+    },
+  });
+  const state = new SedimentationState({
+    erosionState: erosion,
+    transportOptions: { referenceDischarge: 1, referenceSlope: 0.07 },
+  });
+
+  for (const period of [1, 2]) {
+    erosion.erodePeriod({ period });
+    state.depositPeriod({ period });
+  }
+
+  const history = state.getHistory();
+  assert.equal(history.length, 2);
+  for (const record of history) {
+    const event = geology.events.get(record.eventId);
+    assert.ok(event);
+    assert.equal(event.type, EVENT_TYPE.SEDIMENT_TRANSPORT);
+    assert.equal(event.period, record.period);
+    assert.ok(Array.isArray(record.depositEventIds));
+    for (const eventId of record.depositEventIds) {
+      const depositEvent = geology.events.get(eventId);
+      assert.ok(depositEvent);
+      assert.equal(depositEvent.type, EVENT_TYPE.DEPOSIT);
+      assert.ok(depositEvent.sourceEventId >= 0);
+      assert.ok(depositEvent.grainClass >= 0);
+      assert.ok(depositEvent.environment);
+    }
+    for (const eventId of record.exportEventIds) {
+      const exportEvent = geology.events.get(eventId);
+      assert.ok(exportEvent);
+      assert.equal(exportEvent.type, EVENT_TYPE.SEDIMENT_EXPORT);
+    }
+  }
+
+  const snapshot = state.snapshot();
+  assert.ok(snapshot.transport);
+  assert.ok(snapshot.sediment);
+  assert.ok(snapshot.hydrology);
+  assert.ok(snapshot.geologyTotals);
+  assert.ok(snapshot.budgets);
+  assert.equal(state.getSediment(), erosion.getSediment());
+  assert.equal(state.getHydrology(), erosion.getHydrology());
+  assert.ok(state.getCurrent().routing);
+  assert.ok(state.getCurrent().deposits.length > 0);
+  assert.ok(state.getCurrent().exports.length >= 0);
+
+  const totals = state.getTransport().totals();
+  assert.ok(totals.byGrainClass.length > 0);
+  assert.ok(totals.byOrigin.some((entry) => entry.key === MATERIAL.SEDIMENT));
+
+  const deposit = state.getCurrent().deposits[0];
+  const column = geology.getColumn(deposit.cell);
+  const stratum = column.strata.find(
+    (entry) => entry.eventId === deposit.eventId
+  );
+  assert.ok(stratum);
+  assert.equal(stratum.period, 2);
+});
+
 function makeErosionConfig(overrides = {}) {
   return {
     ...EROSION_DEFAULTS,
@@ -1324,6 +1934,69 @@ function makeErosionConfig(overrides = {}) {
     lateralFraction: 0,
     ...overrides,
   };
+}
+
+function makePlanarSurface(size, slope) {
+  return makeSurface(size, (x, y) => 20 - x * slope - y * slope * 0.01);
+}
+
+function makeBowlSurface(size) {
+  const center = (size - 1) / 2;
+  return makeSurface(
+    size,
+    (x, y) => 10 + Math.hypot(x - center, y - center) * 2
+  );
+}
+
+function pushSedimentRecord(ledger, overrides = {}) {
+  return ledger.push({
+    eventId: 0,
+    period: 1,
+    cell: 0,
+    origin: MATERIAL.SEDIMENT,
+    process: PROCESS.CHANNEL,
+    litho: LITHO.SAND,
+    grainClass: GRAIN_CLASS.SAND,
+    mechanism: EROSION_MECHANISM.VERTICAL,
+    partial: false,
+    bulkVolume: 1.4285714285714286,
+    solidVolume: 1,
+    mass: 2650,
+    goldFine: 1,
+    goldCoarse: 0.5,
+    ...overrides,
+  });
+}
+
+function isOnDownstreamPath(hydrology, source, target) {
+  let cell = source;
+  for (let steps = 0; steps <= hydrology.cellCount; steps++) {
+    if (cell === target) return true;
+    const next = hydrology.down[cell];
+    if (next < 0) return false;
+    cell = next;
+  }
+  return false;
+}
+
+function assertTransportConservation(totals, label = "transport") {
+  const checks = [
+    ["bulkVolume", TOLERANCE.volume],
+    ["solidVolume", TOLERANCE.volume],
+    ["mass", TOLERANCE.mass],
+    ["goldFine", TOLERANCE.gold],
+    ["goldCoarse", TOLERANCE.gold],
+  ];
+  for (const [metric, tolerance] of checks) {
+    const balance =
+      totals.remaining[metric] +
+      totals.deposited[metric] +
+      totals.exported[metric];
+    assert.ok(
+      Math.abs(totals.initial[metric] - balance) <= tolerance,
+      `${label}: conservation ${metric} (${totals.initial[metric]} != ${balance})`
+    );
+  }
 }
 
 function makeGeologyState(size) {
