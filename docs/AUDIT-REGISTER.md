@@ -26,7 +26,7 @@ P1-01 à P1-03 ont été transmis pour M10A et reproduits par tests.
 | ID | Priorité | Description | Fichiers concernés | État | Mission de correction | Test de non-régression |
 |---|---|---|---|---|---|---|
 | P1-01 | P1 | Dépôt sous `TOLERANCE.volume` : la porosité était forcée à 0, donc le volume solide stocké devenait égal au volume apparent. Cas reproduit : volume apparent 0,0005 m³, volume solide 0,0003 m³, porosité attendue 0,4, porosité obtenue 0, volume solide stocké ~0,0005 m³. Correction M10B-1 : porosité calculée dès que le volume apparent est strictement positif, sans seuil ni changement de tolérance. | `src/v2/sedimentTransport.js` (`depositFraction`), `src/v2/geologyState.js` (`addDeposit`) | Corrigé — en attente de validation humaine | M10B-1 | `tests/regression-m10a.js` — P1-01 |
-| P1-02 | P1 | Disparition de petites quantités d'or : libération par érosion sous `TOLERANCE.gold` et suppression de strates sous `TOLERANCE.thickness` sans déclarer leur or. Cas reproduits : source de 0,001 g sur 16 m³, 16 érosions de 1 m³, libération 0,0000625 g/érosion non ajoutée ; strate de 5e-7 m contenant 1 g supprimée avec 0 g déclaré. | `src/v2/goldCycleState.js` (`releaseSources`), `src/v2/strataStore.js` (`erode`) | Reproduit — ouvert | M10B | `tests/regression-m10a.js` — P1-02a, P1-02b |
+| P1-02 | P1 | Disparition de petites quantités d'or : libération par érosion sous `TOLERANCE.gold` et suppression de strates sous `TOLERANCE.thickness` sans déclarer leur or. Cas reproduits : source de 0,001 g sur 16 m³, 16 érosions de 1 m³, libération 0,0000625 g/érosion non ajoutée ; strate de 5e-7 m contenant 1 g supprimée avec 0 g déclaré. Correction M10B-2 : toute libération positive est créditée au sédiment et au budget sans seuil ; toute strate d'épaisseur positive est érodée et comptabilisée, même sans or ; seules les strates nulles sans or sont nettoyées silencieusement. | `src/v2/goldCycleState.js` (`releaseSources`), `src/v2/strataStore.js` (`erode`) | Corrigé — en attente de validation humaine | M10B-2 | `tests/regression-m10a.js` — P1-02a, P1-02b |
 | P1-03 | P1 | Érosion de roche mère comptabilisée sans abaissement mesurable du bedrock : 1 000 érosions de 0,00001 m sur une cellule de 16 m² déclarent ~0,16 m³ et ~432 kg, mais l'altitude reste à 1 000 m (précision Float32). | `src/v2/geologyState.js` (`erodeBedrock`) | Reproduit — ouvert | M10B | `tests/regression-m10a.js` — P1-03 |
 | P1-04 | P1 | À compléter depuis le rapport Codex | À compléter | Ouvert — à qualifier | À affecter après réception du rapport | À définir |
 | P1-05 | P1 | À compléter depuis le rapport Codex | À compléter | Ouvert — à qualifier | À affecter après réception du rapport | À définir |
@@ -45,11 +45,10 @@ P1-01 à P1-03 ont été transmis pour M10A et reproduits par tests.
 npm run test:regression:m10a
 ```
 
-Depuis M10B-1, P1-01 réussit ; P1-02a, P1-02b et P1-03 échouent encore et
-signalent leurs défauts connus. Cette suite dédiée n'est volontairement pas
-incluse dans `npm run check` : la suite principale reste à 93/93. Une
-reproduction ne ferme pas l'anomalie ; la fermeture exige une validation
-humaine.
+Depuis M10B-2, P1-01, P1-02a et P1-02b réussissent ; P1-03 échoue encore et
+signale son défaut connu. Cette suite dédiée n'est volontairement pas incluse
+dans `npm run check` : la suite principale reste à 93/93. Une reproduction ne
+ferme pas l'anomalie ; la fermeture exige une validation humaine.
 
 ## Mise à jour d'une fiche
 

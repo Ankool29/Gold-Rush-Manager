@@ -118,10 +118,7 @@ export class GoldCycleState {
       const record = this.sediment.record(index);
       if (record.origin === MATERIAL.BEDROCK) {
         const released = this.sources.release(record.cell, record.bulkVolume);
-        if (
-          released.goldFine > TOLERANCE.gold ||
-          released.goldCoarse > TOLERANCE.gold
-        ) {
+        if (released.goldFine > 0 || released.goldCoarse > 0) {
           this.sediment.addGold(index, released);
           this.geology.budgets.gold.sourceReleasedFine += released.goldFine;
           this.geology.budgets.gold.sourceReleasedCoarse += released.goldCoarse;

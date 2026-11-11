@@ -169,7 +169,11 @@ export class StrataStore {
       const next = this.next[index];
       const thickness = this.thickness[index];
 
-      if (thickness <= TOLERANCE.thickness) {
+      if (
+        thickness <= 0 &&
+        this.goldFine[index] <= 0 &&
+        this.goldCoarse[index] <= 0
+      ) {
         this.top[cell] = next;
         this._free(index);
         index = next;

@@ -190,7 +190,11 @@ test("P1-02a — une libération d'or sous TOLERANCE.gold disparaît", () => {
   const sedimentGold = sediment.totals().goldFine;
   const expectedPerRecord = 0.001 / 16;
 
-  expectReproduced("P1-02a disparition d'or libéré", [
+  const recordGold = Array.from({ length: 16 }, (_, index) =>
+    sediment.record(index).goldFine
+  );
+
+  expectReproduced("P1-02a conservation de l'or libéré", [
     {
       label: "or libéré déclaré",
       actual: release.primaryFine,
@@ -202,16 +206,32 @@ test("P1-02a — une libération d'or sous TOLERANCE.gold disparaît", () => {
       expected: 0.001,
     },
     {
+      label: "or libéré par la source",
+      actual: source.releasedFine,
+      expected: 0.001,
+    },
+    {
+      label: "or libéré au budget",
+      actual: geology.budgets.gold.sourceReleasedFine,
+      expected: 0.001,
+    },
+    {
       label: "or restant dans la source",
       actual: source.remainingFine,
       expected: 0,
     },
     {
-      label: "or par enregistrement",
-      actual: sediment.record(0).goldFine,
+      label: "or minimal par enregistrement",
+      actual: Math.min(...recordGold),
+      expected: expectedPerRecord,
+    },
+    {
+      label: "or maximal par enregistrement",
+      actual: Math.max(...recordGold),
       expected: expectedPerRecord,
     },
   ]);
+  assert.ok(gold.validate().ok, JSON.stringify(gold.validate().issues));
 });
 
 test("P1-02b — une strate fine érodée perd son or sans le déclarer", () => {
@@ -229,7 +249,7 @@ test("P1-02b — une strate fine érodée perd son or sans le déclarer", () => 
   const goldBefore = store.totalGold(0);
   const result = store.erode(0, 1);
 
-  expectReproduced("P1-02b disparition d'or d'une strate fine", [
+  expectReproduced("P1-02b conservation d'une strate fine", [
     {
       label: "or avant érosion",
       actual: goldBefore,
@@ -246,9 +266,29 @@ test("P1-02b — une strate fine érodée perd son or sans le déclarer", () => 
       expected: 5e-7,
     },
     {
+      label: "volume apparent retiré",
+      actual: result.removedBulkVolume,
+      expected: 5e-7 * 16,
+    },
+    {
+      label: "volume solide retiré",
+      actual: result.removedSolidVolume,
+      expected: 5e-7 * 16 * (1 - 0.3),
+    },
+    {
       label: "strate retirée déclarée",
       actual: result.removedStrata.length,
       expected: 1,
+    },
+    {
+      label: "or de la strate retirée",
+      actual: result.removedStrata[0]?.goldFine,
+      expected: 1,
+    },
+    {
+      label: "strate restante",
+      actual: store.stratumCount(0),
+      expected: 0,
     },
     {
       label: "or restant après érosion",
@@ -256,6 +296,92 @@ test("P1-02b — une strate fine érodée perd son or sans le déclarer", () => 
       expected: 0,
     },
   ]);
+
+  const noGoldStore = new StrataStore({ size: 1, cellMeters: 4 });
+  noGoldStore.push(0, {
+    eventId: 1,
+    period: 1,
+    process: PROCESS.CHANNEL,
+    litho: LITHO.SAND,
+    thickness: 5e-7,
+    porosity: 0.3,
+    goldFine: 0,
+    goldCoarse: 0,
+  });
+  const noGoldResult = noGoldStore.erode(0, 1);
+
+  expectReproduced("P1-02b volume d'une strate fine sans or", [
+    {
+      label: "épaisseur retirée sans or",
+      actual: noGoldResult.removedThickness,
+      expected: 5e-7,
+    },
+    {
+      label: "volume apparent retiré sans or",
+      actual: noGoldResult.removedBulkVolume,
+      expected: 5e-7 * 16,
+    },
+    {
+      label: "volume solide retiré sans or",
+      actual: noGoldResult.removedSolidVolume,
+      expected: 5e-7 * 16 * (1 - 0.3),
+    },
+    {
+      label: "strate retirée sans or",
+      actual: noGoldResult.removedStrata.length,
+      expected: 1,
+    },
+    {
+      label: "strate restante sans or",
+      actual: noGoldStore.stratumCount(0),
+      expected: 0,
+    },
+  ]);
+
+  const geology = new GeologyState({
+    size: 1,
+    cellMeters: 4,
+    bedrockTop: Float32Array.of(100),
+  });
+  geology.addDeposit(0, {
+    period: 1,
+    process: PROCESS.CHANNEL,
+    litho: LITHO.SAND,
+    thickness: 5e-7,
+    porosity: 0.3,
+    goldFine: 1,
+    goldCoarse: 0,
+  });
+  const geologyResult = geology.erode(0, 1, { period: 2 });
+
+  expectReproduced("P1-02b budgets de la strate fine", [
+    {
+      label: "or retiré par la géologie",
+      actual: geologyResult.removedGoldFine,
+      expected: 1,
+    },
+    {
+      label: "or érodé au budget",
+      actual: geology.budgets.gold.erodedFine,
+      expected: 1,
+    },
+    {
+      label: "volume apparent érodé au budget",
+      actual: geology.budgets.sediment.erodedBulkVolume,
+      expected: 5e-7 * 16,
+    },
+    {
+      label: "volume solide érodé au budget",
+      actual: geology.budgets.sediment.erodedSolidVolume,
+      expected: 5e-7 * 16 * (1 - 0.3),
+    },
+    {
+      label: "or restant dans la colonne",
+      actual: geology.totals().goldFine,
+      expected: 0,
+    },
+  ]);
+  assert.ok(geology.validate().ok, JSON.stringify(geology.validate().issues));
 });
 
 test("P1-03 — l'érosion de roche mère est comptée sans abaissement du bedrock", () => {

@@ -577,6 +577,37 @@ commit effectué.
 - Limites : P1-01 reste ouvert jusqu'à validation humaine ; P1-02a, P1-02b et
   P1-03 restent à corriger.
 
+## GÉO-02O / M10B-2 — Conservation des petites quantités d'or
+
+**Statut** : corrections appliquées et testées localement, en attente de
+validation humaine. Aucune tolérance physique modifiée ; moteur legacy intact.
+Aucun commit effectué.
+
+- P1-02a, cause : `releaseSources()` ne créditait le sédiment et les budgets que
+  si la libération dépassait `TOLERANCE.gold`. La source était débitée, mais les
+  fractions positives plus petites disparaissaient.
+- P1-02a, correction : toute libération strictement positive est maintenant
+  ajoutée au sédiment, aux budgets et aux totaux, sans seuil.
+- P1-02b, cause : `StrataStore.erode()` supprimait silencieusement toute strate
+  d'épaisseur inférieure ou égale à `TOLERANCE.thickness`, y compris son or.
+- P1-02b, correction : toute strate d'épaisseur positive est érodée et
+  comptabilisée, avec ou sans or ; seules les strates d'épaisseur nulle et sans
+  or sont encore nettoyées silencieusement.
+- Avant P1-02a : 0,001 g libéré de la source, 0 g dans le sédiment, 0 g au
+  budget. Après : 0,0009999999999999996 g dans le sédiment, au budget et dans
+  les totaux, source restante 0.
+- Avant P1-02b : épaisseur retirée 0, volume 0, or retiré 0, strate supprimée.
+  Après : épaisseur 4,999999987e-7 m, volume apparent 7,99999998e-6 m³, volume
+  solide 5,59999989e-6 m³, or fin 1 g, budgets et colonne cohérents.
+- `tests/regression-m10a.js` : P1-02a vérifie les 16 crédits individuels, la
+  source, le budget et `gold.validate()` ; P1-02b vérifie les volumes, l'or, les
+  budgets et le cas d'une strate fine sans or.
+- Validation : P1-01, P1-02a et P1-02b réussissent ; P1-03 reste en échec
+  attendu ; `npm run check` 93/93 ; `git diff --check` propre ;
+  `audit/audit-report.json` restauré.
+- Limites : P1-02 reste ouvert jusqu'à validation humaine ; P1-03 reste à
+  corriger.
+
 ## H-01 — Harnais de développement
 
 **Statut** : terminé.
