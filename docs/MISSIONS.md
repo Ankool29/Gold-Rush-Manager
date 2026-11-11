@@ -24,6 +24,10 @@ limites connues.
 | GÉO-02J / M7B | Consolidation des diagnostics, stratigraphie et conservation globale | Terminé (implémentation testée, validation à faire) |
 | GÉO-02K / M8B | Prospection physique, battée statistique et connaissance joueur V2 | Terminé (implémentation testée, validation à faire) |
 | GÉO-02L / M9 | Harnais de développement léger, registre d'audit et validation | Terminé |
+| GÉO-02M / M10A | Reproduction des anomalies P1-01 à P1-03 | Terminé (reproductions livrées) |
+| GÉO-02N / M10B-1 | Correction P1-01 (petits dépôts) | Corrigé — validation humaine en attente |
+| GÉO-02O / M10B-2 | Correction P1-02 (petites quantités d'or) | Corrigé — validation humaine en attente |
+| GÉO-02P / M10B-3B | Correction P1-03 (précision Float64 des altitudes) | Terminé (validé) |
 | H-01 | Harnais de développement (règles, décisions, historique, commandes) | Terminé |
 
 ## GÉO-01 — Générateur géologique de placers
@@ -575,7 +579,8 @@ commit effectué.
 - Validation : `npm run check` 93/93 ; ciblés M4 8/8, M6 15/15, déterminisme
   1/1 ; `git diff --check` propre ; `audit/audit-report.json` restauré.
 - Limites : P1-01 reste ouvert jusqu'à validation humaine ; P1-02a, P1-02b et
-  P1-03 restent à corriger.
+  P1-03 restaient à corriger à la clôture de cette mission (traités ensuite par
+  M10B-2 et M10B-3B).
 
 ## GÉO-02O / M10B-2 — Conservation des petites quantités d'or
 
@@ -605,8 +610,62 @@ Aucun commit effectué.
 - Validation : P1-01, P1-02a et P1-02b réussissent ; P1-03 reste en échec
   attendu ; `npm run check` 93/93 ; `git diff --check` propre ;
   `audit/audit-report.json` restauré.
-- Limites : P1-02 reste ouvert jusqu'à validation humaine ; P1-03 reste à
-  corriger.
+- Limites : P1-02 reste ouvert jusqu'à validation humaine ; P1-03 restait à
+  corriger à la clôture de cette mission (traité par M10B-3B).
+
+## GÉO-02P / M10B-3B — Correction P1-03
+
+**Statut** : correction validée pour publication. Aucune tolérance physique
+modifiée ; `StrataStore` reste en Float32 ; moteur legacy intact ; commit
+`GEO-02P M10B-3B - Precision et conservation erosion bedrock`.
+
+- Cause : `bedrockTop` et `surface` étaient stockés en `Float32Array`. À 1 000 m,
+  l'ULP Float32 est d'environ `6,10e-5 m` ; une érosion de `1e-5 m` était donc
+  arrondie sans abaissement, alors que le volume et la masse étaient déclarés.
+- Correction : `bedrockTop` et `surface` passent en `Float64Array`, y compris la
+  construction et la copie initiales. `erodeBedrock()` mesure désormais
+  `before - after`, utilise l'abaissement réel pour l'épaisseur, les volumes, la
+  masse, les budgets et l'événement, et ne crée rien si l'abaissement est nul.
+- P1-03 avant : abaissement `0 m`, surface inchangée, volume déclaré
+  `0,15999999999999617 m³`. Après : abaissement `0,009999999974752 m`, volume
+  `0,15999999959603883 m³`, budget et géométrie identiques.
+- Conservation multi-graines, budget bedrock moins géométrie :
+  - avant : `+0,00242` à `+0,00344 m³` sur les 32² et `+0,02696 m³` sur
+    `yukon-1901` 64²/6 périodes ;
+  - après : `-1,82e-12` à `+3,64e-12 m³` sur les 32² et `-4,80e-10 m³` sur
+    64²/6.
+  - `erodedMass` suit désormais exactement le volume réellement abaissé.
+- Empreintes : les composantes surface et bedrock changent sur tous les cas,
+  ce qui est attendu. Les composantes or restent identiques sur 4/5 graines
+  32² et sur `yukon-1901` 64²/6 ; des écarts par cellule sous le seuil
+  d'empreinte existent néanmoins sur `klondike-1898` et `eldorado-7`.
+  `fortymile-3` change d'or fin/grossier (`0,00910 g` fin et `0,00607 g`
+  grossier dans une cellule) par redistribution source → sédiment/transport,
+  avec conservation globale toujours valide.
+- Hydrologie : les empreintes changent via la surface. Les directions `down`,
+  bassins et dépressions restent identiques ; sur `yukon-1901` 64²/6, une seule
+  cellule de réseau change (`accum` `4,03896` → `3,99302`, seuil 4), sans
+  changement de topologie.
+- Divergence non linéaire : sur `yukon-1901` 64²/6, les écarts finaux atteignent
+  `0,00377 m` sur le bedrock et `0,06268 m` sur la surface, avec 4 strates et
+  6 événements de moins. Les seuils d'érosion/dépôt amplifient les corrections
+  infimes ; validation et conservation restent `ok`. Ce point a été accepté
+  pour publication et reste à surveiller.
+- Limite documentée : `computeHydrology()` conserve une copie
+  `surfaceCopy = Float32Array.from(surface)`. Les variations inférieures à
+  l'ULP Float32 ne sont donc pas visibles par l'hydrologie avant accumulation.
+  Cette limite est commentée dans `src/v2/hydrology.js` et documentée dans
+  `docs/V2-HYDRO-M2.md` ; aucun algorithme hydrologique n'est modifié.
+- Coût mémoire : `+8 o/cellule` pour les deux tableaux, soit `+32 Kio` en 64²
+  et `+512 Kio` en 256². Les strates et l'hydrologie restent inchangées.
+- Validation : `npm run test:regression:m10a` 4/4 ; `npm run check` 93/93 ;
+  ciblés GeologyState 1/1, érosion 11/11, hydrologie 4/4, déterminisme 1/1 et
+  intégration M7 déterministe 1/1 ; diagnostics V2 sur les 5 graines legacy
+  en 32²/2 périodes, validation `ok` ; cas d'abaissement nul vérifié sans
+  événement ni budget ; `git diff --check` propre ; `audit/audit-report.json`
+  restauré.
+- Limites : P1-03 est validé. La sensibilité non linéaire des empreintes reste
+  à surveiller et les performances Android ne sont pas encore mesurées.
 
 ## H-01 — Harnais de développement
 

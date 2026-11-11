@@ -25,6 +25,10 @@ export function computeHydrology({
 
   const cellCount = size * size;
   const cellArea = cellMeters * cellMeters;
+  // Limite de précision conservée : l'hydrologie travaille sur une copie
+  // Float32 de la surface, même lorsque GeologyState.surface est en Float64.
+  // Les variations d'altitude inférieures à l'ULP Float32 ne sont donc pas
+  // visibles par l'hydrologie avant de s'accumuler.
   const surfaceCopy = Float32Array.from(surface);
   const { list: outletList, mask: outletMask } = normalizeOutlets({ outlets, boundary, size, cellCount });
 

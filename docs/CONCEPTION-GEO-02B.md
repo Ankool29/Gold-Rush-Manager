@@ -114,8 +114,8 @@ Le modèle recommandé est un **2,5D événementiel** :
 ```text
 GeologyState {
   seed, params, N, cellMeters, periodIndex, relativeTime,
-  surface: Float32Array,          // topographie actuelle
-  bedrockTop: Float32Array,       // toit de roche mère
+  surface: Float64Array,          // topographie actuelle
+  bedrockTop: Float64Array,       // toit de roche mère
   sedimentThickness: Float32Array,// dérivé, contrôlé par les strates
   strata: StrataStore,            // piles de strates par cellule
   hydro: { filled, flow, accum, discharge, lakes, network },

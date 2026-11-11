@@ -78,10 +78,10 @@ sous-événements d'une même période.
 | Champ | Rôle |
 |---|---|
 | `size`, `cellMeters`, `cellArea` | géométrie de la grille |
-| `bedrockTop` | altitude du toit de roche mère, `Float32Array` |
+| `bedrockTop` | altitude du toit de roche mère, `Float64Array` |
 | `strata` | `StrataStore` |
 | `events` | `EventLog` |
-| `surface` | altitude de surface recalculée, `Float32Array` |
+| `surface` | altitude de surface recalculée, `Float64Array` |
 | `currentPeriod` | période courante |
 | `budgets` | cumuls sédiments et or pour les futurs bilans |
 
@@ -139,9 +139,11 @@ Tolérances numériques (`TOLERANCE` dans `src/v2/constants.js`) :
 | `porosity` | `1e-6` | bornes 0–1 |
 | `relative` | `1e-6` | comparaisons relatives futures |
 
-Les épaisseurs et masses sont stockées en `Float32Array` pour la mémoire
-Android ; les tolérances absorbent l'arrondi. Les cumuls de budget sont en
-nombres JavaScript (double précision).
+Les épaisseurs et masses des strates sont stockées en `Float32Array` pour la
+mémoire Android ; les tolérances absorbent l'arrondi. Les altitudes
+`bedrockTop` et `surface` sont en `Float64Array` pour éviter la perte des
+petites érosions cumulées. Les cumuls de budget sont en nombres JavaScript
+(double précision).
 
 ---
 

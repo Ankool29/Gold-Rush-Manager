@@ -94,7 +94,7 @@ cellules-équivalentes.
 
 | Champ | Type | Rôle |
 |---|---|---|
-| `surface` | `Float32Array` | copie de la surface d'entrée |
+| `surface` | `Float32Array` | copie de la surface d'entrée ; limite de précision conservée même si l'entrée est en `Float64` |
 | `filled` | `Float64Array` | surface après remplissage, m |
 | `flow.weights` | `Float64Array` | poids MFD par cellule et par direction |
 | `flow.dirs` | `Uint8Array` | masque binaire des directions MFD |
@@ -181,6 +181,9 @@ const { hydrology, record, recomputed } =
 
 - utilise `period` fourni ou `geology.currentPeriod` ;
 - refuse une période antérieure à la période hydrologique courante ;
+- la copie de surface reste en `Float32Array` : les variations d'altitude
+  inférieures à l'ULP Float32 ne sont pas visibles par l'hydrologie avant de
+  s'accumuler ; les autres champs hydrologiques restent en `Float64` ;
 - évite un recalcul si la période et l'empreinte de surface sont identiques et
   qu'aucune option hydrologique n'est fournie, sauf avec `force: true` ;
 - ajoute un événement `EVENT_TYPE.HYDROLOGY` dans `geology.events` ;

@@ -34,12 +34,12 @@ export class GeologyState {
     this.currentPeriod = currentPeriod;
 
     if (bedrockTop == null) {
-      this.bedrockTop = new Float32Array(this.cellCount);
+      this.bedrockTop = new Float64Array(this.cellCount);
     } else {
       if (bedrockTop.length !== this.cellCount) {
         throw new RangeError("bedrockTop doit avoir size * size éléments");
       }
-      this.bedrockTop = Float32Array.from(bedrockTop);
+      this.bedrockTop = Float64Array.from(bedrockTop);
     }
 
     this.strata = strata ?? new StrataStore({ size, cellMeters });
@@ -64,7 +64,7 @@ export class GeologyState {
     if (maxEventId >= this.events.nextId) this.events.nextId = maxEventId + 1;
     this.currentPeriod = maxPeriod;
 
-    this.surface = new Float32Array(this.cellCount);
+    this.surface = new Float64Array(this.cellCount);
     this.budgets = {
       sediment: {
         depositedBulkVolume: 0,
@@ -264,13 +264,29 @@ export class GeologyState {
       };
     }
 
-    const removedThickness = thickness;
+    const before = this.bedrockTop[cell];
+    const after = before - thickness;
+    const removedThickness = before - after;
+    if (!(removedThickness > 0)) {
+      return {
+        requestedThickness: thickness,
+        removedThickness: 0,
+        removedBulkVolume: 0,
+        removedSolidVolume: 0,
+        removedMass: 0,
+        removedGoldFine: 0,
+        removedGoldCoarse: 0,
+        erosionEventId: null,
+        bedrockTop: before,
+      };
+    }
+
+    this.bedrockTop[cell] = after;
     const bulkVolume = removedThickness * this.cellArea;
     const solidVolume = bulkVolume;
     const density = MATERIAL_PROPERTIES[LITHO.BEDROCK].grainDensity;
     const mass = solidVolume * density;
 
-    this.bedrockTop[cell] -= removedThickness;
     const event = this.events.add({
       type: EVENT_TYPE.BEDROCK_EROSION,
       period,
