@@ -129,6 +129,9 @@ export class ProspectionService {
       conditions: plan.conditions,
     });
 
+    if (!(result.removedVolume > 0)) {
+      throw new RangeError("aucun volume effectivement prélevé ; aucun échantillon créé");
+    }
     const sample = this.samples.addSample({
       eventId: result.sampleEventId,
       cell,

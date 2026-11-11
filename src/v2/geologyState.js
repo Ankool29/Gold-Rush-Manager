@@ -342,6 +342,9 @@ export class GeologyState {
     }
 
     const result = this.strata.extract(cell, { volume, sampleArea });
+    if (!(result.removedVolume > 0)) {
+      return { ...result, sampleEventId: null, period: targetPeriod };
+    }
     const event = this.events.add({
       type: EVENT_TYPE.SAMPLE,
       period: targetPeriod,

@@ -751,6 +751,80 @@ inattendue impose l'arrêt avant commit. Après publication, vérifier l'identit
 des commits local/distant et la propreté du worktree ; aucune autre mission
 n'est autorisée dans cette étape.
 
+## GEO-02R / M11B-2 — Correction conservative de C1
+
+**Statut** : correction C1 validée par l'utilisateur le 2026-11-11 ; publication
+autorisée après les vérifications finales. C3 et C6 restent explicitement ouvertes.
+
+### Mission et plan
+
+- Date : 2026-11-11 ; agent : Codex ; référence `df6bf767677d667363858c7a0b29946434a03681`.
+- Objectif : faire correspondre les retraits déclarés aux diminutions des stocks.
+- Périmètre : `src/v2/strataStore.js`, adaptation des extractions nulles dans
+  `src/v2/geologyState.js` et `src/prospection/prospectionService.js`, suite
+  `tests/regression-m11a.js`, registre, présent suivi et contrat des strates M1.
+- Protégés : algorithmes C2–C6, tolérances, legacy et références, pipeline,
+  tests historiques/M10A ; aucun changement de campagne ou de gameplay.
+- Acceptation : Float64 ciblé, retraits réels pour volumes/solide/masse/or,
+  zéro matière implique zéro or, opérations complètes/multistrates conservées,
+  pas de dépassement de demande hors arrondi machine, pas de réservoir caché.
+- Validation prévue : C1 strict, suites historique/M10A, scénarios C2–C6 séparés,
+  contrôles locaux/cumulés et chaînes M3/M4/prospection/battée, déterminisme,
+  `git diff --check`, restauration des rapports générés.
+
+### Réalisation
+
+- Trois tableaux Float64, y compris après croissance ; porosité/identifiants/
+  chaînage inchangés. Allocation et liste libre conservent leur fonctionnement.
+- Une routine de retrait partiel relit les valeurs écrites : épaisseur réelle,
+  fraction cible sur cette épaisseur, puis différences des deux stocks d'or.
+- Suppression complète seulement si la demande atteint réellement l'épaisseur ;
+  pas d'extension silencieuse au titre du seuil d'épaisseur. Les discordances et
+  les suppressions complètes restent comptabilisées. Les reliquats sont exposés.
+- Prélèvements : volume depuis la baisse d'épaisseur moyenne de cellule, solide
+  et masse depuis ce volume ; profondeur et détails renvoient le retrait effectif.
+- Retrait nul : pas de débit d'or, d'événement SAMPLE ou de budget de prélèvement ;
+  le service refuse explicitement la création d'un échantillon de volume nul.
+- Six scénarios C1 supplémentaires dans la suite existante, sans modifier le
+  nombre des 93 tests historiques. Filtrage `--filter=<texte>` ajouté à M11A.
+- Attentes M11A séparées : C1 requis conforme ; C3/C6 conformes sur leurs scénarios
+  initiaux par effet Float64, sans clôture ; C2/C4/C5 toujours XFAIL attendus.
+
+### Validation et limites
+
+- C1 strict : les deux scénarios initiaux passent séparément, puis 8/8 C1
+  (6 nouveaux), sans erreur inattendue. Bilans par opération et cumulés sur les
+  cinq métriques ; chaînes M3/M4 et prélèvement/battée déterministes.
+- M11A reproduction adaptée : 13 scénarios, 10 conformes et 3 XFAIL (C2/C4/C5),
+  0 erreur inattendue et 0 XPASS ; code 0. Le mode strict global garde le code 1
+  à cause des trois anomalies encore reproduites, sans masquer leurs assertions.
+- `npm run check` : code 0, 93/93 ; M10A : code 0, 4/4 ; rapport généré restauré.
+- Diagnostics avec validation : cinq graines (`yukon-1901`, `bonanza-creek-42`,
+  `klondike-1898`, `eldorado-7`, `fortymile-3`) en 32²/2, et Yukon 64²/6 : tous
+  valides. Yukon 64²/6 : résidus global apparent -1,834e-9 m³, solide 1,164e-10 m³,
+  or fin 0 g, grossier 4,547e-13 g. Ces diagnostics ne valent pas validation de terrain.
+- `git diff --check` propre ; sources C2–C6, tolérances, legacy, références,
+  tests historiques/M10A inchangés. Seuls les types partagés influencent C3/C6.
+
+Surcoût brut : 12 octets par
+emplacement alloué, soit 3 Mio pour 262 144 emplacements, plus pic de croissance.
+La mémoire des historiques n'est pas réduite. Performances Android non mesurées ;
+précision Float64 finie, copie hydrologique Float32 et seuils physiques inchangés.
+Les formats de sauvegarde futurs devront préserver les nouveaux types ; aucune
+sauvegarde complète restaurable n'est introduite. Aucun commit ni push.
+
+### Finalisation et validation humaine M11B-2
+
+L'utilisateur a validé C1 et autorisé le commit
+`GEO-02R M11B-2 - Conservation des retraits C1`, puis sa publication sur
+`origin master`, après vérification de HEAD `df6bf767677d667363858c7a0b29946434a03681`,
+du périmètre de sept fichiers et des validations : C1 strict 8/8, historique
+93/93, M10A 4/4, reproduction adaptée avec seuls C2/C4/C5 en XFAIL attendu,
+`git diff --check` propre et rapports générés restaurés. Aucun fichier temporaire
+ne doit être inclus. C3/C6 restent ouvertes malgré leurs scénarios conformes.
+Après publication : vérifier l'identité des SHA local/distant et le worktree
+propre. Toute anomalie inattendue impose l'arrêt sans publication.
+
 ## H-01 — Harnais de développement
 
 **Statut** : terminé.

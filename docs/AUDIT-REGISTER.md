@@ -71,21 +71,23 @@ remplacée et aucune correspondance avec les fiches non qualifiées n'est suppos
 
 | ID | Priorité | Description et contre-exemple | Fichiers concernés | État | Mission de correction | Test de non-régression |
 |---|---|---|---|---|---|---|
-| C1 | P1 | Retraits calculés avant arrondi Float32 du stock. Érosion : 1 000 retraits de 1,1e-6 m d'une strate de 64 m créent ~0,0176 m³ apparent, ~0,01232 m³ solide, ~32,65 kg, 0,0011 g fin et 0,0022 g grossier ; à 32 m, l'arrondi cause une perte. Prélèvement : 1 000 extractions de 4e-7 m³ sur 0,01 m² laissent inchangée une strate de 1 m contenant 1 000/2 000 g, mais déclarent 0,0004 m³ et 0,025/0,05 g retirés. | `src/v2/strataStore.js` (`erode`, `extract`), `src/v2/geologyState.js` | Reproduit — ouvert | À définir après validation de M11A | `tests/regression-m11a.js` — C1-érosion et C1-prélèvement ; apparent, solide, masse, or fin/grossier |
+| C1 | P1 | Retraits calculés avant arrondi Float32 du stock. Érosion : 1 000 retraits de 1,1e-6 m d'une strate de 64 m créent ~0,0176 m³ apparent, ~0,01232 m³ solide, ~32,65 kg, 0,0011 g fin et 0,0022 g grossier ; à 32 m, l'arrondi cause une perte. Prélèvement : 1 000 extractions de 4e-7 m³ sur 0,01 m² laissent inchangée une strate de 1 m contenant 1 000/2 000 g, mais déclarent 0,0004 m³ et 0,025/0,05 g retirés. | `src/v2/strataStore.js` (`erode`, `extract`), `src/v2/geologyState.js` | Corrigé M11B-2 — validé par l'utilisateur le 2026-11-11 | M11B-2 | `tests/regression-m11a.js` — C1-érosion et C1-prélèvement ; apparent, solide, masse, or fin/grossier |
 | C2 | P1 | Source de 1/2 g sur 1,6 m³ : une excavation unique libère 3 g ; 10 000 excavations du même support en petits volumes n'en libèrent aucun. Le substratum est réellement abaissé, mais les seuils de `release` empêchent le débit de la source. | `src/v2/goldCycle.js` (`GoldSourceLedger.release`), `src/v2/goldCycleState.js` | Reproduit — ouvert | À définir après validation de M11A | `tests/regression-m11a.js` — C2 ; géométrie/solide/masse contrôlés, comparaison des deux classes d'or |
-| C3 | P1 | Concentration entre stocks Float32 : strate basale de 1 m avec 1 000/2 000 g, 100 strates supérieures de 1 cm avec 0,01/0,02 g chacune, piège de poids 1. Création ~0,000244146 g fin et perte ~0,003710948 g grossier. | `src/v2/goldCycle.js` (`concentrateGoldInTraps`), `src/v2/strataStore.js` (`adjustGold`) | Reproduit — ouvert | À définir après validation de M11A | `tests/regression-m11a.js` — C3 ; bilan avant/après, volumes et masse inchangés |
+| C3 | P1 | Concentration entre stocks Float32 : strate basale de 1 m avec 1 000/2 000 g, 100 strates supérieures de 1 cm avec 0,01/0,02 g chacune, piège de poids 1. Création ~0,000244146 g fin et perte ~0,003710948 g grossier. | `src/v2/goldCycle.js` (`concentrateGoldInTraps`), `src/v2/strataStore.js` (`adjustGold`) | Ouvert — scénario historique conforme après migration Float64 | À définir après validation de M11A | `tests/regression-m11a.js` — C3 ; bilan avant/après, volumes et masse inchangés |
 | C4 | P2 | 100 petits enregistrements de 1e-10 m³, 2,65e-7 kg et 5e-5 g de chaque classe sont sautés par M4, alors que `processedCount` avance. Après deux appels, aucun paquet ni stock accessible au prochain appel ; les valeurs subsistent seulement dans l'historique. | `src/v2/sedimentationState.js` (`_ingestSediment`, `hasMaterial`) | Reproduit — ouvert | À définir après validation de M11A | `tests/regression-m11a.js` — C4 ; matière ingérée + attente accessible sur deux appels, cinq métriques |
 | C5 | P2 | 16 libérations positives successives d'une source de 0,001 g fin et 0,0008 g grossier sont créditées au sédiment et aux budgets, mais ne produisent aucun `GOLD_RELEASE`. | `src/v2/goldCycleState.js` (`releaseSources`) | Reproduit — ouvert | À définir après validation de M11A | `tests/regression-m11a.js` — C5 ; sommes des événements comparées aux transferts des deux classes |
-| C6 | P2 | Une masse d'or finie de 1e40 g devient infinie au stockage Float32 ; `GeologyState.validate()` accepte l'état. Les deux classes d'or sont testées séparément dans le scénario. | `src/v2/strataStore.js` (`push`), `src/v2/geologyState.js` (`validate`) | Reproduit — ouvert | À définir après validation de M11A | `tests/regression-m11a.js` — C6 ; rejet explicite ou signalement des stocks non finis |
+| C6 | P2 | Une masse d'or finie de 1e40 g devient infinie au stockage Float32 ; `GeologyState.validate()` accepte l'état. Les deux classes d'or sont testées séparément dans le scénario. | `src/v2/strataStore.js` (`push`), `src/v2/geologyState.js` (`validate`) | Ouvert — scénario historique conforme après migration Float64 | À définir après validation de M11A | `tests/regression-m11a.js` — C6 ; rejet explicite ou signalement des stocks non finis |
 
 ### Exécution et interprétation M11A
 
 ```sh
-npm run test:regression:m11a  # strict : code 1 attendu sur la référence M10C
-npm run test:reproduce:m11a   # reproduction : code 0 si les 7 signatures connues sont retrouvées
+npm run test:regression:m11a -- --filter=C1  # strict C1 : 8 scénarios conformes
+npm run test:regression:m11a                # strict global : C2/C4/C5 échouent encore
+npm run test:reproduce:m11a                 # référence M11B-2 : 10 conformes + 3 XFAIL
 ```
 
-La suite contient **7 scénarios pour 6 anomalies**. Elle est indépendante de la
+La suite M11A initiale contient **7 scénarios pour 6 anomalies**. M11B-2 ajoute
+6 scénarios C1 : 13 scénarios au total, dont 8 pour C1. Elle est indépendante de la
 suite historique (93 tests) et de M10A (4 tests), et n'est pas ajoutée à
 `npm run check`. Les tolérances de comparaison du test sont locales ; aucune
 tolérance physique n'est importée ou modifiée pour faire passer un scénario.
@@ -97,6 +99,27 @@ tolérance physique n'est importée ou modifiée pour faire passer un scénario.
 - `XPASS` : invariant désormais respecté en mode reproduction ; code 1, pour
   imposer la relecture de la référence d'échecs attendus.
 
-Une reproduction n'est ni une correction ni une validation scientifique. Toutes
-les anomalies C1–C6 restent ouvertes jusqu'à correction, non-régression et
-validation humaine explicite.
+Une reproduction n'est ni une correction ni une validation scientifique. C1 a
+été corrigée puis validée par l'utilisateur le 2026-11-11 après non-régression.
+Les anomalies C2–C6 restent ouvertes ; les PASS historiques C3/C6 ne les ferment pas.
+
+## Évolution M11B-2 — correction C1, sans clôture de C2–C6
+
+- C1 : migration `thickness`/`goldFine`/`goldCoarse` en Float64 dans le constructeur
+  et la croissance ; débits réels réconciliés pour érosion et prélèvement.
+  Volumes, masse, événements, budgets et registres reçoivent ces quantités.
+  Les deux scénarios initiaux restent inchangés et passent en mode strict.
+- Six scénarios complémentaires vérifient croissance/réutilisation, bilans locaux
+  et cumulés, retraits complets/partiels/multistrates et demandes non satisfaites,
+  retraits nuls sans débit d'or ni échantillon invalide, chaîne M3/M4 et battée,
+  ainsi que leur déterminisme. Aucune assertion ni tolérance existante relâchée.
+- C2, C4 et C5 : mêmes signatures d'échec attendues ; anomalies toujours ouvertes.
+- C3 : scénario initial désormais conforme par effet du stockage partagé Float64.
+  `concentrateGoldInTraps()` et `adjustGold()` ne sont pas corrigés ; anomalie ouverte.
+- C6 : 1e40 g reste fini en Float64 ; le scénario initial devient conforme sans
+  modification de `validate()`. Cela ne prouve pas une validation générale des
+  valeurs non finies ; anomalie ouverte.
+- Le mode reproduction exige les scénarios C1/C3/C6 conformes et les signatures
+  C2/C4/C5 encore présentes. Toute réapparition de C1, exception, signature différente
+  ou disparition non documentée d'un échec attendu provoque le code 1. Un PASS
+  historique C3/C6 n'est pas une clôture de ces anomalies.

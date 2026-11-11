@@ -29,10 +29,10 @@ export class StrataStore {
     this.period = new Uint32Array(0);
     this.process = new Uint8Array(0);
     this.litho = new Uint8Array(0);
-    this.thickness = new Float32Array(0);
+    this.thickness = new Float64Array(0);
     this.porosity = new Float32Array(0);
-    this.goldFine = new Float32Array(0);
-    this.goldCoarse = new Float32Array(0);
+    this.goldFine = new Float64Array(0);
+    this.goldCoarse = new Float64Array(0);
     this.next = new Int32Array(0);
 
     this._grow(initialCapacity);
@@ -183,7 +183,11 @@ export class StrataStore {
       const porosity = this.porosity[index];
       const take = Math.min(remaining, thickness);
 
-      if (take >= thickness - TOLERANCE.thickness) {
+      // A zero-thickness historical record carrying gold is not material that
+      // can be excavated. Keep it rather than silently removing its gold.
+      if (!(thickness > 0)) break;
+
+      if (take >= thickness) {
         const fine = this.goldFine[index];
         const coarse = this.goldCoarse[index];
         removedStrata.push({
@@ -207,28 +211,25 @@ export class StrataStore {
         remaining = Math.max(0, remaining - thickness);
         index = next;
       } else {
-        const fraction = take / thickness;
-        const fine = this.goldFine[index] * fraction;
-        const coarse = this.goldCoarse[index] * fraction;
-        this.thickness[index] = Math.max(0, thickness - take);
-        this.goldFine[index] = Math.max(0, this.goldFine[index] - fine);
-        this.goldCoarse[index] = Math.max(0, this.goldCoarse[index] - coarse);
+        const removed = this._removePartial(index, take);
+        if (!(removed.thickness > 0)) break;
+        const { goldFine: fine, goldCoarse: coarse } = removed;
         removedStrata.push({
           eventId: this.eventId[index],
           period: this.period[index],
           process: this.process[index],
           litho: this.litho[index],
-          thickness: take,
+          thickness: removed.thickness,
           porosity,
           goldFine: fine,
           goldCoarse: coarse,
           partial: true,
         });
-        removedThickness += take;
+        removedThickness += removed.thickness;
         removedGoldFine += fine;
         removedGoldCoarse += coarse;
-        removedSolidVolume += take * this.cellArea * (1 - porosity);
-        remaining = Math.max(0, remaining - take);
+        removedSolidVolume += removed.thickness * this.cellArea * (1 - porosity);
+        remaining = Math.max(0, remaining - removed.thickness);
         break;
       }
     }
@@ -243,7 +244,7 @@ export class StrataStore {
       removedStrata,
       removedStratumCount: removedStrata.length,
       fullyRemovedCount,
-      unmetThickness: remaining > TOLERANCE.thickness ? remaining : 0,
+      unmetThickness: remaining,
     };
   }
 
@@ -272,6 +273,7 @@ export class StrataStore {
     const sampleDepth = Math.min(depth, totalThicknessBefore);
     let remaining = sampleDepth;
     let removedThickness = 0;
+    let removedBulkVolume = 0;
     let removedSolidVolume = 0;
     let removedMass = 0;
     let removedGoldFine = 0;
@@ -290,13 +292,15 @@ export class StrataStore {
       const porosity = this.porosity[index];
       const litho = this.litho[index];
       const take = Math.min(remaining, thickness);
-      const sampledFraction = take / thickness;
-      const cellThicknessRemoved = take * sampleFraction;
-      const fine = this.goldFine[index] * sampleFraction * sampledFraction;
-      const coarse =
-        this.goldCoarse[index] * sampleFraction * sampledFraction;
+      const removed = this._removePartial(index, take * sampleFraction);
+      const cellThicknessRemoved = removed.thickness;
+      if (!(cellThicknessRemoved > 0)) break;
+      const actualDepth = cellThicknessRemoved / sampleFraction;
+      const sampledFraction = actualDepth / thickness;
+      const { goldFine: fine, goldCoarse: coarse } = removed;
+      const bulkVolume = cellThicknessRemoved * this.cellArea;
       const solidVolume =
-        take * sampleArea * (1 - porosity);
+        bulkVolume * (1 - porosity);
       const density = MATERIAL_PROPERTIES[litho]?.grainDensity ?? 0;
 
       removedStrata.push({
@@ -304,33 +308,30 @@ export class StrataStore {
         period: this.period[index],
         process: this.process[index],
         litho,
-        thickness: take,
+        thickness: actualDepth,
         sampledFraction,
         cellThicknessRemoved,
         porosity,
         goldFine: fine,
         goldCoarse: coarse,
-        partial: take < thickness - TOLERANCE.thickness,
+        partial: actualDepth < thickness,
       });
 
-      removedThickness += take;
+      removedThickness += actualDepth;
+      removedBulkVolume += bulkVolume;
       removedSolidVolume += solidVolume;
       removedMass += solidVolume * density;
       removedGoldFine += fine;
       removedGoldCoarse += coarse;
 
-      this.thickness[index] = Math.max(0, thickness - cellThicknessRemoved);
-      this.goldFine[index] = Math.max(0, this.goldFine[index] - fine);
-      this.goldCoarse[index] = Math.max(0, this.goldCoarse[index] - coarse);
-
-      remaining = Math.max(0, remaining - take);
+      remaining = Math.max(0, remaining - actualDepth);
       index = next;
     }
 
     return {
       requestedVolume: volume,
-      removedVolume: removedThickness * sampleArea,
-      removedBulkVolume: removedThickness * sampleArea,
+      removedVolume: removedBulkVolume,
+      removedBulkVolume,
       removedSolidVolume,
       removedMass,
       removedGoldFine,
@@ -338,14 +339,11 @@ export class StrataStore {
       removedStrata,
       removedStratumCount: removedStrata.length,
       sampleArea,
-      sampleDepth,
+      sampleDepth: removedThickness,
       sampleFraction,
       totalThicknessBefore,
       totalThicknessAfter: this.totalThickness(cell),
-      unmetVolume:
-        remaining > TOLERANCE.thickness
-          ? remaining * sampleArea
-          : 0,
+      unmetVolume: Math.max(0, volume - removedBulkVolume),
     };
   }
 
@@ -411,6 +409,24 @@ export class StrataStore {
     return index;
   }
 
+  _removePartial(index, requestedThickness) {
+    const before = this.thickness[index];
+    this.thickness[index] = Math.max(0, before - requestedThickness);
+    const thickness = before - this.thickness[index];
+    if (!(thickness > 0)) return { thickness: 0, goldFine: 0, goldCoarse: 0 };
+
+    const fraction = Math.min(1, thickness / before);
+    const fineBefore = this.goldFine[index];
+    const coarseBefore = this.goldCoarse[index];
+    this.goldFine[index] = Math.max(0, fineBefore - fineBefore * fraction);
+    this.goldCoarse[index] = Math.max(0, coarseBefore - coarseBefore * fraction);
+    return {
+      thickness,
+      goldFine: fineBefore - this.goldFine[index],
+      goldCoarse: coarseBefore - this.goldCoarse[index],
+    };
+  }
+
   _free(index) {
     this.thickness[index] = 0;
     this.goldFine[index] = 0;
@@ -428,10 +444,10 @@ export class StrataStore {
     this.period = growArray(this.period, Uint32Array, newCapacity);
     this.process = growArray(this.process, Uint8Array, newCapacity);
     this.litho = growArray(this.litho, Uint8Array, newCapacity);
-    this.thickness = growArray(this.thickness, Float32Array, newCapacity);
+    this.thickness = growArray(this.thickness, Float64Array, newCapacity);
     this.porosity = growArray(this.porosity, Float32Array, newCapacity);
-    this.goldFine = growArray(this.goldFine, Float32Array, newCapacity);
-    this.goldCoarse = growArray(this.goldCoarse, Float32Array, newCapacity);
+    this.goldFine = growArray(this.goldFine, Float64Array, newCapacity);
+    this.goldCoarse = growArray(this.goldCoarse, Float64Array, newCapacity);
     this.next = growArray(this.next, Int32Array, newCapacity);
     this.capacity = newCapacity;
   }

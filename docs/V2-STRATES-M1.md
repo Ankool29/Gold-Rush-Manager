@@ -35,16 +35,16 @@ cellule. Aucun objet JavaScript par strate.
 | `period` | `Uint32Array` | période géologique relative |
 | `process` | `Uint8Array` | roche, chenal, barre, débordement, colluvion, lac, sol, discordance |
 | `litho` | `Uint8Array` | gravier, sable, limon, argile, matière organique, socle |
-| `thickness` | `Float32Array` | épaisseur, mètres |
+| `thickness` | `Float64Array` | épaisseur, mètres |
 | `porosity` | `Float32Array` | fraction 0–1 |
-| `goldFine` | `Float32Array` | masse d'or fin, grammes |
-| `goldCoarse` | `Float32Array` | masse d'or grossier, grammes |
+| `goldFine` | `Float64Array` | masse d'or fin, grammes |
+| `goldCoarse` | `Float64Array` | masse d'or grossier, grammes |
 | `next` | `Int32Array` | strate inférieure dans la pile |
 | `top` | `Int32Array` | sommet de pile par cellule |
 
-Ordre de grandeur : **30 octets par strate** (hors en-têtes de tableaux), plus
+Ordre de grandeur : **42 octets par emplacement alloué** (hors en-têtes de tableaux), plus
 `top` (4 octets par cellule). À 8 strates par cellule sur 65 536 cellules, les
-strates occupent environ **16 Mo**.
+strates occupent environ **21 Mio**, hors surcapacité et objets d'historique.
 
 ### 2.2 Capacité dynamique
 
@@ -139,11 +139,32 @@ Tolérances numériques (`TOLERANCE` dans `src/v2/constants.js`) :
 | `porosity` | `1e-6` | bornes 0–1 |
 | `relative` | `1e-6` | comparaisons relatives futures |
 
-Les épaisseurs et masses des strates sont stockées en `Float32Array` pour la
-mémoire Android ; les tolérances absorbent l'arrondi. Les altitudes
+Depuis M11B-2, les épaisseurs et les deux masses d'or sont en `Float64Array` ;
+la porosité reste en `Float32Array`. Les retraits partiels sont réconciliés
+depuis les différences avant/après écriture : volumes et masse proviennent du
+retrait géométrique effectif, les deux débits d'or de leurs stocks respectifs.
+Un retrait géométrique nul ne débite pas d'or. Les altitudes
 `bedrockTop` et `surface` sont en `Float64Array` pour éviter la perte des
 petites érosions cumulées. Les cumuls de budget sont en nombres JavaScript
 (double précision).
+
+Les reliquats `unmetThickness` et `unmetVolume` exposent la demande non satisfaite,
+y compris sous les seuils existants ; aucun résidu physique caché n'est ajouté.
+Une strate n'est supprimée complètement par érosion que si la demande atteint
+son épaisseur ; une proximité sous `TOLERANCE.thickness` ne justifie plus un
+retrait supplémentaire. Les discordances nulles sans or sont toujours nettoyées,
+mais une strate nulle portant de l'or n'est pas débitée sans matière.
+
+Pour un prélèvement, `sampleDepth` et les détails des strates décrivent le retrait
+effectif ; `cellThicknessRemoved * cellArea` fournit son volume apparent.
+Une extraction nulle retourne `sampleEventId: null`, sans événement ni budget
+de prélèvement. `ProspectionService.extractSample()` la refuse explicitement
+avant `SampleLedger`, dont le contrat exige un volume positif.
+
+La migration ajoute 12 octets par emplacement (3 Mio pour une capacité de
+262 144), et augmente le pic de croissance. Aucune mesure Android comparative
+n'est disponible. Un futur format binaire devra distinguer Float32/Float64 ;
+les instantanés actuels ne constituent pas une sauvegarde complète restaurable.
 
 ---
 
