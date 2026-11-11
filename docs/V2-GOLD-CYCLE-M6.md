@@ -126,7 +126,9 @@ pour recalculer les champs d'or des corps et terrasses.
 - `initialFine`, `initialCoarse` : masse initiale en grammes ;
 - `remainingFine`, `remainingCoarse` : masse restante ;
 - `releasedFine`, `releasedCoarse` : masse libérée ;
-- `initialVolume`, `erodedVolume` : volume rocheux de référence et érodé.
+- `initialVolume` : volume rocheux support de référence ;
+- `erodedVolume`, `erodedVolumeCompensation` : partie haute du cumul consommé
+  et correction signée (somme compensée), en m³. Le volume consommé est leur somme.
 
 Une source peut être décrite par une masse totale ou par une concentration :
 
@@ -139,15 +141,69 @@ ledger.addSource({
 });
 ```
 
-La libération vaut :
+Depuis M11C-2, tout volume effectif fini strictement positif est pris en compte,
+même sous 0,001 m³ ; un support initial fini strictement positif est admissible,
+même sous ce seuil. Le filtre d'initialisation des sources pauvres et les seuils
+d'érosion amont ne changent pas. La loi cumulée reste :
 
 ```text
-fraction_érodée = min(1, volume_roche_érodé / (cellArea × épaisseur_source))
-or_libéré = or_initial × fraction_érodée - or_déjà_libéré
+volume_consommé = erodedVolume + erodedVolumeCompensation
+fraction_érodée = min(1, volume_consommé / initialVolume)
+cible_cumulée_or_libéré = or_initial × fraction_érodée
+transfert_effectif = stock_restant_avant - stock_restant_après
 ```
 
 Une source peu érodée libère donc peu d'or ; une source épuisée ne libère plus
 rien. Aucun or ne peut être libéré au-delà de la masse initiale.
+
+La somme utilise une addition de Neumaier, puis une normalisation de la paire
+haute/basse. La compensation peut être négative : ce n'est pas un volume physique
+négatif ni un réservoir supplémentaire. Le disponible est calculé comme
+`(initialVolume - erodedVolume) - erodedVolumeCompensation` et chaque consommation
+est plafonnée à ce disponible. À épuisement, la paire devient `(initialVolume, 0)`
+et les deux reliquats d'or sont entièrement libérés. Un volume nul ou un support
+épuisé ne change pas l'état et ne produit aucun transfert.
+
+Les cibles restantes sont calculées depuis les masses et le volume initiaux,
+en évitant la soustraction de nombres proches au voisinage de l'épuisement.
+Les stocks restants sont bornés à `[0, stock_avant]`. Le transfert retourné est
+leur différence effectivement représentable, séparément pour fin et grossier ;
+le cumul libéré est réconcilié comme `initial - restant`. Les volumes, stocks et
+compensations incohérents ou non finis sont rejetés avant mutation lors d'une
+libération positive. L'absence de gisement reste un transfert nul.
+
+`GoldCycleState.releaseSources()` crédite ces transferts réels aux sédiments,
+budgets et totaux avant l'ingestion M4, avec le curseur de traitement existant.
+Aucune modification n'est apportée aux algorithmes C3–C6, notamment au seuil des
+événements `GOLD_RELEASE` (C5 reste ouverte).
+
+### Précision, instantanés et coût
+
+L'invariance entre partitions porte sur un même volume effectif et un gisement
+initial fixe, dans les limites numériques ; l'égalité bit à bit n'est pas promise.
+Une fraction d'or sous la résolution du stock reste dans ce stock jusqu'à ce
+qu'un débit soit représentable ou que le support soit épuisé. Aucun crédit fictif
+n'est produit. Les cumuls de budgets et les diagnostics restent des doubles.
+
+Les tests M11C-2 utilisent une somme binaire exacte indépendante (BigInt, seulement
+dans les tests). Résidus maximaux observés : volume compensé `6,462e-14 m³`,
+bilan d'or crédité + restant `1,102e-13 g`, cible d'or `2e-15 g`, différence d'or
+entre partitions nominalement équivalentes `6,939e-17 g`. La campagne inclut des
+volumes extrêmes ; ces bornes observées ne sont pas des garanties universelles.
+
+Le champ `erodedVolumeCompensation` est ajouté aux sources et aux totaux des
+instantanés pour ne pas perdre cet état numérique lors d'une continuation.
+Justification : sans ce champ, les petites contributions accumulées disparaîtraient
+à la reprise. L'extension est additive ; un ancien état sans champ utilise zéro.
+Les fichiers de sauvegarde et un mécanisme complet de restauration ne sont pas
+introduits ou modifiés. Le test de continuation recharge une copie JSON de la
+source dans un ledger neuf. Les contributions déjà perdues dans un ancien état
+ne sont pas reconstituées automatiquement.
+
+Coût : O(1) par enregistrement, un Number supplémentaire par source (plus le coût
+de propriété JavaScript et sa copie dans les instantanés), aucun tampon de matière
+ou nouvelle dépendance. Les performances et la mémoire Android comparatives
+ne sont pas mesurées ; les historiques existants ne sont pas compactés.
 
 ### 4.2 Inventaire global
 

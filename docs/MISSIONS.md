@@ -825,6 +825,80 @@ ne doit être inclus. C3/C6 restent ouvertes malgré leurs scénarios conformes.
 Après publication : vérifier l'identité des SHA local/distant et le worktree
 propre. Toute anomalie inattendue impose l'arrêt sans publication.
 
+## GEO-02R / M11C-2 — Correction conservative de C2
+
+**Statut** : correction C2 validée par l'utilisateur le 2026-11-11 ; publication
+autorisée après les contrôles finaux. Les anomalies C3–C6 restent ouvertes.
+
+### Mission et plan
+
+- Date : 2026-11-11 ; agent : Codex ; référence `ffbd634878850c68c087f6f732b0d1dcce17a5e5`.
+- Objectif : libération selon le volume support réellement consommé, indépendamment
+  du découpage dans les limites numériques, sans transfert fictif d'or.
+- Périmètre : `src/v2/goldCycle.js` (ledger de sources), suite M11A existante,
+  registre d'audit, présent suivi et documentation M6.
+- Protégés : C1, algorithmes C3–C6, seuils/tolérances, initialisation des sources
+  pauvres, références legacy, pipeline et suites historiques/M10A.
+- Acceptation : volume borné/compensé, stocks finis non négatifs, crédit sédiment
+  égal au débit réel, conservation des deux classes, saturation/idempotence sans
+  double comptage ni réservoir caché. État numérique d'instantané justifié.
+- Validation prévue : C2/C1 stricts, historique 93/93, M10A 4/4, M11A adaptée,
+  diagnostics multi-graines, résidus indépendants et `git diff --check`.
+
+### Réalisation
+
+- Les deux filtres de volume de `release()` sont supprimés ; les entrées et l'état
+  des sources sont validés avant mutation pour une libération positive.
+- Addition Neumaier et normalisation haute/basse ; champ signé
+  `erodedVolumeCompensation`, zéro par défaut pour les anciens états.
+- Cibles calculées depuis l'état initial, forme stable près de l'épuisement ;
+  stocks restants bornés, crédit = différence avant/après, libéré = initial-restant.
+- Support plafonné, reliquats entièrement libérés à épuisement ; aucune mutation
+  pour volume nul, source absente ou support déjà épuisé. Propagation M6 existante
+  inchangée, sédiments/budgets vérifiés sur plusieurs périodes et après M4.
+- Six scénarios C2 ajoutés (7 au total), avec oracle binaire exact indépendant
+  dans les tests et comparaison de partitions, limites, reprises et déterminisme.
+- Aucun changement des assertions initiales ; C2 requis conforme dans M11A.
+- C3/C6 restent conformes sur leurs seuls scénarios historiques ; C4/C5 restent
+  reproduites. Ces quatre anomalies ne sont pas corrigées ou closes ici.
+
+### Validation et limites
+
+- C2 strict : 7/7 scénarios conformes, dont la reproduction initiale inchangée.
+- C1 strict : 8/8 ; `npm run check` : 93/93 ; M10A : 4/4. Rapports générés restaurés.
+- M11A adaptée : 19 scénarios, 17 conformes, seulement C4/C5 en XFAIL attendus,
+  aucune erreur inattendue ni XPASS ; code 0 en reproduction, code 1 attendu
+  en strict global. C3/C6 restent ouvertes malgré leurs scénarios conformes.
+- Oracle indépendant par somme binaire exacte des entrées : maximum volume
+  6,462e-14 m³, bilan d'or crédité + restant 1,102e-13 g, cible d'or 2e-15 g,
+  différence entre partitions nominalement équivalentes 6,939e-17 g. Chaque
+  transfert est exactement égal à la différence des stocks du donneur dans les tests.
+- Diagnostics validés : cinq graines (`yukon-1901`, `bonanza-creek-42`,
+  `klondike-1898`, `eldorado-7`, `fortymile-3`) en 32²/2, et Yukon 64²/6.
+  Résidus d'or fin/grossier : zéro sur les cinq 32², puis 0/4,547e-13 g sur 64²/6.
+- Déterminisme vérifié sur la chaîne multi-périodes et la continuation d'état
+  numérique après copie JSON ; pas de double crédit sans nouveaux sédiments.
+- `git diff --check` propre ; assertions et tolérances existantes non relâchées.
+
+L'état d'instantané ajoute un champ numérique
+indispensable à la compensation ; aucune sauvegarde complète/binaire n'est
+introduite. Les anciens états sans ce champ utilisent zéro mais ne récupèrent pas
+les apports antérieurement perdus. Coût O(1) par appel, un Number par source
+plus coût d'objet/instantanés ; performances Android non mesurées. Aucune égalité
+bit à bit universelle n'est revendiquée. Aucun commit ni push avant validation.
+
+### Finalisation et validation humaine M11C-2
+
+L'utilisateur a validé C2 et autorisé le commit
+`GEO-02R M11C-2 - Conservation liberation or C2`, puis sa publication sur
+`origin master`, après vérification de HEAD `ffbd634878850c68c087f6f732b0d1dcce17a5e5`,
+du périmètre de cinq fichiers, de C2 strict 7/7, C1 strict 8/8, historique 93/93,
+M10A 4/4, M11A adaptée 17 conformes et seulement C4/C5 en XFAIL attendus,
+de `git diff --check` propre et des rapports restaurés. Aucun rapport généré
+ou temporaire ne doit être inclus ; C3–C6 restent explicitement ouvertes.
+Après publication, vérifier les SHA local/distant identiques et le worktree
+propre. Toute anomalie inattendue impose l'arrêt sans publication.
+
 ## H-01 — Harnais de développement
 
 **Statut** : terminé.

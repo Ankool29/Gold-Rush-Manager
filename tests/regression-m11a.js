@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import {
   EROSION_MECHANISM, EVENT_TYPE, GRAIN_CLASS, GeologyState, GoldCycleState,
   LITHO, MATERIAL, MATERIAL_PROPERTIES, PROCESS, SedimentLedger,
-  SedimentationState, StrataStore, ErosionState, concentrateGoldInTraps,
+  SedimentationState, StrataStore, ErosionState, GoldSourceLedger,
+  concentrateGoldInTraps, computeConservationBalance,
 } from "../src/v2/index.js";
 import { ProspectionService } from "../src/prospection/index.js";
 
@@ -18,7 +19,7 @@ if (args.some((arg) => arg !== "--expect-known-failures" && !arg.startsWith("--f
 }
 // These are observed outcomes, not anomaly closures. C3/C6 no longer fail on
 // their original fixtures after the shared Float64 migration in M11B-2.
-const expectedConformant = new Set(["C1-érosion", "C1-prélèvement", "C3", "C6"]);
+const expectedConformant = new Set(["C1-érosion", "C1-prélèvement", "C2", "C3", "C6"]);
 const METRICS = ["bulkVolume", "solidVolume", "mass", "goldFine", "goldCoarse"];
 const cases = [];
 class ConservationFailure extends Error {
@@ -504,11 +505,238 @@ test("C1-battée — prélèvement réel, conservation et déterminisme", [], ()
   assert.deepEqual(run(), run());
 });
 
+// Independent binary oracle: sum the actual Float64 inputs as exact BigInts
+// in units of 2^-1074, without reusing the production summation algorithm.
+const bitsView = new DataView(new ArrayBuffer(8));
+function binaryUnits(value) {
+  bitsView.setFloat64(0, value);
+  const bits = bitsView.getBigUint64(0);
+  const exponent = Number((bits >> 52n) & 2047n);
+  assert.notEqual(exponent, 2047);
+  const mantissa = (bits & ((1n << 52n) - 1n)) | (exponent ? 1n << 52n : 0n);
+  const units = mantissa << BigInt(exponent ? exponent - 1 : 0);
+  return bits >> 63n ? -units : units;
+}
+function unitsNumber(units) {
+  const sign = units < 0n ? -1 : 1;
+  if (units < 0n) units = -units;
+  if (!units) return 0;
+  const shift = Math.max(0, units.toString(2).length - 53);
+  let high = units >> BigInt(shift);
+  if (shift) {
+    const remainder = units - (high << BigInt(shift));
+    const half = 1n << BigInt(shift - 1);
+    if (remainder > half || (remainder === half && (high & 1n))) high++;
+  }
+  return sign * Number(high) * 2 ** (shift - 1074);
+}
+const c2Residuals = { volume: 0, sourceGold: 0, targetGold: 0, partitionGold: 0 };
+function sourceLedger(volume = 1.6, fine = 1, coarse = 2) {
+  const ledger = new GoldSourceLedger({ cellArea: 1 });
+  ledger.addSource({ cell: 0, thickness: volume, goldFine: fine, goldCoarse: coarse });
+  return ledger;
+}
+function exerciseSource(volumes, volume = 1.6, fine = 1, coarse = 2) {
+  const ledger = sourceLedger(volume, fine, coarse);
+  let consumed = 0n, creditedFine = 0, creditedCoarse = 0;
+  const support = binaryUnits(volume);
+  for (const input of volumes) {
+    const before = ledger.get(0);
+    const result = ledger.release(0, input);
+    const after = ledger.get(0);
+    consumed += binaryUnits(input);
+    if (consumed > support) consumed = support;
+    const actualUnits = binaryUnits(after.erodedVolume) + binaryUnits(after.erodedVolumeCompensation);
+    const volumeError = Math.abs(unitsNumber(actualUnits - consumed));
+    c2Residuals.volume = Math.max(c2Residuals.volume, volumeError);
+    assert.ok(volumeError <= Math.max(1e-12, volume * Number.EPSILON * 4));
+    assert.ok(actualUnits >= 0n && actualUnits <= support);
+    for (const [remaining, released, output, initial] of [
+      ["remainingFine", "releasedFine", "goldFine", fine],
+      ["remainingCoarse", "releasedCoarse", "goldCoarse", coarse],
+    ]) {
+      assert.ok(Number.isFinite(after[remaining]) && after[remaining] >= 0);
+      assert.ok(result[output] >= 0 && result[output] <= before[remaining]);
+      assert.equal(result[output], before[remaining] - after[remaining]);
+      assert.equal(after[released], initial - after[remaining]);
+      const target = initial * Math.min(1, unitsNumber(consumed) / volume);
+      const error = Math.abs(after[released] - target);
+      c2Residuals.targetGold = Math.max(c2Residuals.targetGold, error);
+      assert.ok(error <= 1e-9);
+    }
+    creditedFine += result.goldFine; creditedCoarse += result.goldCoarse;
+    for (const [credit, remaining, initial] of [
+      [creditedFine, after.remainingFine, fine], [creditedCoarse, after.remainingCoarse, coarse],
+    ]) {
+      const error = Math.abs(credit + remaining - initial);
+      c2Residuals.sourceGold = Math.max(c2Residuals.sourceGold, error);
+      assert.ok(error <= 1e-9);
+    }
+    assert.ok(ledger.validate().ok, JSON.stringify(ledger.validate().issues));
+  }
+  return ledger;
+}
+
+test("C2-seuils — tout volume positif et petits supports", [], () => {
+  for (const volume of [1e-9, 0.0005, 0.001, 0.0011]) exerciseSource([volume]);
+  for (const support of [0.00016, 0.001]) {
+    const ledger = exerciseSource([support / 2, support / 2], support);
+    assert.equal(ledger.get(0).remainingFine, 0);
+    assert.equal(ledger.get(0).remainingCoarse, 0);
+  }
+  // Poor-source initialization remains unchanged; one small class can still
+  // coexist with an admitted coarse source and must be conserved separately.
+  assert.equal(sourceLedger(1, 5e-5, 5e-5).size, 0);
+  exerciseSource([0.001, 0.01, 0.2], 1, 5e-5, 1);
+});
+
+test("C2-partitions — 1, 1000, 1600, 10000 et irrégulières", [], () => {
+  for (const total of [0.8, 1.6]) {
+    const single = exerciseSource([total]).get(0);
+    for (const count of [1000, 1600, 10000]) {
+      const partition = exerciseSource(Array(count).fill(total / count)).get(0);
+      for (const key of ["remainingFine", "remainingCoarse", "releasedFine", "releasedCoarse"]) {
+        const error = Math.abs(partition[key] - single[key]);
+        c2Residuals.partitionGold = Math.max(c2Residuals.partitionGold, error);
+        assert.ok(error < 1e-9);
+      }
+    }
+    const weights = Array.from({ length: 500 }, (_, i) => 1 + (i * 73 % 257));
+    const sum = weights.reduce((a, b) => a + b, 0);
+    for (const values of [weights, weights.slice().reverse()]) {
+      const partition = exerciseSource(values.map((w) => total * w / sum)).get(0);
+      for (const key of ["releasedFine", "releasedCoarse"]) {
+        const error = Math.abs(partition[key] - single[key]);
+        c2Residuals.partitionGold = Math.max(c2Residuals.partitionGold, error);
+        assert.ok(error < 1e-9);
+      }
+    }
+  }
+});
+
+test("C2-épuisement — zéro, saturation et reliquat", [], () => {
+  const ledger = sourceLedger(0.0005);
+  const initial = ledger.snapshot();
+  assert.deepEqual(ledger.release(0, 0), { goldFine: 0, goldCoarse: 0 });
+  assert.deepEqual(ledger.snapshot(), initial);
+  assert.deepEqual(ledger.release(99, 1), { goldFine: 0, goldCoarse: 0 });
+  ledger.release(0, 0.0001);
+  const before = ledger.get(0);
+  const last = ledger.release(0, 100);
+  assert.equal(last.goldFine, before.remainingFine);
+  assert.equal(last.goldCoarse, before.remainingCoarse);
+  const exhausted = ledger.snapshot();
+  assert.equal(ledger.get(0).erodedVolume, 0.0005);
+  assert.equal(ledger.get(0).erodedVolumeCompensation, 0);
+  for (const v of [0, 1e-30, 100]) {
+    assert.deepEqual(ledger.release(0, v), { goldFine: 0, goldCoarse: 0 });
+    assert.deepEqual(ledger.snapshot(), exhausted);
+  }
+  const exact = exerciseSource([0.125, 0.375, 0.5], 1);
+  assert.equal(exact.get(0).remainingFine, 0);
+  assert.equal(exact.get(0).remainingCoarse, 0);
+  const near = exerciseSource([1 - Number.EPSILON / 2], 1);
+  assert.ok(near.get(0).remainingFine > 0, "ne pas épuiser le support prématurément");
+});
+
+test("C2-précision — compensation signée et instantanés", [], () => {
+  const tinyDebit = exerciseSource([0.002], 1e15, 1000, 500);
+  assert.equal(tinyDebit.get(0).remainingFine, 1000);
+  assert.equal(tinyDebit.get(0).releasedFine, 0);
+  exerciseSource([Number.MIN_VALUE, 1e-12], 1);
+  const smallest = exerciseSource([Number.MIN_VALUE], Number.MIN_VALUE);
+  assert.equal(smallest.get(0).remainingFine, 0);
+  const largest = exerciseSource([Number.MAX_VALUE / 2, Number.MAX_VALUE / 2], Number.MAX_VALUE);
+  assert.equal(largest.get(0).remainingCoarse, 0);
+
+  const large = sourceLedger(2e16, 1000, 500);
+  large.release(0, 1e16);
+  const initialHigh = large.get(0).erodedVolume;
+  for (let i = 0; i < 10000; i++) large.release(0, 0.01);
+  const source = large.get(0);
+  assert.equal(source.erodedVolume - initialHigh, 100);
+  const error = unitsNumber(binaryUnits(source.erodedVolume) + binaryUnits(source.erodedVolumeCompensation)
+    - binaryUnits(1e16) - binaryUnits(0.01) * 10000n);
+  c2Residuals.volume = Math.max(c2Residuals.volume, Math.abs(error));
+  assert.ok(Math.abs(error) < 1e-12);
+  const signed = sourceLedger(2e16, 1000, 500);
+  signed.release(0, 1e16); signed.release(0, 1.5);
+  assert.ok(signed.get(0).erodedVolumeCompensation < 0);
+  assert.ok(signed.validate().ok);
+  const snapshot = JSON.parse(JSON.stringify(signed.snapshot()));
+  const restored = new GoldSourceLedger({ cellArea: snapshot.cellArea });
+  restored.sources.set(0, snapshot.sources[0]);
+  for (const v of [0, 0.01, 0.25, 1]) {
+    assert.deepEqual(signed.release(0, v), restored.release(0, v));
+    assert.deepEqual(signed.snapshot(), restored.snapshot());
+  }
+  const old = sourceLedger();
+  delete old.sources.get(0).erodedVolumeCompensation;
+  assert.deepEqual(old.release(0, 0.8), sourceLedger().release(0, 0.8));
+});
+
+test("C2-entrées — rejets atomiques et valeurs finies", [], () => {
+  const ledger = sourceLedger();
+  const before = ledger.snapshot();
+  for (const v of [-1, NaN, Infinity, -Infinity]) {
+    assert.throws(() => ledger.release(0, v), RangeError);
+    assert.deepEqual(ledger.snapshot(), before);
+  }
+  // Do not alter source initialization: release rejects a support that became
+  // zero through underflow, before any new state is committed.
+  const invalid = new GoldSourceLedger({ cellArea: 0.5 });
+  invalid.addSource({ cell: 0, thickness: Number.MIN_VALUE, goldFine: 1 });
+  const invalidBefore = invalid.snapshot();
+  assert.throws(() => invalid.release(0, 1), RangeError);
+  assert.deepEqual(invalid.snapshot(), invalidBefore);
+});
+
+test("C2-périodes — roche, sédiments, budgets et bilan global", [], () => {
+  function run() {
+    const g = world(), sediment = new SedimentLedger();
+    const state = new SedimentationState({ geology: g, sediment,
+      hydrologyOptions: { boundary: "closed" } });
+    const gold = new GoldCycleState({ geology: g, sediment, sedimentationState: state,
+      sources: [{ cell: 0, thickness: 0.01 / 16, goldFine: 1, goldCoarse: 2 }] });
+    const initialTotals = g.totals(), initialSourceTotals = gold.sources.totals();
+    let fine = 0, coarse = 0;
+    for (const [i, v] of [0.0004, 0.0006, 0.0012, 0.0028].entries()) {
+      const period = i + 1, before = gold.sources.get(0);
+      const e = g.erodeBedrock(0, v / 16, { period });
+      sediment.push(sedimentRecord(e.erosionEventId, { period,
+        bulkVolume: e.removedBulkVolume, solidVolume: e.removedSolidVolume, mass: e.removedMass }));
+      const released = gold.releaseSources({ period });
+      const after = gold.sources.get(0);
+      assert.equal(released.primaryFine, before.remainingFine - after.remainingFine);
+      assert.equal(released.primaryCoarse, before.remainingCoarse - after.remainingCoarse);
+      fine += released.primaryFine; coarse += released.primaryCoarse;
+      const snapshot = gold.sources.snapshot();
+      const again = gold.releaseSources({ period });
+      assert.equal(again.primaryFine, 0); assert.equal(again.primaryCoarse, 0);
+      assert.deepEqual(gold.sources.snapshot(), snapshot);
+      assert.equal(sediment.totals().goldFine, fine);
+      assert.equal(sediment.totals().goldCoarse, coarse);
+      assert.equal(g.budgets.gold.sourceReleasedFine, fine);
+      assert.equal(g.budgets.gold.sourceReleasedCoarse, coarse);
+      state.depositPeriod({ period });
+      const balance = computeConservationBalance({ geology: g, gold, transport: state.transport,
+        initialTotals, initialSourceTotals });
+      assert.ok(balance.ok, JSON.stringify(balance.issues));
+      assert.ok(Math.abs(balance.balances.goldFine.residual) < 1e-9);
+      assert.ok(Math.abs(balance.balances.goldCoarse.residual) < 1e-9);
+      assert.ok(gold.validate().ok, JSON.stringify(gold.validate().issues));
+    }
+    assert.ok(Math.abs(gold.sources.get(0).releasedFine - 0.5) < 1e-9);
+    return { source: gold.sources.snapshot(), stored: stock(g), packets: state.transport.snapshot() };
+  }
+  assert.deepEqual(run(), run());
+});
+
 let known = 0, passed = 0, errors = 0, unexpectedPasses = 0;
 const selected = cases.filter(({ name }) => !filter || name.toLowerCase().includes(filter));
 if (!selected.length) throw new Error("aucun scénario sélectionné");
 for (const { name, expectedFailures, run } of selected) {
-  const mustPass = name.startsWith("C1-") || expectedConformant.has(name.split(" — ")[0]);
+  const mustPass = name.startsWith("C1-") || name.startsWith("C2-") || expectedConformant.has(name.split(" — ")[0]);
   try {
     run();
     passed++;
@@ -541,4 +769,7 @@ console.log(`\nM11A : ${known}/${selected.length} scénarios reproduits, ` +
 console.log(reproduce
   ? "Mode reproduction : XFAIL admis uniquement pour les signatures connues."
   : "Mode strict : tout invariant violé fait échouer la commande.");
+if (selected.some(({ name }) => name.startsWith("C2"))) {
+  console.log("C2 résidus maxima (m³, g) :", JSON.stringify(c2Residuals));
+}
 process.exitCode = errors || unexpectedPasses || (!reproduce && known) ? 1 : 0;

@@ -63,6 +63,7 @@ export class GoldSourceLedger {
         releasedCoarse: 0,
         initialVolume: 0,
         erodedVolume: 0,
+        erodedVolumeCompensation: 0,
       };
       this.sources.set(cell, source);
     }
@@ -78,36 +79,60 @@ export class GoldSourceLedger {
     validateCell(cell);
     validateNonNegative(bulkVolume, "bulkVolume");
     const source = this.sources.get(cell);
-    if (!source || bulkVolume <= TOLERANCE.volume) {
+    if (!source || bulkVolume === 0) {
       return { goldFine: 0, goldCoarse: 0 };
     }
 
+    // Old snapshots have no compensation. This is numerical state, not an
+    // additional material reservoir: consumed volume is high + compensation.
+    const compensation = source.erodedVolumeCompensation ?? 0;
+    validateReleaseSource(source, compensation);
     const availableVolume = Math.max(
       0,
-      source.initialVolume - source.erodedVolume
+      (source.initialVolume - source.erodedVolume) - compensation
     );
+    if (availableVolume === 0) return { goldFine: 0, goldCoarse: 0 };
+
     const eroded = Math.min(bulkVolume, availableVolume);
-    source.erodedVolume += eroded;
-    const fraction =
-      source.initialVolume > TOLERANCE.volume
-        ? Math.min(1, source.erodedVolume / source.initialVolume)
-        : 0;
+    let nextVolume, nextCompensation;
+    if (eroded === availableVolume) {
+      nextVolume = source.initialVolume;
+      nextCompensation = 0;
+    } else {
+      // Neumaier addition followed by normalization of the high/low pair.
+      const high = source.erodedVolume;
+      const sum = high + eroded;
+      const error = high >= eroded ? (high - sum) + eroded : (eroded - sum) + high;
+      const low = compensation + error;
+      nextVolume = sum + low;
+      nextCompensation = low - (nextVolume - sum);
+    }
+    let remainingVolume = (source.initialVolume - nextVolume) - nextCompensation;
+    if (remainingVolume <= 0) {
+      nextVolume = source.initialVolume;
+      nextCompensation = 0;
+      remainingVolume = 0;
+    }
+    const fraction = Math.max(0, Math.min(1,
+      nextVolume / source.initialVolume + nextCompensation / source.initialVolume
+    ));
+    const remainingFraction = remainingVolume / source.initialVolume;
+    const targetRemaining = (initial) => remainingVolume === 0 ? 0
+      // Avoid cancellation both near the beginning and near exhaustion.
+      : fraction < 0.5 ? initial - initial * fraction : initial * remainingFraction;
+    const fineBefore = source.remainingFine;
+    const coarseBefore = source.remainingCoarse;
+    const fineAfter = Math.min(fineBefore, Math.max(0, targetRemaining(source.initialFine)));
+    const coarseAfter = Math.min(coarseBefore, Math.max(0, targetRemaining(source.initialCoarse)));
+    const goldFine = fineBefore - fineAfter;
+    const goldCoarse = coarseBefore - coarseAfter;
 
-    const targetFine = source.initialFine * fraction;
-    const targetCoarse = source.initialCoarse * fraction;
-    const goldFine = Math.max(
-      0,
-      Math.min(source.remainingFine, targetFine - source.releasedFine)
-    );
-    const goldCoarse = Math.max(
-      0,
-      Math.min(source.remainingCoarse, targetCoarse - source.releasedCoarse)
-    );
-
-    source.releasedFine += goldFine;
-    source.releasedCoarse += goldCoarse;
-    source.remainingFine = Math.max(0, source.remainingFine - goldFine);
-    source.remainingCoarse = Math.max(0, source.remainingCoarse - goldCoarse);
+    source.erodedVolume = nextVolume;
+    source.erodedVolumeCompensation = nextCompensation;
+    source.remainingFine = fineAfter;
+    source.remainingCoarse = coarseAfter;
+    source.releasedFine = source.initialFine - fineAfter;
+    source.releasedCoarse = source.initialCoarse - coarseAfter;
     return { goldFine, goldCoarse };
   }
 
@@ -137,6 +162,7 @@ export class GoldSourceLedger {
       releasedCoarse: 0,
       initialVolume: 0,
       erodedVolume: 0,
+      erodedVolumeCompensation: 0,
     };
     for (const source of this.sources.values()) {
       totals.initialFine += source.initialFine;
@@ -147,6 +173,7 @@ export class GoldSourceLedger {
       totals.releasedCoarse += source.releasedCoarse;
       totals.initialVolume += source.initialVolume;
       totals.erodedVolume += source.erodedVolume;
+      totals.erodedVolumeCompensation += source.erodedVolumeCompensation ?? 0;
     }
     return totals;
   }
@@ -164,6 +191,11 @@ export class GoldSourceLedger {
   validate() {
     const issues = [];
     for (const source of this.sources.values()) {
+      try {
+        validateReleaseSource(source, source.erodedVolumeCompensation ?? 0);
+      } catch (error) {
+        issues.push({ cell: source.cell, type: "releaseState", message: error.message });
+      }
       for (const key of [
         "initialFine",
         "initialCoarse",
@@ -483,6 +515,22 @@ function isBedrockHollow(geology, cell) {
 
 function cloneSource(source) {
   return { ...source };
+}
+
+function validateReleaseSource(source, compensation) {
+  for (const key of ["initialVolume", "erodedVolume", "initialFine", "initialCoarse",
+    "remainingFine", "remainingCoarse", "releasedFine", "releasedCoarse"]) {
+    validateNonNegative(source[key], key);
+  }
+  if (!(source.initialVolume > 0) || !Number.isFinite(compensation)) {
+    throw new RangeError("volume support initial fini > 0 et compensation finie requis");
+  }
+  const available = (source.initialVolume - source.erodedVolume) - compensation;
+  if (available < 0 || source.erodedVolume + compensation < 0 ||
+      source.remainingFine > source.initialFine || source.remainingCoarse > source.initialCoarse ||
+      source.releasedFine > source.initialFine || source.releasedCoarse > source.initialCoarse) {
+    throw new RangeError("état de libération hors des stocks disponibles");
+  }
 }
 
 function clamp01(value) {

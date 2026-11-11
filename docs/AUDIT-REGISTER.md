@@ -72,7 +72,7 @@ remplacée et aucune correspondance avec les fiches non qualifiées n'est suppos
 | ID | Priorité | Description et contre-exemple | Fichiers concernés | État | Mission de correction | Test de non-régression |
 |---|---|---|---|---|---|---|
 | C1 | P1 | Retraits calculés avant arrondi Float32 du stock. Érosion : 1 000 retraits de 1,1e-6 m d'une strate de 64 m créent ~0,0176 m³ apparent, ~0,01232 m³ solide, ~32,65 kg, 0,0011 g fin et 0,0022 g grossier ; à 32 m, l'arrondi cause une perte. Prélèvement : 1 000 extractions de 4e-7 m³ sur 0,01 m² laissent inchangée une strate de 1 m contenant 1 000/2 000 g, mais déclarent 0,0004 m³ et 0,025/0,05 g retirés. | `src/v2/strataStore.js` (`erode`, `extract`), `src/v2/geologyState.js` | Corrigé M11B-2 — validé par l'utilisateur le 2026-11-11 | M11B-2 | `tests/regression-m11a.js` — C1-érosion et C1-prélèvement ; apparent, solide, masse, or fin/grossier |
-| C2 | P1 | Source de 1/2 g sur 1,6 m³ : une excavation unique libère 3 g ; 10 000 excavations du même support en petits volumes n'en libèrent aucun. Le substratum est réellement abaissé, mais les seuils de `release` empêchent le débit de la source. | `src/v2/goldCycle.js` (`GoldSourceLedger.release`), `src/v2/goldCycleState.js` | Reproduit — ouvert | À définir après validation de M11A | `tests/regression-m11a.js` — C2 ; géométrie/solide/masse contrôlés, comparaison des deux classes d'or |
+| C2 | P1 | Source de 1/2 g sur 1,6 m³ : une excavation unique libère 3 g ; 10 000 excavations du même support en petits volumes n'en libèrent aucun. Le substratum est réellement abaissé, mais les seuils de `release` empêchent le débit de la source. | `src/v2/goldCycle.js` (`GoldSourceLedger.release`), `src/v2/goldCycleState.js` | Corrigé M11C-2 — validé par l'utilisateur le 2026-11-11 | M11C-2 | `tests/regression-m11a.js` — C2 ; géométrie/solide/masse contrôlés, comparaison des deux classes d'or |
 | C3 | P1 | Concentration entre stocks Float32 : strate basale de 1 m avec 1 000/2 000 g, 100 strates supérieures de 1 cm avec 0,01/0,02 g chacune, piège de poids 1. Création ~0,000244146 g fin et perte ~0,003710948 g grossier. | `src/v2/goldCycle.js` (`concentrateGoldInTraps`), `src/v2/strataStore.js` (`adjustGold`) | Ouvert — scénario historique conforme après migration Float64 | À définir après validation de M11A | `tests/regression-m11a.js` — C3 ; bilan avant/après, volumes et masse inchangés |
 | C4 | P2 | 100 petits enregistrements de 1e-10 m³, 2,65e-7 kg et 5e-5 g de chaque classe sont sautés par M4, alors que `processedCount` avance. Après deux appels, aucun paquet ni stock accessible au prochain appel ; les valeurs subsistent seulement dans l'historique. | `src/v2/sedimentationState.js` (`_ingestSediment`, `hasMaterial`) | Reproduit — ouvert | À définir après validation de M11A | `tests/regression-m11a.js` — C4 ; matière ingérée + attente accessible sur deux appels, cinq métriques |
 | C5 | P2 | 16 libérations positives successives d'une source de 0,001 g fin et 0,0008 g grossier sont créditées au sédiment et aux budgets, mais ne produisent aucun `GOLD_RELEASE`. | `src/v2/goldCycleState.js` (`releaseSources`) | Reproduit — ouvert | À définir après validation de M11A | `tests/regression-m11a.js` — C5 ; sommes des événements comparées aux transferts des deux classes |
@@ -82,12 +82,14 @@ remplacée et aucune correspondance avec les fiches non qualifiées n'est suppos
 
 ```sh
 npm run test:regression:m11a -- --filter=C1  # strict C1 : 8 scénarios conformes
-npm run test:regression:m11a                # strict global : C2/C4/C5 échouent encore
-npm run test:reproduce:m11a                 # référence M11B-2 : 10 conformes + 3 XFAIL
+npm run test:regression:m11a -- --filter=C2  # strict C2 : 7 scénarios conformes
+npm run test:regression:m11a                # strict global : C4/C5 échouent encore
+npm run test:reproduce:m11a                 # référence M11C-2 : 17 conformes + 2 XFAIL
 ```
 
 La suite M11A initiale contient **7 scénarios pour 6 anomalies**. M11B-2 ajoute
-6 scénarios C1 : 13 scénarios au total, dont 8 pour C1. Elle est indépendante de la
+6 scénarios C1, puis M11C-2 ajoute 6 scénarios C2 : 19 scénarios au total,
+dont 8 pour C1 et 7 pour C2. Elle est indépendante de la
 suite historique (93 tests) et de M10A (4 tests), et n'est pas ajoutée à
 `npm run check`. Les tolérances de comparaison du test sont locales ; aucune
 tolérance physique n'est importée ou modifiée pour faire passer un scénario.
@@ -101,7 +103,8 @@ tolérance physique n'est importée ou modifiée pour faire passer un scénario.
 
 Une reproduction n'est ni une correction ni une validation scientifique. C1 a
 été corrigée puis validée par l'utilisateur le 2026-11-11 après non-régression.
-Les anomalies C2–C6 restent ouvertes ; les PASS historiques C3/C6 ne les ferment pas.
+C2 a été corrigée puis validée par l'utilisateur le 2026-11-11. Les anomalies
+C3–C6 restent ouvertes ; les PASS historiques C3/C6 ne les ferment pas.
 
 ## Évolution M11B-2 — correction C1, sans clôture de C2–C6
 
@@ -123,3 +126,25 @@ Les anomalies C2–C6 restent ouvertes ; les PASS historiques C3/C6 ne les ferme
   C2/C4/C5 encore présentes. Toute réapparition de C1, exception, signature différente
   ou disparition non documentée d'un échec attendu provoque le code 1. Un PASS
   historique C3/C6 n'est pas une clôture de ces anomalies.
+
+## Évolution M11C-2 — libération conservative de C2
+
+- Suppression des deux filtres volumétriques dans `GoldSourceLedger.release()` ;
+  prise en compte de tout apport positif fini et tout support initial positif fini.
+- Cumul compensé haute/basse avec état signé explicite, plafonnement au support,
+  cibles cumulées et débits réconciliés depuis les stocks réellement diminués.
+  L'épuisement vide les reliquats d'or ; zéro et appels ultérieurs sont sans effet.
+- Sept scénarios C2 stricts conformes : reproduction initiale inchangée, seuils
+  0,001 m³/petits supports, 1/1 000/1 600/10 000 opérations et partitions
+  irrégulières, épuisement, précision/instantanés, entrées invalides et périodes.
+  Aucune assertion ou tolérance existante n'est affaiblie.
+- Maximum mesuré : erreur de volume compensé 6,462e-14 m³ (oracle binaire exact),
+  bilan d'or crédité + restant 1,102e-13 g, cible 2e-15 g, écart entre partitions
+  nominalement équivalentes 6,939e-17 g. Pas de garantie d'identité bit à bit.
+- M11A exige désormais C1 et C2 conformes, garde C3/C6 conformes seulement sur
+  leurs scénarios historiques, et C4/C5 en XFAIL attendus. C3–C6 restent ouvertes.
+- Le filtre d'initialisation des sources pauvres, les seuils amont, M10B, C1,
+  les références legacy et les algorithmes C3–C6 ne sont pas modifiés.
+- L'état numérique est ajouté aux instantanés (champ optionnel ancien = zéro),
+  car nécessaire à une continuation déterministe ; aucun format de sauvegarde
+  complet ou binaire n'est modifié. Voir le contrat M6.
