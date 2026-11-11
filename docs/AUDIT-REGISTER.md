@@ -73,7 +73,7 @@ remplacée et aucune correspondance avec les fiches non qualifiées n'est suppos
 |---|---|---|---|---|---|---|
 | C1 | P1 | Retraits calculés avant arrondi Float32 du stock. Érosion : 1 000 retraits de 1,1e-6 m d'une strate de 64 m créent ~0,0176 m³ apparent, ~0,01232 m³ solide, ~32,65 kg, 0,0011 g fin et 0,0022 g grossier ; à 32 m, l'arrondi cause une perte. Prélèvement : 1 000 extractions de 4e-7 m³ sur 0,01 m² laissent inchangée une strate de 1 m contenant 1 000/2 000 g, mais déclarent 0,0004 m³ et 0,025/0,05 g retirés. | `src/v2/strataStore.js` (`erode`, `extract`), `src/v2/geologyState.js` | Corrigé M11B-2 — validé par l'utilisateur le 2026-11-11 | M11B-2 | `tests/regression-m11a.js` — C1-érosion et C1-prélèvement ; apparent, solide, masse, or fin/grossier |
 | C2 | P1 | Source de 1/2 g sur 1,6 m³ : une excavation unique libère 3 g ; 10 000 excavations du même support en petits volumes n'en libèrent aucun. Le substratum est réellement abaissé, mais les seuils de `release` empêchent le débit de la source. | `src/v2/goldCycle.js` (`GoldSourceLedger.release`), `src/v2/goldCycleState.js` | Corrigé M11C-2 — validé par l'utilisateur le 2026-11-11 | M11C-2 | `tests/regression-m11a.js` — C2 ; géométrie/solide/masse contrôlés, comparaison des deux classes d'or |
-| C3 | P1 | Concentration entre stocks Float32 : strate basale de 1 m avec 1 000/2 000 g, 100 strates supérieures de 1 cm avec 0,01/0,02 g chacune, piège de poids 1. Création ~0,000244146 g fin et perte ~0,003710948 g grossier. | `src/v2/goldCycle.js` (`concentrateGoldInTraps`), `src/v2/strataStore.js` (`adjustGold`) | Ouvert — scénario historique conforme après migration Float64 | À définir après validation de M11A | `tests/regression-m11a.js` — C3 ; bilan avant/après, volumes et masse inchangés |
+| C3 | P1 | Concentration entre stocks Float32 : strate basale de 1 m avec 1 000/2 000 g, 100 strates supérieures de 1 cm avec 0,01/0,02 g chacune, piège de poids 1. Création ~0,000244146 g fin et perte ~0,003710948 g grossier. | `src/v2/goldCycle.js` (`concentrateGoldInTraps`), `src/v2/strataStore.js` (`adjustGold`) | Corrigé M11D-2 — validé par l’utilisateur le 2026-11-11 | M11D-2 | `tests/regression-m11a.js` — C3 historique et huit scénarios C3 stricts, oracle binaire exact |
 | C4 | P2 | 100 petits enregistrements de 1e-10 m³, 2,65e-7 kg et 5e-5 g de chaque classe sont sautés par M4, alors que `processedCount` avance. Après deux appels, aucun paquet ni stock accessible au prochain appel ; les valeurs subsistent seulement dans l'historique. | `src/v2/sedimentationState.js` (`_ingestSediment`, `hasMaterial`) | Reproduit — ouvert | À définir après validation de M11A | `tests/regression-m11a.js` — C4 ; matière ingérée + attente accessible sur deux appels, cinq métriques |
 | C5 | P2 | 16 libérations positives successives d'une source de 0,001 g fin et 0,0008 g grossier sont créditées au sédiment et aux budgets, mais ne produisent aucun `GOLD_RELEASE`. | `src/v2/goldCycleState.js` (`releaseSources`) | Reproduit — ouvert | À définir après validation de M11A | `tests/regression-m11a.js` — C5 ; sommes des événements comparées aux transferts des deux classes |
 | C6 | P2 | Une masse d'or finie de 1e40 g devient infinie au stockage Float32 ; `GeologyState.validate()` accepte l'état. Les deux classes d'or sont testées séparément dans le scénario. | `src/v2/strataStore.js` (`push`), `src/v2/geologyState.js` (`validate`) | Ouvert — scénario historique conforme après migration Float64 | À définir après validation de M11A | `tests/regression-m11a.js` — C6 ; rejet explicite ou signalement des stocks non finis |
@@ -148,3 +148,31 @@ C3–C6 restent ouvertes ; les PASS historiques C3/C6 ne les ferment pas.
 - L'état numérique est ajouté aux instantanés (champ optionnel ancien = zéro),
   car nécessaire à une continuation déterministe ; aucun format de sauvegarde
   complet ou binaire n'est modifié. Voir le contrat M6.
+
+## Évolution M11D-2 — concentration conservative de C3
+
+M11D-1 retrouve C3 en Float64 : avec un receveur de 2^44 g et un donneur de
+1/1024 g par classe, le débit de 0,000244140625 g fin et 0,0005859375 g grossier
+n'entraîne aucun crédit. Le scénario historique seul ne permettait pas de fermer
+l'anomalie. Les nombreuses contributions et répétitions peuvent aussi créer de
+l'or ; les validations fondées sur de grandes sommes peuvent masquer ces écarts.
+
+M11D-2 prépare un montant sur grille binaire commune, puis exige l'égalité exacte
+des deux différences réelles avant écriture. Sinon l'or reste chez le donneur.
+Aucun reliquat n'est créé. Les événements de concentration et cumuls utilisent
+les mouvements acceptés. Le contrat et ses refus conservatifs sont décrits dans
+`docs/V2-GOLD-CYCLE-M6.md`. Aucun seuil général n'est modifié.
+
+C3 est corrigée dans le domaine couvert, **validée par l’utilisateur le 2026-11-11**.
+C4 et C5 restent ouvertes et reproduites ; C6 reste explicitement ouverte malgré
+son scénario historique conforme. Les assertions historiques ne sont pas affaiblies.
+
+Validation M11D-2 : C3 9/9 strict, C1 8/8, C2 7/7, historiques 93/93,
+M10A 4/4. M11A adaptée : 25 conformes + 2 XFAIL C4/C5, aucune erreur inattendue
+ni XPASS. Résidus locaux/globaux C3 exactement nuls avec l'oracle binaire ;
+écart maximal des résumés mesuré dans ces scénarios : 0 g. Ces observations
+ne suppriment pas les limites générales des cumuls Number ni la nécessité de
+validation humaine. Aucun algorithme C4–C6 ni tolérance générale modifié.
+
+Finalisation M11D-2 : validation humaine reçue le 2026-11-11 ; commit et
+publication autorisés après relance conforme des contrôles. C4–C6 restent ouvertes.

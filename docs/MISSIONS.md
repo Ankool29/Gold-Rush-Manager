@@ -929,3 +929,66 @@ propre. Toute anomalie inattendue impose l'arrêt sans publication.
 7. Ne brancher V2 sur `pipeline.js` qu'après validation explicite ; préparer
    ensuite le système de connaissance du joueur (lecture seule via
    `getColumn()`).
+
+## GEO-02R / M11D-2 — Correction conservative de C3
+
+Statut : correction validée par l’utilisateur le 2026-11-11 ; publication
+autorisée après vérifications finales.
+Base : `aede55716aa81bc77daf930eeb8df6b2bea62c45`, branche master.
+
+### Plan et périmètre
+
+- Objectif : débits réels = crédits réels pour chaque transfert et classe d'or.
+- Fichiers : `src/v2/goldCycle.js`, `tests/regression-m11a.js`, registre d'audit,
+  présent suivi et contrat `docs/V2-GOLD-CYCLE-M6.md`.
+- Protégés : legacy/références, pipeline, tolérances, C1/C2 et algorithmes C4–C6.
+- Acceptation : oracle binaire exact local/global, événements et cumuls cohérents,
+  stocks finis non négatifs, déterminisme ; C1 8/8, C2 7/7, historiques 93/93,
+  M10A 4/4, reproduction avec seulement C4/C5 en échec attendu ; rapports restaurés.
+
+### Faisabilité et solution
+
+Une réconciliation après écriture ne garantit pas la conservation. La solution
+retenue prépare un montant arrondi vers le bas sur une grille commune, puis
+contrôle les deux différences par transformation sans erreur avant écriture.
+Les classes sont indépendantes ; les crédits utilisent le receveur mis à jour.
+Les demandes impossibles restent dans le donneur. Un reliquat explicite aurait
+nécessité inventaire et sauvegarde supplémentaires sans nécessité pour les
+invariants ; il n'est pas introduit. Aucun transfert maximal n'est garanti.
+
+### Tests et limites
+
+Huit nouveaux scénarios C3, en plus de l'historique : minimal M11D-1, sens inverse,
+classes indépendantes, 10 000 donneurs, 25 répétitions sur 1 000 donneurs,
+binades/extrêmes, bilan global quatre cellules, déterminisme. L'oracle BigInt
+indépendant vérifie chaque paire d'écritures et les stocks globaux exactement.
+Les événements et cumuls sont comparés aux transferts acceptés ; les résumés
+Number conservent leurs limites usuelles de sommation. C4/C5 restent des XFAIL
+attendus et C6 reste ouverte. Aucun changement de format de sauvegarde.
+
+Coût supplémentaire constant par transfert, aucun état persistant ajouté ;
+Android non mesuré. Aux limites numériques, certaines concentrations sont
+réduites ou refusées, l'or restant disponible dans sa strate donneuse.
+Aucun commit/push avant validation humaine.
+
+### Résultats de validation M11D-2
+
+- C3 strict : 9/9 (historique + huit nouveaux scénarios), incluant 100 paires
+  pseudo-aléatoires déterministes supplémentaires dans le scénario de précision.
+- C1 strict : 8/8 ; C2 strict : 7/7 ; M10A : 4/4.
+- `npm run check` : 93/93. Premier lancement limité à 92/93 par EPERM sur le
+  sous-processus du diagnostic ; relance autorisée réussie, sans changement de code.
+- Reproduction M11A : 25 conformes, 2 XFAIL attendus (C4/C5), zéro erreur ou XPASS.
+- Bilans physiques C3 : résidus exactement nuls en unités binaires pour les deux
+  classes ; écart maximal des résumés par rapport à l'oracle : 0 g dans ces cas.
+- Géométrie et témoins inchangés ; événements/cumuls cohérents et déterminisme testé.
+- Rapport `audit/audit-report.json` restauré ; `git diff --check` propre.
+- C3 validée par l’utilisateur le 2026-11-11 ; C4–C6 restent ouvertes.
+  Publication autorisée après vérifications finales.
+
+### Finalisation M11D-2
+
+Validation humaine reçue le 2026-11-11. Commit autorisé :
+`GEO-02R M11D-2 - Conservation transferts or C3`, puis publication sur
+`origin master` après vérification des cinq fichiers, des tests et de la
+restauration des rapports. C4, C5 et C6 restent ouvertes.

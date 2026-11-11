@@ -17,8 +17,8 @@ const filter = filterArg?.slice("--filter=".length).toLowerCase();
 if (args.some((arg) => arg !== "--expect-known-failures" && !arg.startsWith("--filter="))) {
   throw new Error("option inconnue (options : --expect-known-failures, --filter=<texte>)");
 }
-// These are observed outcomes, not anomaly closures. C3/C6 no longer fail on
-// their original fixtures after the shared Float64 migration in M11B-2.
+// C1/C2/C3 must pass, including the exact binary C3 regressions. C6 only
+// passes its historical fixture after Float64; that anomaly remains open.
 const expectedConformant = new Set(["C1-érosion", "C1-prélèvement", "C2", "C3", "C6"]);
 const METRICS = ["bulkVolume", "solidVolume", "mass", "goldFine", "goldCoarse"];
 const cases = [];
@@ -732,11 +732,155 @@ test("C2-périodes — roche, sédiments, budgets et bilan global", [], () => {
   assert.deepEqual(run(), run());
 });
 
+// M11D-2: exact binary oracle, independent of the production grid/TwoSum.
+const c3Residuals = { stock: 0, reported: 0 };
+function concentrationCase({ baseFine = 1, baseCoarse = 1, fine = 0.01,
+  coarse = 0.02, donors = 1, repeats = 1, weight = 1, options = {} } = {}) {
+  const g = world();
+  deposit(g, 1, baseFine, baseCoarse);
+  for (let i = 0; i < donors; i++) deposit(g, 0.01, fine, coarse);
+  const gold = new GoldCycleState({ geology: g });
+  const initial = g.strata.column(0);
+  const sum = (rows, key) => rows.reduce((a, r) => a + binaryUnits(r[key]), 0n);
+  const geometry = (rows) => rows.map(({ thickness, porosity, litho }) =>
+    ({ thickness, porosity, litho }));
+  let pending = null, transfer = { goldFine: 0n, goldCoarse: 0n };
+  const adjust = g.adjustGold.bind(g);
+  g.adjustGold = (cell, eventId, df, dc) => {
+    const before = g.strata.column(cell).find((r) => r.eventId === eventId);
+    const after = adjust(cell, eventId, df, dc);
+    if (df < 0 || dc < 0) {
+      assert.equal(pending, null);
+      pending = { goldFine: binaryUnits(before.goldFine) - binaryUnits(after.goldFine),
+        goldCoarse: binaryUnits(before.goldCoarse) - binaryUnits(after.goldCoarse) };
+      assert.equal(pending.goldFine, binaryUnits(-df));
+      assert.equal(pending.goldCoarse, binaryUnits(-dc));
+      for (const [key, fraction] of [["goldFine", options.fineTransferFraction ?? 0.25],
+        ["goldCoarse", options.coarseTransferFraction ?? 0.6]]) {
+        const demand = Math.min(before[key], before[key] * fraction * weight);
+        assert.ok(pending[key] >= 0n && pending[key] <= binaryUnits(demand));
+      }
+    } else {
+      assert.ok(pending);
+      for (const key of ["goldFine", "goldCoarse"]) {
+        assert.equal(binaryUnits(after[key]) - binaryUnits(before[key]), pending[key]);
+        transfer[key] += pending[key];
+      }
+      pending = null;
+    }
+    assert.ok(after.goldFine >= 0 && Number.isFinite(after.goldFine));
+    assert.ok(after.goldCoarse >= 0 && Number.isFinite(after.goldCoarse));
+    return after;
+  };
+  let totalFine = 0, totalCoarse = 0;
+  const outputs = [];
+  for (let period = 0; period < repeats; period++) {
+    const before = g.strata.column(0);
+    transfer = { goldFine: 0n, goldCoarse: 0n };
+    const r = gold.applyTrapConcentration({ period, traps: [{ cell: 0, weight }], options });
+    const after = g.strata.column(0);
+    assert.equal(pending, null);
+    assert.deepEqual(geometry(after), geometry(before));
+    for (const [key, field] of [["goldFine", "movedFine"], ["goldCoarse", "movedCoarse"]]) {
+      const residual = sum(after, key) - sum(before, key);
+      c3Residuals.stock = Math.max(c3Residuals.stock, Math.abs(unitsNumber(residual)));
+      assert.equal(residual, 0n, `bilan exact local ${key}`);
+      assert.equal(sum(after, key), sum(initial, key), `bilan exact cumulé ${key}`);
+      const error = Math.abs(unitsNumber(binaryUnits(r[field]) - transfer[key]));
+      c3Residuals.reported = Math.max(c3Residuals.reported, error);
+      // Summaries remain Number sums, bounded here by their rounding scale.
+      assert.ok(error <= Number.EPSILON * Math.max(1, r[field]) * donors);
+    }
+    if (r.movedFine > 0 || r.movedCoarse > 0) {
+      const event = g.events.get(r.eventId);
+      assert.equal(event.movedFine, r.movedFine);
+      assert.equal(event.movedCoarse, r.movedCoarse);
+      assert.deepEqual(event.cells, [0]);
+    } else { assert.equal(r.eventId, null); assert.deepEqual(r.cells, []); }
+    totalFine += r.movedFine; totalCoarse += r.movedCoarse;
+    assert.equal(gold.concentrated.fine, totalFine);
+    assert.equal(gold.concentrated.coarse, totalCoarse);
+    outputs.push(r);
+  }
+  return { rows: g.strata.column(0), outputs, initial };
+}
+
+test("C3-minimal — petits crédits impossibles", [], () => {
+  const r = concentrationCase({ baseFine: 2 ** 44, baseCoarse: 2 ** 44,
+    fine: 1 / 1024, coarse: 1 / 1024 });
+  assert.deepEqual(r.rows, r.initial);
+  assert.equal(r.outputs[0].movedFine, 0);
+  assert.equal(r.outputs[0].movedCoarse, 0);
+});
+test("C3-inverse — petit receveur et grands donneurs", [], () => {
+  const r = concentrationCase({ fine: 2 ** 44, coarse: 2 ** 44, weight: 0.05 });
+  assert.ok(r.outputs[0].movedFine > 0 && r.outputs[0].movedCoarse > 0);
+});
+test("C3-classes — fin et grossier indépendants", [], () => {
+  for (const values of [{ fine: 1, coarse: 0 }, { fine: 0, coarse: 1 }]) {
+    const r = concentrationCase({ baseFine: 0, baseCoarse: 0, ...values });
+    assert.ok(values.fine ? r.outputs[0].movedFine > 0 : r.outputs[0].movedCoarse > 0);
+  }
+  const r = concentrationCase({ baseFine: 2 ** 44, baseCoarse: 0,
+    fine: 1 / 1024, coarse: 1 });
+  assert.equal(r.outputs[0].movedFine, 0);
+  assert.ok(r.outputs[0].movedCoarse > 0);
+});
+test("C3-nombreux — dix mille petites strates", [], () => {
+  concentrationCase({ baseFine: 1e9, baseCoarse: 1e9, donors: 10000 });
+});
+test("C3-répétitions — bilans locaux et cumulés", [], () => {
+  concentrationCase({ baseFine: 1e9, baseCoarse: 1e9, donors: 1000, repeats: 25 });
+});
+test("C3-précision — binades, extrêmes et mouvement sous seuil", [], () => {
+  for (const base of [0, Number.MIN_VALUE, 1, 2 ** 44, 1e100, Number.MAX_VALUE]) {
+    for (const fine of [0.00044, 0.01, 1, 2 ** 44, 1e100]) {
+      concentrationCase({ baseFine: base, baseCoarse: base, fine, coarse: fine });
+    }
+  }
+  // Seeded arithmetic sweep over widely separated binades, with no production PRNG.
+  let seed = 314159;
+  const random = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 2 ** 32; };
+  for (let i = 0; i < 100; i++) {
+    const value = () => (1 + random()) * 2 ** Math.floor(random() * 800 - 400);
+    concentrationCase({ baseFine: value(), baseCoarse: value(),
+      fine: value(), coarse: value(), weight: 0.05 + random() * 0.95 });
+  }
+  // The requested amount exceeds the existing selection threshold; its
+  // conservative quantization falls below it and must still have an event.
+  const r = concentrationCase({ baseFine: 2 ** 38, fine: 0.00044, coarse: 0 });
+  assert.ok(r.outputs[0].movedFine > 0 && r.outputs[0].movedFine < 0.0001);
+  const edge = concentrationCase({ baseFine: 2 - 2 ** -52, fine: 1, coarse: 0 });
+  assert.equal(edge.outputs[0].movedFine, 0, "binade incompatible: ne rien écrire");
+});
+test("C3-global — plusieurs cellules et témoins", [], () => {
+  const g = new GeologyState({ size: 2, cellMeters: 4, bedrockTop: [1000,1000,1000,1000] });
+  for (let cell = 0; cell < 4; cell++) {
+    for (const [thickness, f] of [[1, cell === 0 ? 2 ** 44 : 1],
+      [0.01, cell === 0 ? 1 / 1024 : 2 ** 44]]) {
+      g.addDeposit(cell, { period: 0, process: PROCESS.CHANNEL, litho: LITHO.GRAVEL,
+        thickness, porosity: 0.3, goldFine: f, goldCoarse: f });
+    }
+  }
+  const read = () => Array.from({ length: 4 }, (_, c) => g.strata.column(c));
+  const sum = (columns, key) => columns.flat().reduce((s, r) => s + binaryUnits(r[key]), 0n);
+  const before = read();
+  concentrateGoldInTraps({ geology: g, traps: [{cell: 0, weight: 1}, {cell: 1, weight: 0.05}], period: 0 });
+  const after = read();
+  for (const key of ["goldFine", "goldCoarse"]) assert.equal(sum(after,key), sum(before,key));
+  assert.deepEqual(after.slice(2), before.slice(2));
+});
+test("C3-déterminisme — transactions répétables", [], () => {
+  const config = { baseFine: 1e9, baseCoarse: 2e9, donors: 100, repeats: 10 };
+  assert.deepEqual(concentrationCase(config), concentrationCase(config));
+});
+
 let known = 0, passed = 0, errors = 0, unexpectedPasses = 0;
 const selected = cases.filter(({ name }) => !filter || name.toLowerCase().includes(filter));
 if (!selected.length) throw new Error("aucun scénario sélectionné");
 for (const { name, expectedFailures, run } of selected) {
-  const mustPass = name.startsWith("C1-") || name.startsWith("C2-") || expectedConformant.has(name.split(" — ")[0]);
+  const mustPass = name.startsWith("C1-") || name.startsWith("C2-") || name.startsWith("C3-") || expectedConformant.has(name.split(" — ")[0]);
   try {
     run();
     passed++;
@@ -744,7 +888,7 @@ for (const { name, expectedFailures, run } of selected) {
       unexpectedPasses++;
       console.error(`XPASS ${name} — comportement corrigé ; référence M11A à réexaminer`);
     } else {
-      const incidental = name.startsWith("C3 ") || name.startsWith("C6 ");
+      const incidental = name.startsWith("C6 ");
       console.log(`PASS ${name}` + (incidental
         ? " — scénario conforme après Float64 ; anomalie toujours ouverte" : ""));
     }
@@ -772,4 +916,5 @@ console.log(reproduce
 if (selected.some(({ name }) => name.startsWith("C2"))) {
   console.log("C2 résidus maxima (m³, g) :", JSON.stringify(c2Residuals));
 }
+if (selected.some(({ name }) => name.startsWith("C3"))) console.log("C3 résidus maxima (g) :", JSON.stringify(c3Residuals));
 process.exitCode = errors || unexpectedPasses || (!reproduce && known) ? 1 : 0;

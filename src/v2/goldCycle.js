@@ -396,6 +396,38 @@ export function classifyGoldTraps({
   return traps;
 }
 
+// A transfer is committed only if BOTH exact real differences equal amount.
+// TwoSum recovers the rounding residual of a subtraction (no tolerance).
+function exactDifferenceEquals(a, b, amount) {
+  const high = a - b;
+  const virtual = high - a;
+  const low = (a - (high - virtual)) + (-b - virtual);
+  return high === amount && low === 0;
+}
+
+function conservativeTrapTransfer(donor, receiver, requested) {
+  if (![donor, receiver, requested].every(Number.isFinite) ||
+      donor < 0 || receiver < 0 || requested < 0) {
+    throw new RangeError("stocks et demande de concentration doivent être finis >= 0");
+  }
+  const limit = Math.min(donor, requested);
+  if (!(limit > 0)) return 0;
+  const upper = receiver + limit;
+  if (!Number.isFinite(upper)) return 0;
+  // A power-of-two grid at least as coarse as either stock's spacing.
+  // log2 can round up at a binade boundary: this is conservative, and the
+  // exact checks below remain authoritative. Subnormal spacing is 2^-1074.
+  const quantum = 2 ** Math.max(-1074, Math.floor(Math.log2(Math.max(donor, upper))) - 52);
+  const amount = Math.floor(limit / quantum) * quantum;
+  if (!(amount > 0) || amount > limit) return 0;
+  const nextDonor = donor - amount;
+  const nextReceiver = receiver + amount;
+  if (nextDonor < 0 || !Number.isFinite(nextReceiver) ||
+      !exactDifferenceEquals(donor, nextDonor, amount) ||
+      !exactDifferenceEquals(nextReceiver, receiver, amount)) return 0;
+  return amount;
+}
+
 export function concentrateGoldInTraps({
   geology,
   traps,
@@ -421,7 +453,7 @@ export function concentrateGoldInTraps({
     if (!(weight >= config.minTrapWeight)) continue;
 
     const column = geology.getColumn(trap.cell);
-    const trapStratum = selectTrapStratum(column, config);
+    let trapStratum = selectTrapStratum(column, config);
     if (!trapStratum) continue;
 
     const donors = column.strata.filter(
@@ -442,16 +474,21 @@ export function concentrateGoldInTraps({
         donor.goldCoarse * config.coarseTransferFraction * weight
       );
       if (fine <= TOLERANCE.gold && coarse <= TOLERANCE.gold) continue;
-      geology.adjustGold(trap.cell, donor.eventId, -fine, -coarse);
-      geology.adjustGold(trap.cell, trapStratum.eventId, fine, coarse);
-      movedFine += fine;
-      movedCoarse += coarse;
+      // Plan both classes before either stock is written. No hidden remainder:
+      // unrepresentable gold stays in its donor, available on later calls.
+      const actualFine = conservativeTrapTransfer(donor.goldFine, trapStratum.goldFine, fine);
+      const actualCoarse = conservativeTrapTransfer(donor.goldCoarse, trapStratum.goldCoarse, coarse);
+      if (!(actualFine > 0 || actualCoarse > 0)) continue;
+      geology.adjustGold(trap.cell, donor.eventId, -actualFine, -actualCoarse);
+      trapStratum = geology.adjustGold(trap.cell, trapStratum.eventId, actualFine, actualCoarse);
+      movedFine += actualFine;
+      movedCoarse += actualCoarse;
       movedCells.add(trap.cell);
     }
   }
 
   let eventId = null;
-  if (movedFine > TOLERANCE.gold || movedCoarse > TOLERANCE.gold) {
+  if (movedFine > 0 || movedCoarse > 0) {
     const event = geology.events.add({
       type: EVENT_TYPE.GOLD_CONCENTRATION,
       period,

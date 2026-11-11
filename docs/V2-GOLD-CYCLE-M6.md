@@ -363,3 +363,58 @@ git checkout -- audit/audit-report.json
 - Les poids de pièges sont des hypothèses de conception, pas des mesures.
 - M6 n'est pas branché sur la génération V2 ; M7 reste à faire.
 - Aucune validation scientifique ou de terrain.
+
+## Concentration conservative — M11D-2
+
+Le périmètre est uniquement `concentrateGoldInTraps`, après M11B-2 (stocks
+Float64) et M11C-2 (sources). Les seuils de sélection et fractions physiques
+restent inchangés ; C4, C5 et C6 ne sont pas corrigées par cette mission.
+
+### Contrat numérique
+
+Pour chaque donneur et chaque classe d'or, une transaction est préparée sans
+écriture. La demande est arrondie vers le bas sur une grille puissance de deux
+au moins aussi grossière que l'espacement des deux stocks. Les différences
+avant/après proposées sont ensuite vérifiées par une transformation sans erreur
+(TwoSum appliqué à la soustraction) : partie principale égale au montant,
+résidu exactement nul. Ce contrôle est obligatoire : la grille seule ne suffit
+pas lors du franchissement d'une frontière de binade.
+
+Seuls les montants finis, positifs, inférieurs ou égaux à la demande et au stock,
+avec débit réel = crédit réel **exactement**, sont appliqués. Les deux classes
+sont préparées avant écriture ; elles peuvent avoir des résultats différents.
+Les stocks ne deviennent ni négatifs ni infinis. Le receveur courant est repris
+après chaque transaction ; les instantanés initiaux ne servent pas aux crédits
+suivants. Les événements et cumuls utilisent les montants effectivement acceptés.
+Tout mouvement accepté produit un événement, même si sa quantification le fait
+passer sous le seuil de sélection. Un appel sans mouvement ne produit aucun
+événement. Les cumuls restent des additions Number, avec leur arrondi habituel ;
+ils ne constituent pas un réservoir physique ni un oracle de conservation exacte.
+
+### Mouvements non exécutés
+
+Si le montant commun proposé est nul, déborde ou échoue au contrôle exact,
+aucun mouvement de cette classe n'est effectué. L'or reste physiquement chez le
+donneur, sans reliquat caché, crédit différé ou modification de sauvegarde.
+L'algorithme ne recherche pas le transfert maximal représentable : il peut
+refuser un mouvement pour lequel une recherche plus complexe trouverait une
+solution. Une petite contribution devant un très grand receveur peut rester
+bloquée sur tous les appels suivants. C'est une limite explicite de résolution,
+pas une disparition d'or. Les fractions transférées peuvent donc être légèrement
+réduites, ou nulles aux limites numériques. Le scénario minimal M11D-1 devient
+une absence de mouvement (stock basal 2^44 g, donneur 1/1024 g par classe).
+
+### Choix et coût
+
+Une représentation avec reliquat permettrait de différer les crédits mais
+exigerait un nouvel état physique/numerique, ses inventaires, sa provenance et
+sa sauvegarde. Elle n'est pas retenue : les invariants sont satisfaits sans cela.
+Le contrôle ajoute un coût constant par classe et donneur, sans BigInt en
+production, dépendance ou tableau persistant. L'ordre de traitement reste
+identique et déterministe. Les recherches existantes des strates restent le
+coût dominant sur les grandes colonnes. Android n'a pas été mesuré ; aucune
+garantie comparative de temps ou de mémoire globale n'est avancée.
+
+Les tests utilisent un oracle indépendant BigInt sur les valeurs Float64
+stockées, avec égalité exacte des bilans locaux et globaux par classe, contrôle
+des écritures appariées, événements, cumuls, géométrie et cellules témoins.
