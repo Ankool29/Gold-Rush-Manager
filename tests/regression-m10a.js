@@ -1,0 +1,282 @@
+import assert from "node:assert/strict";
+import {
+  EROSION_MECHANISM,
+  GRAIN_CLASS,
+  GeologyState,
+  GoldCycleState,
+  LITHO,
+  MATERIAL,
+  PROCESS,
+  SedimentLedger,
+  SedimentTransportLedger,
+  StrataStore,
+  TRANSPORT_MODE,
+  routeSediment,
+} from "../src/v2/index.js";
+
+const EXACT = 1e-9;
+const results = [];
+
+function test(name, fn) {
+  try {
+    fn();
+    results.push({ name, ok: true });
+  } catch (error) {
+    results.push({ name, ok: false, error });
+  }
+}
+
+function expectReproduced(label, checks) {
+  const failures = checks.filter(
+    ({ actual, expected, tolerance = EXACT }) =>
+      Math.abs(actual - expected) > tolerance
+  );
+  if (failures.length > 0) {
+    const details = failures
+      .map(
+        ({ label: checkLabel, actual, expected, tolerance = EXACT }) =>
+          `  - ${checkLabel}: attendu ${expected}, obtenu ${actual}, écart ${Math.abs(
+            actual - expected
+          )} (tolérance ${tolerance})`
+      )
+      .join("\n");
+    assert.fail(`${label} non conforme:\n${details}`);
+  }
+}
+
+test("P1-01 — un dépôt sous TOLERANCE.volume crée du volume solide", () => {
+  const geology = new GeologyState({
+    size: 1,
+    cellMeters: 4,
+    bedrockTop: Float32Array.of(100),
+  });
+  const hydrology = {
+    size: 1,
+    cellCount: 1,
+    cellMeters: 4,
+    cellArea: 16,
+    down: Int32Array.of(-1),
+    filled: Float32Array.of(100),
+    discharge: Float32Array.of(0),
+    outlets: [],
+  };
+  const transport = new SedimentTransportLedger();
+  transport.push({
+    sourceEventId: 1,
+    sourcePeriod: 1,
+    sourceCell: 0,
+    currentCell: 0,
+    origin: MATERIAL.SEDIMENT,
+    process: PROCESS.CHANNEL,
+    litho: LITHO.SILT,
+    grainClass: GRAIN_CLASS.SILT,
+    mechanism: EROSION_MECHANISM.VERTICAL,
+    transportMode: TRANSPORT_MODE.SUSPENSION,
+    initial: {
+      bulkVolume: 0.0005,
+      solidVolume: 0.0003,
+      mass: 0.795,
+      goldFine: 0,
+      goldCoarse: 0,
+    },
+  });
+
+  const routing = routeSediment({
+    geology,
+    hydrology,
+    transport,
+    period: 1,
+  });
+  assert.equal(routing.deposits.length, 1, "le paquet doit être déposé");
+  const deposit = routing.deposits[0];
+  geology.addDeposit(0, { ...deposit, period: 1 });
+
+  const storedSolidVolume = geology.totals().solidVolume;
+  expectReproduced("P1-01 création de volume solide", [
+    {
+      label: "porosité du dépôt",
+      actual: deposit.porosity,
+      expected: 0.4,
+    },
+    {
+      label: "volume solide stocké",
+      actual: storedSolidVolume,
+      expected: deposit.solidVolume,
+    },
+    {
+      label: "volume solide créé",
+      actual: storedSolidVolume - deposit.solidVolume,
+      expected: 0,
+    },
+  ]);
+});
+
+test("P1-02a — une libération d'or sous TOLERANCE.gold disparaît", () => {
+  const geology = new GeologyState({
+    size: 1,
+    cellMeters: 4,
+    bedrockTop: Float32Array.of(100),
+  });
+  const sediment = new SedimentLedger();
+  for (let index = 0; index < 16; index++) {
+    sediment.push({
+      eventId: index + 1,
+      period: 1,
+      cell: 0,
+      origin: MATERIAL.BEDROCK,
+      process: PROCESS.ROCK,
+      litho: LITHO.BEDROCK,
+      grainClass: GRAIN_CLASS.ROCK,
+      mechanism: EROSION_MECHANISM.VERTICAL,
+      bulkVolume: 1,
+      solidVolume: 1,
+      mass: 2700,
+      goldFine: 0,
+      goldCoarse: 0,
+    });
+  }
+  const gold = new GoldCycleState({
+    geology,
+    sediment,
+    sources: [{ cell: 0, goldFine: 0.001, goldCoarse: 0, thickness: 1 }],
+  });
+
+  const release = gold.releaseSources({ period: 1 });
+  const source = gold.getSources().get(0);
+  const sedimentGold = sediment.totals().goldFine;
+  const expectedPerRecord = 0.001 / 16;
+
+  expectReproduced("P1-02a disparition d'or libéré", [
+    {
+      label: "or libéré déclaré",
+      actual: release.primaryFine,
+      expected: 0.001,
+    },
+    {
+      label: "or ajouté aux sédiments",
+      actual: sedimentGold,
+      expected: 0.001,
+    },
+    {
+      label: "or restant dans la source",
+      actual: source.remainingFine,
+      expected: 0,
+    },
+    {
+      label: "or par enregistrement",
+      actual: sediment.record(0).goldFine,
+      expected: expectedPerRecord,
+    },
+  ]);
+});
+
+test("P1-02b — une strate fine érodée perd son or sans le déclarer", () => {
+  const store = new StrataStore({ size: 1, cellMeters: 4 });
+  store.push(0, {
+    eventId: 1,
+    period: 1,
+    process: PROCESS.CHANNEL,
+    litho: LITHO.SAND,
+    thickness: 5e-7,
+    porosity: 0.3,
+    goldFine: 1,
+    goldCoarse: 0,
+  });
+  const goldBefore = store.totalGold(0);
+  const result = store.erode(0, 1);
+
+  expectReproduced("P1-02b disparition d'or d'une strate fine", [
+    {
+      label: "or avant érosion",
+      actual: goldBefore,
+      expected: 1,
+    },
+    {
+      label: "or retiré déclaré",
+      actual: result.removedGoldFine,
+      expected: 1,
+    },
+    {
+      label: "épaisseur retirée déclarée",
+      actual: result.removedThickness,
+      expected: 5e-7,
+    },
+    {
+      label: "strate retirée déclarée",
+      actual: result.removedStrata.length,
+      expected: 1,
+    },
+    {
+      label: "or restant après érosion",
+      actual: store.totalGold(0),
+      expected: 0,
+    },
+  ]);
+});
+
+test("P1-03 — l'érosion de roche mère est comptée sans abaissement du bedrock", () => {
+  const geology = new GeologyState({
+    size: 1,
+    cellMeters: 4,
+    bedrockTop: Float32Array.of(1000),
+  });
+  const beforeTop = geology.bedrockTop[0];
+  const beforeSurface = geology.surface[0];
+  const requestedThickness = 0.00001;
+  const steps = 1000;
+
+  for (let index = 0; index < steps; index++) {
+    geology.erodeBedrock(0, requestedThickness, { period: 1 });
+  }
+
+  const expectedLowering = requestedThickness * steps;
+  const expectedVolume = expectedLowering * geology.cellArea;
+  const actualLowering = beforeTop - geology.bedrockTop[0];
+  const actualSurfaceLowering = beforeSurface - geology.surface[0];
+  const declaredVolume = geology.budgets.bedrock.erodedBulkVolume;
+
+  expectReproduced("P1-03 érosion sans abaissement", [
+    {
+      label: "abaissement du bedrock",
+      actual: actualLowering,
+      expected: expectedLowering,
+    },
+    {
+      label: "abaissement de la surface",
+      actual: actualSurfaceLowering,
+      expected: expectedLowering,
+    },
+    {
+      label: "volume géométrique érodé",
+      actual: actualLowering * geology.cellArea,
+      expected: expectedVolume,
+    },
+    {
+      label: "volume déclaré",
+      actual: declaredVolume,
+      expected: expectedVolume,
+    },
+    {
+      label: "volume déclaré sans abaissement",
+      actual: declaredVolume - actualLowering * geology.cellArea,
+      expected: 0,
+    },
+  ]);
+});
+
+for (const result of results) {
+  if (result.ok) {
+    console.log(`OK   ${result.name}`);
+  } else {
+    console.log(`FAIL ${result.name}`);
+    console.log(result.error.message);
+  }
+}
+
+const failures = results.filter((result) => !result.ok).length;
+console.log(
+  `\n${results.length - failures}/${results.length} reproductions conformes`
+);
+if (failures > 0) {
+  process.exitCode = 1;
+}

@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "test": "node tests/run_tests.js",
+    "test:regression:m10a": "node tests/regression-m10a.js",
     "start": "python3 -m http.server 8080",
     "diagnose:v2": "node tools/diagnose-v2.js",
     "benchmark:v2": "node tools/benchmark-v2.js",

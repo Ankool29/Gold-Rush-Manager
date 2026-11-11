@@ -537,6 +537,22 @@ intactes. Aucun commit effectué.
   registre ne qualifie pas encore les 13 anomalies ; aucune correction d'audit
   n'est incluse dans M9.
 
+## GÉO-02M / M10A — Reproduction des anomalies P1-01 à P1-03
+
+**Statut** : reproductions terminées, anomalies ouvertes. Aucun algorithme ni
+tolérance physique modifié ; références legacy intactes. Aucun commit effectué.
+
+- `docs/AUDIT-REGISTER.md` : P1-01, P1-02 et P1-03 qualifiées avec fichiers,
+  cas numériques, état « Reproduit — ouvert », mission M10B et tests associés.
+- `tests/regression-m10a.js` : quatre reproductions dédiées (P1-01, P1-02a,
+  P1-02b, P1-03) qui échouent tant que les anomalies existent.
+- `package.json` : commande `npm run test:regression:m10a` ; la suite dédiée
+  reste exclue de `npm run check` pour préserver la suite principale à 93/93.
+- Validation : 0/4 reproductions conformes (échecs attendus), 93/93 tests
+  principaux, `git diff --check` propre, `audit/audit-report.json` restauré.
+- Limites : aucune correction incluse ; M10B devra traiter les anomalies et
+  faire passer les reproductions avant validation humaine.
+
 ## H-01 — Harnais de développement
 
 **Statut** : terminé.
