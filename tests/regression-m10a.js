@@ -44,71 +44,115 @@ function expectReproduced(label, checks) {
   }
 }
 
-test("P1-01 — un dépôt sous TOLERANCE.volume crée du volume solide", () => {
-  const geology = new GeologyState({
-    size: 1,
-    cellMeters: 4,
-    bedrockTop: Float32Array.of(100),
-  });
-  const hydrology = {
-    size: 1,
-    cellCount: 1,
-    cellMeters: 4,
-    cellArea: 16,
-    down: Int32Array.of(-1),
-    filled: Float32Array.of(100),
-    discharge: Float32Array.of(0),
-    outlets: [],
-  };
-  const transport = new SedimentTransportLedger();
-  transport.push({
-    sourceEventId: 1,
-    sourcePeriod: 1,
-    sourceCell: 0,
-    currentCell: 0,
-    origin: MATERIAL.SEDIMENT,
-    process: PROCESS.CHANNEL,
-    litho: LITHO.SILT,
-    grainClass: GRAIN_CLASS.SILT,
-    mechanism: EROSION_MECHANISM.VERTICAL,
-    transportMode: TRANSPORT_MODE.SUSPENSION,
-    initial: {
-      bulkVolume: 0.0005,
-      solidVolume: 0.0003,
-      mass: 0.795,
-      goldFine: 0,
-      goldCoarse: 0,
-    },
-  });
+test("P1-01 — les petits dépôts conservent solide, masse et or", () => {
+  const cases = [
+    { bulkVolume: 0.0005, solidVolume: 0.0003 },
+    { bulkVolume: 0.001, solidVolume: 0.0006 },
+    { bulkVolume: 0.000001, solidVolume: 0.0000006 },
+  ];
+  const checks = [];
 
-  const routing = routeSediment({
-    geology,
-    hydrology,
-    transport,
-    period: 1,
-  });
-  assert.equal(routing.deposits.length, 1, "le paquet doit être déposé");
-  const deposit = routing.deposits[0];
-  geology.addDeposit(0, { ...deposit, period: 1 });
+  for (const { bulkVolume, solidVolume } of cases) {
+    const geology = new GeologyState({
+      size: 1,
+      cellMeters: 4,
+      bedrockTop: Float32Array.of(100),
+    });
+    const hydrology = {
+      size: 1,
+      cellCount: 1,
+      cellMeters: 4,
+      cellArea: 16,
+      down: Int32Array.of(-1),
+      filled: Float32Array.of(100),
+      discharge: Float32Array.of(0),
+      outlets: [],
+    };
+    const transport = new SedimentTransportLedger();
+    const mass = solidVolume * 2650;
+    const goldFine = 0.01;
+    const goldCoarse = 0.005;
+    transport.push({
+      sourceEventId: 1,
+      sourcePeriod: 1,
+      sourceCell: 0,
+      currentCell: 0,
+      origin: MATERIAL.SEDIMENT,
+      process: PROCESS.CHANNEL,
+      litho: LITHO.SILT,
+      grainClass: GRAIN_CLASS.SILT,
+      mechanism: EROSION_MECHANISM.VERTICAL,
+      transportMode: TRANSPORT_MODE.SUSPENSION,
+      initial: {
+        bulkVolume,
+        solidVolume,
+        mass,
+        goldFine,
+        goldCoarse,
+      },
+    });
 
-  const storedSolidVolume = geology.totals().solidVolume;
-  expectReproduced("P1-01 création de volume solide", [
-    {
-      label: "porosité du dépôt",
-      actual: deposit.porosity,
-      expected: 0.4,
-    },
-    {
-      label: "volume solide stocké",
-      actual: storedSolidVolume,
-      expected: deposit.solidVolume,
-    },
-    {
-      label: "volume solide créé",
-      actual: storedSolidVolume - deposit.solidVolume,
-      expected: 0,
-    },
-  ]);
+    const routing = routeSediment({
+      geology,
+      hydrology,
+      transport,
+      period: 1,
+    });
+    assert.equal(
+      routing.deposits.length,
+      1,
+      `le paquet de ${bulkVolume} m³ doit être déposé`
+    );
+    const deposit = routing.deposits[0];
+    geology.addDeposit(0, { ...deposit, period: 1 });
+
+    const stored = geology.totals();
+    const expectedPorosity = 1 - solidVolume / bulkVolume;
+    checks.push(
+      {
+        label: `porosité (apparent ${bulkVolume} m³)`,
+        actual: deposit.porosity,
+        expected: expectedPorosity,
+      },
+      {
+        label: `volume apparent stocké (apparent ${bulkVolume} m³)`,
+        actual: stored.bulkVolume,
+        expected: bulkVolume,
+      },
+      {
+        label: `volume solide stocké (apparent ${bulkVolume} m³)`,
+        actual: stored.solidVolume,
+        expected: deposit.solidVolume,
+      },
+      {
+        label: `volume solide créé (apparent ${bulkVolume} m³)`,
+        actual: stored.solidVolume - deposit.solidVolume,
+        expected: 0,
+      },
+      {
+        label: `masse déposée (apparent ${bulkVolume} m³)`,
+        actual: deposit.mass,
+        expected: mass,
+      },
+      {
+        label: `masse enregistrée (apparent ${bulkVolume} m³)`,
+        actual: transport.totals().deposited.mass,
+        expected: mass,
+      },
+      {
+        label: `or fin stocké (apparent ${bulkVolume} m³)`,
+        actual: stored.goldFine,
+        expected: goldFine,
+      },
+      {
+        label: `or grossier stocké (apparent ${bulkVolume} m³)`,
+        actual: stored.goldCoarse,
+        expected: goldCoarse,
+      }
+    );
+  }
+
+  expectReproduced("P1-01 conservation des petits dépôts", checks);
 });
 
 test("P1-02a — une libération d'or sous TOLERANCE.gold disparaît", () => {

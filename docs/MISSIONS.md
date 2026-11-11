@@ -553,6 +553,30 @@ tolérance physique modifié ; références legacy intactes. Aucun commit effect
 - Limites : aucune correction incluse ; M10B devra traiter les anomalies et
   faire passer les reproductions avant validation humaine.
 
+## GÉO-02N / M10B-1 — Correction P1-01
+
+**Statut** : correction appliquée et testée localement, en attente de validation
+humaine. Aucune tolérance physique modifiée ; références legacy intactes. Aucun
+commit effectué.
+
+- Cause : `depositFraction()` forçait la porosité à 0 dès que le volume apparent
+  était inférieur ou égal à `TOLERANCE.volume` ; `GeologyState.addDeposit()`
+  reconstruisait alors le volume solide comme le volume apparent.
+- Correction : la porosité est calculée dès que `bulkVolume > 0`, sans seuil ni
+  changement de tolérance. Le volume solide, la masse et l'or du paquet restent
+  inchangés.
+- `tests/regression-m10a.js` : P1-01 couvre désormais 0,0005 m³, 0,001 m³ et
+  0,000001 m³, avec vérification de la porosité, du volume apparent, du volume
+  solide, de la masse et de l'or fin/grossier. P1-02a, P1-02b et P1-03 restent
+  présents et échouent comme attendu.
+- Avant : porosité 0, solide stocké 0,0005000000237 m³, excès
+  0,0002000000237 m³. Après : porosité 0,4, solide stocké 0,0003000000113 m³,
+  excès résiduel 1,13e-11 m³ dû au stockage Float32.
+- Validation : `npm run check` 93/93 ; ciblés M4 8/8, M6 15/15, déterminisme
+  1/1 ; `git diff --check` propre ; `audit/audit-report.json` restauré.
+- Limites : P1-01 reste ouvert jusqu'à validation humaine ; P1-02a, P1-02b et
+  P1-03 restent à corriger.
+
 ## H-01 — Harnais de développement
 
 **Statut** : terminé.

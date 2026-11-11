@@ -78,7 +78,7 @@ export function routeSediment({
     const bulkVolume = deposited.bulkVolume;
     const solidVolume = deposited.solidVolume;
     const porosity =
-      bulkVolume > TOLERANCE.volume
+      bulkVolume > 0
         ? clamp01(1 - solidVolume / bulkVolume)
         : 0;
     const thickness = bulkVolume / geology.cellArea;
