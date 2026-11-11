@@ -667,6 +667,90 @@ modifiée ; `StrataStore` reste en Float32 ; moteur legacy intact ; commit
 - Limites : P1-03 est validé. La sensibilité non linéaire des empreintes reste
   à surveiller et les performances Android ne sont pas encore mesurées.
 
+## GEO-02R / M11A — Régressions des anomalies de conservation M10C
+
+**Statut** : création des sept scénarios validée par l'utilisateur ; publication
+autorisée après les contrôles finaux ci-dessous. Les anomalies C1–C6 restent ouvertes.
+
+### Mission et plan
+
+- Agent : Codex ; date : 2026-11-11.
+- Référence : `master`, `4ab4816bcb5948963f21b8656e5601234d42f545`.
+- Objectif : rendre reproductibles C1–C6 sans corriger le moteur.
+- Périmètre : `tests/regression-m11a.js`, commandes npm dans `package.json`,
+  `docs/AUDIT-REGISTER.md` et ce suivi des missions.
+- Fichiers protégés : tous les algorithmes de `src/`, les tolérances, le moteur
+  legacy, ses références et les suites historiques/M10A.
+- Acceptation : 7 scénarios pour 6 anomalies ; C1 érosion/prélèvement séparés ;
+  stocks, volume solide, masse et classes d'or contrôlés ; erreurs attendues
+  distinctes des erreurs inattendues ; validations existantes préservées.
+- Validation prévue : modes strict/reproduction M11A, `npm run check`,
+  `npm run test:regression:m10a`, `git diff --check`, restauration du rapport
+  généré. Aucun commit ni push autorisé.
+
+### Réalisation
+
+- Suite dédiée sans dépendance : bilan recalculé depuis les strates réellement
+  stockées ; masse issue du volume solide et de la densité lithologique ;
+  géométrie d'excavation indépendante des budgets pour C2.
+- C1 : 1 000 érosions à 64 m et 32 m dans un scénario ; 1 000 prélèvements
+  dans un autre. Apparent, solide, masse et deux classes d'or comparés.
+- C2 : excavation unique et 10 000 excavations fractionnées du même support,
+  contrôle géométrie/solide/masse puis comparaison des libérations et restes.
+- C3 : bilan matière/or avant et après concentration sur 100 donneurs.
+- C4 : vérification sur deux appels que chaque stock est ingéré ou encore
+  accessible depuis le curseur d'ingestion ; pas de recours au seul cumul
+  historique comme preuve de disponibilité.
+- C5 : libérations réellement créditées aux sédiments et budgets comparées
+  aux sommes d'événements `GOLD_RELEASE`, séparément pour fin et grossier.
+- C6 : entrée finie débordant Float32, pour chaque classe d'or ; rejet explicite
+  ou validation négative avec problème signalé exigé si le stock devient non fini.
+- Mode strict (`test:regression:m11a`) : les violations d'invariant font échouer
+  la commande. Mode reproduction (`test:reproduce:m11a`) : seules les signatures
+  connues sont admises ; erreur inattendue ou disparition du défaut = code 1.
+- Registre C1–C6 ajouté à part, sans écraser ni requalifier les entrées M1–M8B.
+
+### Référence locale
+
+Le répertoire initial était une copie sans `.git`, avec une fin de ligne
+supplémentaire par fichier. Les 80 blobs et l'arbre ont été vérifiés contre
+GitHub ; les métadonnées du commit **existant** et les fichiers exacts ont été
+rétablis avant modification. HEAD correspond à la référence et l'état de départ
+est propre. Aucun nouveau commit n'a été créé ; seul ce commit est disponible
+localement (historique superficiel).
+
+### Validation
+
+- `npm run test:regression:m11a` : 7/7 scénarios reproduits, 0 erreur
+  inattendue ; code 1 attendu (invariants encore violés).
+- `npm run test:reproduce:m11a` : 7/7 signatures connues, 0 erreur inattendue,
+  0 XPASS ; code 0. C1 compte deux scénarios, les six anomalies sont reproduites.
+- `npm run check` : code 0, 93/93 tests historiques ; commande inchangée.
+- `npm run test:regression:m10a` : code 0, 4/4 régressions conformes.
+- `git diff --check` : propre ; nouveau fichier contrôlé séparément avec
+  `git diff --no-index --check` (aucun diagnostic de whitespace).
+- Rapport `audit/audit-report.json` restauré à l'octet après les tests.
+- Contrôles en mémoire du classement : exception inattendue, signature différente
+  et XPASS doivent chacun provoquer le code 1 en mode reproduction.
+- État Git attendu : trois fichiers modifiés (`package.json`, registre, missions)
+  et un nouveau fichier non suivi (`tests/regression-m11a.js`). Aucun fichier
+  source ni test historique modifié, aucun commit ni push.
+
+Les anomalies restent ouvertes ; aucune correction géologique n'appartient à
+cette mission. Arrêt après rapport pour validation humaine.
+
+### Validation humaine et publication M11A
+
+L'utilisateur a validé les sept scénarios couvrant C1–C6 et autorisé un commit
+`GEO-02R M11A - Tests de regression conservation C1-C6`, puis sa publication sur
+`origin master`, sous réserve des contrôles finaux : exactement les quatre
+fichiers prévus, sources/tolérances/legacy inchangés, `npm run check` 93/93,
+M10A 4/4, reproduction M11A 7/7, `git diff --check` propre et rapports restaurés.
+Cette validation porte sur les tests, sans fermer les anomalies. Toute erreur
+inattendue impose l'arrêt avant commit. Après publication, vérifier l'identité
+des commits local/distant et la propreté du worktree ; aucune autre mission
+n'est autorisée dans cette étape.
+
 ## H-01 — Harnais de développement
 
 **Statut** : terminé.
