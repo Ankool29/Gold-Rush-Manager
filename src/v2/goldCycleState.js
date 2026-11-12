@@ -74,7 +74,50 @@ export class GoldCycleState {
     return sources.map((source) => this.addSource(source)).filter(Boolean);
   }
 
-  releaseSources({
+  // Local undo log: only sources/credits touched by this call, no history copy.
+  // EventLog.add may throw before or after appending; retry must be exact-once.
+  releaseSources(options = {}) {
+    const from = options.fromIndex ?? this.processedSedimentCount;
+    const credits = [];
+    const sources = new Map();
+    if (this.sediment && Number.isInteger(from) && from >= 0) {
+      for (let i = from; i < this.sediment.length; i++) {
+        if (this.sediment.origin[i] !== MATERIAL.BEDROCK) continue;
+        credits.push([i, this.sediment.goldFine[i], this.sediment.goldCoarse[i]]);
+        const cell = this.sediment.cell[i];
+        const source = this.sources.sources.get(cell);
+        if (source && !sources.has(cell)) sources.set(cell, { ...source });
+      }
+    }
+    const log = this.geology.events;
+    const eventLength = log.length, nextId = log.nextId;
+    const budget = { ...this.geology.budgets.gold };
+    const primary = { ...this.primary }, reworked = { ...this.reworked };
+    const cursor = this.processedSedimentCount, historyLength = this.history.length;
+    const current = this.current, currentPeriod = this.currentPeriod;
+    try {
+      return this._releaseSources(options);
+    } catch (error) {
+      for (const [cell, before] of sources) Object.assign(this.sources.sources.get(cell), before);
+      for (const [i, fine, coarse] of credits) {
+        this.sediment.goldFine[i] = fine;
+        this.sediment.goldCoarse[i] = coarse;
+      }
+      for (let i = eventLength; i < log.events.length; i++) log.byId.delete(log.events[i].id);
+      log.events.length = eventLength;
+      log.nextId = nextId;
+      Object.assign(this.geology.budgets.gold, budget);
+      Object.assign(this.primary, primary);
+      Object.assign(this.reworked, reworked);
+      this.processedSedimentCount = cursor;
+      this.history.length = historyLength;
+      this.current = current;
+      this.currentPeriod = currentPeriod;
+      throw error;
+    }
+  }
+
+  _releaseSources({
     period = this.geology.currentPeriod,
     fromIndex = this.processedSedimentCount,
     reason = "libération de l'or",
@@ -112,7 +155,9 @@ export class GoldCycleState {
     let primaryCoarse = 0;
     let reworkedFine = 0;
     let reworkedCoarse = 0;
-    const cells = new Set();
+    const primaryCells = new Set();
+    const reworkedCells = new Set();
+    const contributions = [];
 
     for (let index = fromIndex; index < this.sediment.length; index++) {
       const record = this.sediment.record(index);
@@ -124,16 +169,18 @@ export class GoldCycleState {
           this.geology.budgets.gold.sourceReleasedCoarse += released.goldCoarse;
           primaryFine += released.goldFine;
           primaryCoarse += released.goldCoarse;
-          cells.add(record.cell);
+          primaryCells.add(record.cell);
+          contributions.push({ sedimentIndex: index, eventId: record.eventId,
+            cell: record.cell, period: record.period,
+            goldFine: released.goldFine, goldCoarse: released.goldCoarse });
         }
       } else {
         reworkedFine += record.goldFine;
         reworkedCoarse += record.goldCoarse;
         if (
-          record.goldFine > TOLERANCE.gold ||
-          record.goldCoarse > TOLERANCE.gold
+          record.goldFine > 0 || record.goldCoarse > 0
         ) {
-          cells.add(record.cell);
+          reworkedCells.add(record.cell);
         }
       }
     }
@@ -145,14 +192,15 @@ export class GoldCycleState {
     this.reworked.coarse += reworkedCoarse;
 
     const eventIds = [];
-    if (primaryFine > TOLERANCE.gold || primaryCoarse > TOLERANCE.gold) {
+    if (contributions.length > 0) {
       const event = this.geology.events.add({
         type: EVENT_TYPE.GOLD_RELEASE,
         period,
         reason,
         releasedFine: primaryFine,
         releasedCoarse: primaryCoarse,
-        cells: Array.from(cells).sort((a, b) => a - b),
+        cells: Array.from(primaryCells).sort((a, b) => a - b),
+        contributions,
       });
       eventIds.push(event.id);
     }
@@ -163,7 +211,7 @@ export class GoldCycleState {
         reason,
         reworkedFine,
         reworkedCoarse,
-        cells: Array.from(cells).sort((a, b) => a - b),
+        cells: Array.from(reworkedCells).sort((a, b) => a - b),
       });
       eventIds.push(event.id);
     }

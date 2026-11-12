@@ -3,9 +3,12 @@ import {
   EROSION_MECHANISM, EVENT_TYPE, GRAIN_CLASS, GeologyState, GoldCycleState,
   LITHO, MATERIAL, MATERIAL_PROPERTIES, PROCESS, SedimentLedger,
   SedimentationState, StrataStore, ErosionState, GoldSourceLedger,
-  concentrateGoldInTraps, computeConservationBalance,
+  concentrateGoldInTraps, computeConservationBalance, HydrologyState, GeomorphologyState,
 } from "../src/v2/index.js";
 import { ProspectionService } from "../src/prospection/index.js";
+
+import { createCheckpointContext, advanceCheckpoint, captureCheckpoint,
+  serializeCheckpoint, restoreCheckpoint } from "../src/v2/m4Checkpoint.js";
 
 // Strict by default: an invariant violation always returns a nonzero status.
 // Reproduction mode accepts only the named, measured failures below. Ordinary
@@ -17,9 +20,9 @@ const filter = filterArg?.slice("--filter=".length).toLowerCase();
 if (args.some((arg) => arg !== "--expect-known-failures" && !arg.startsWith("--filter="))) {
   throw new Error("option inconnue (options : --expect-known-failures, --filter=<texte>)");
 }
-// C1/C2/C3/C4 must pass, including the exact binary C3 regressions. C6 only
+// C1/C2/C3/C4/C5 must pass, including the exact binary C3 regressions. C6 only
 // passes its historical fixture after Float64; that anomaly remains open.
-const expectedConformant = new Set(["C1-érosion", "C1-prélèvement", "C2", "C3", "C4", "C6"]);
+const expectedConformant = new Set(["C1-érosion", "C1-prélèvement", "C2", "C3", "C4", "C5", "C6"]);
 const METRICS = ["bulkVolume", "solidVolume", "mass", "goldFine", "goldCoarse"];
 const cases = [];
 class ConservationFailure extends Error {
@@ -876,13 +879,186 @@ test("C3-déterminisme — transactions répétables", [], () => {
   assert.deepEqual(concentrationCase(config), concentrationCase(config));
 });
 
+// M11F-2: journal oracle sums represented inputs exactly, independently of Number totals.
+function c5Fixture(sources = [{cell:0, thickness:1, goldFine:0.001, goldCoarse:0.0008}]) {
+  const g = new GeologyState({size:2, cellMeters:4, bedrockTop:[1000,990,980,970]});
+  const sediment = new SedimentLedger();
+  const gold = new GoldCycleState({geology:g, sediment, sources});
+  function push(cell=0, volume=1, extra={}) {
+    const event = g.events.add({type:EVENT_TYPE.EROSION, period:0, cell});
+    sediment.push(sedimentRecord(event.id, {cell, bulkVolume:volume,
+      solidVolume:volume, mass:volume*2700, ...extra}));
+  }
+  return {g,sediment,gold,push};
+}
+function c5Release(f, options={}) {
+  const {g,sediment,gold}=f, start=gold.processedSedimentCount;
+  const before=new Map([...gold.sources.sources].map(([c,s])=>[c,{...s}]));
+  const credits=Array.from({length:sediment.length},(_,i)=>sediment.record(i));
+  const eventStart=g.events.length;
+  const result=gold.releaseSources(options);
+  const events=g.events.all().slice(eventStart).filter(e=>e.type===EVENT_TYPE.GOLD_RELEASE);
+  const expected=[];
+  for(let i=start;i<sediment.length;i++) {
+    const r=sediment.record(i);
+    if(r.origin!==MATERIAL.BEDROCK)continue;
+    const fine=binaryUnits(r.goldFine)-binaryUnits(credits[i].goldFine);
+    const coarse=binaryUnits(r.goldCoarse)-binaryUnits(credits[i].goldCoarse);
+    if(fine>0n||coarse>0n)expected.push({i,r,fine,coarse});
+  }
+  assert.equal(events.length,expected.length?1:0);
+  const details=events.flatMap(e=>e.contributions);
+  assert.equal(details.length,expected.length);
+  for(let j=0;j<details.length;j++) {
+    const d=details[j], e=expected[j];
+    assert.deepEqual([d.sedimentIndex,d.eventId,d.cell,d.period],
+      [e.i,e.r.eventId,e.r.cell,e.r.period]);
+    assert.equal(binaryUnits(d.goldFine),e.fine);
+    assert.equal(binaryUnits(d.goldCoarse),e.coarse);
+  }
+  for(const [cell,b] of before)for(const [stock,field] of
+    [['remainingFine','goldFine'],['remainingCoarse','goldCoarse']]) {
+    const debit=binaryUnits(b[stock])-binaryUnits(gold.sources.get(cell)[stock]);
+    const credited=expected.filter(e=>e.r.cell===cell)
+      .reduce((sum,e)=>sum+(field==='goldFine'?e.fine:e.coarse),0n);
+    assert.equal(debit,credited,'débit source = crédit = contributions exactes');
+  }
+  return {result,events};
+}
+test('C5-zéro — ni transfert ni événement',[],()=>{
+  const f=c5Fixture();f.push(0,0);c5Release(f);c5Release(f);
+});
+test('C5-frontières — sous, égal et au-dessus du seuil',[],()=>{
+  for(const amount of [0.00005,0.0001,0.0002]) {
+    const f=c5Fixture([{cell:0,thickness:1,goldFine:amount*2,goldCoarse:0.001}]);
+    f.push(0,8);const {events}=c5Release(f);assert.equal(events[0].releasedFine,amount);
+  }
+});
+test('C5-classes — fin et grossier indépendants',[],()=>{
+  for(const field of ['goldFine','goldCoarse']) {
+    const f=c5Fixture([{cell:0,thickness:1,goldFine:0,goldCoarse:0,[field]:0.001}]);
+    f.push();const {events}=c5Release(f);
+    assert.ok(events[0].contributions[0][field]>0);
+    assert.equal(events[0].contributions[0][field==='goldFine'?'goldCoarse':'goldFine'],0);
+  }
+});
+test('C5-subnormal — contribution minimale conservée',[],()=>{
+  const f=c5Fixture([{cell:0,thickness:1,goldFine:Number.MIN_VALUE,goldCoarse:0.001}]);
+  for(let i=0;i<16;i++){f.push();c5Release(f);}
+  const details=f.g.events.all().filter(e=>e.type===EVENT_TYPE.GOLD_RELEASE).flatMap(e=>e.contributions);
+  assert.equal(details.reduce((n,d)=>n+binaryUnits(d.goldFine),0n),binaryUnits(Number.MIN_VALUE));
+});
+test('C5-magnitudes — petite contribution visible malgré total arrondi',[],()=>{
+  const f=c5Fixture([{cell:0,thickness:1,goldFine:1e20,goldCoarse:0},
+    {cell:1,thickness:1,goldFine:0.001,goldCoarse:0}]);
+  f.push(0,16);f.push(1,1);const {events}=c5Release(f);
+  assert.equal(events[0].releasedFine,1e20);
+  assert.ok(events[0].contributions[1].goldFine>0);
+  assert.deepEqual(events[0].cells,[0,1]);
+});
+test('C5-fractionnement — appels et périodes sans doublon',[],()=>{
+  for(const count of [16,1000]) {
+    const f=c5Fixture();
+    for(let i=0;i<count;i++){f.push(0,16/count);c5Release(f,{period:i});}
+    const n=f.g.events.length;c5Release(f,{period:count});assert.equal(f.g.events.length,n);
+    assert.equal(f.gold.processedSedimentCount,count);
+    assert.equal(f.gold.sources.get(0).remainingFine,0);
+  }
+});
+test('C5-regroupement — contributions nombreuses dans un appel',[],()=>{
+  const f=c5Fixture();for(let i=0;i<100;i++)f.push(0,0.125);
+  const {events}=c5Release(f);assert.equal(events.length,1);
+  assert.equal(events[0].contributions.length,100);
+  assert.deepEqual(events[0].contributions.map(d=>d.sedimentIndex),Array.from({length:100},(_,i)=>i));
+});
+test('C5-provenances — primaire et remanié séparés',[],()=>{
+  const f=c5Fixture();f.push(0,1);
+  f.push(1,1,{origin:MATERIAL.SEDIMENT,goldFine:0.1,goldCoarse:0.2});
+  const {events}=c5Release(f);assert.deepEqual(events[0].cells,[0]);
+  const rework=f.g.events.all().find(e=>e.type===EVENT_TYPE.GOLD_REWORKING);
+  assert.deepEqual(rework.cells,[1]);
+});
+test('C5-compensation — volume accumulé sans or débité',[],()=>{
+  const f=c5Fixture([{cell:0,thickness:2e16/16,goldFine:1000,goldCoarse:500}]);
+  f.push(0,1e16);c5Release(f);f.push(0,0.01);
+  const {events}=c5Release(f);assert.equal(events.length,0);
+  assert.equal(f.gold.sources.get(0).erodedVolumeCompensation,0.01);
+});
+test('C5-erreurs — rollback avant/après append et second événement',[],()=>{
+  for(const after of [false,true])for(const type of [EVENT_TYPE.GOLD_RELEASE,EVENT_TYPE.GOLD_REWORKING]) {
+    const f=c5Fixture();f.push();f.push(1,1,{origin:MATERIAL.SEDIMENT,goldFine:0.1});
+    const snapshot=()=>({sources:f.gold.sources.snapshot(),sediment:f.sediment.snapshot(),
+      gold:f.gold.snapshot(),budget:structuredClone(f.g.budgets),events:f.g.events.all(),next:f.g.events.nextId});
+    const before=snapshot(),add=f.g.events.add;
+    f.g.events.add=function(e){if(e.type===type){if(after)add.call(this,e);throw new Error('injected');}
+      return add.call(this,e);};
+    assert.throws(()=>f.gold.releaseSources(),/injected/);
+    f.g.events.add=add;assert.deepEqual(snapshot(),before);
+    c5Release(f);const n=f.g.events.length;c5Release(f);assert.equal(f.g.events.length,n);
+  }
+});
+function c5Context(subnormal=false) {
+  const geology=new GeologyState({size:2,cellMeters:4,bedrockTop:[1000,990,980,970]});
+  const hydrology=new HydrologyState({geology,boundary:'closed',channelThreshold:1});
+  const erosion=new ErosionState({geology,hydrologyState:hydrology,
+    erosionOptions:{baseDepth:1,maxDepthPerPeriod:1/16,maxBedrockDepthPerPeriod:1/16,
+      lateralFraction:0,referenceDischarge:16}});
+  const sediment=erosion.sediment,sedimentation=new SedimentationState({erosionState:erosion});
+  const gold=new GoldCycleState({geology,erosionState:erosion,sedimentationState:sedimentation,
+    sources:[{cell:0,thickness:1,goldFine:subnormal?Number.MIN_VALUE:0.001,goldCoarse:0.0008}]});
+  const geomorphology=new GeomorphologyState({geology,hydrology});
+  erosion.erodePeriod({period:0});
+  return createCheckpointContext({geology,hydrology,erosion,sediment,sedimentation,gold,geomorphology},
+    {phase:'afterM3',period:0});
+}
+test('C5-checkpoints — détails, continuation et erreur',[],async()=>{
+  for(const subnormal of [false,true])for(const phase of ['afterM3','afterM6','afterIngestion','afterM4']) {
+    const c=c5Context(subnormal);while(c.phase!==phase)advanceCheckpoint(c);
+    const restored=await restoreCheckpoint(await serializeCheckpoint(captureCheckpoint(c)));
+    assert.deepEqual(captureCheckpoint(c),captureCheckpoint(restored));
+    for(let i=0;i<33;i++){advanceCheckpoint(c);advanceCheckpoint(restored);}
+    assert.deepEqual(captureCheckpoint(c),captureCheckpoint(restored));
+    const releases=restored.state.geology.events.all().filter(e=>e.type===EVENT_TYPE.GOLD_RELEASE);
+    assert.ok(releases.length>0);assert.ok(releases.every(e=>e.contributions.length>0));
+    for(const [field,stock] of [['goldFine','remainingFine'],['goldCoarse','remainingCoarse']]) {
+      const initial=field==='goldFine'?(subnormal?Number.MIN_VALUE:0.001):0.0008;
+      const represented=releases.flatMap(e=>e.contributions).reduce((sum,d)=>sum+binaryUnits(d[field]),0n);
+      assert.equal(represented,binaryUnits(initial)-binaryUnits(restored.state.gold.sources.get(0)[stock]));
+      const sedimentGold=Array.from({length:restored.state.sediment.length},(_,i)=>restored.state.sediment.record(i)[field])
+        .reduce((sum,n)=>sum+binaryUnits(n),0n);
+      assert.equal(represented,sedimentGold);
+    }
+  }
+  // Additive compatibility: historical events without details remain readable;
+  // continuing must not replay them or invent their missing provenance.
+  const legacy=c5Context();advanceCheckpoint(legacy);
+  for(const e of legacy.state.geology.events.events)
+    if(e.type===EVENT_TYPE.GOLD_RELEASE)delete e.contributions;
+  const old=captureCheckpoint(legacy);
+  const compatible=await restoreCheckpoint(await serializeCheckpoint(old));
+  const oldIds=compatible.state.geology.events.all().filter(e=>e.type===EVENT_TYPE.GOLD_RELEASE).map(e=>e.id);
+  for(let i=0;i<4;i++)advanceCheckpoint(compatible);
+  for(const id of oldIds)assert.equal(compatible.state.geology.events.get(id).contributions,undefined);
+  assert.equal(compatible.state.geology.events.all().filter(e=>oldIds.includes(e.id)).length,oldIds.length);
+  const c=c5Context(),saved=await serializeCheckpoint(captureCheckpoint(c));
+  c.state.geology.events.add=()=>{throw new Error('injected');};
+  assert.throws(()=>advanceCheckpoint(c),/injected/);assert.throws(()=>captureCheckpoint(c));
+  const restored=await restoreCheckpoint(saved);advanceCheckpoint(restored);
+  assert.equal(restored.state.geology.events.all().filter(e=>e.type===EVENT_TYPE.GOLD_RELEASE).length,1);
+});
+test('C5-déterminisme — événements, identifiants et contributions',[],()=>{
+  function run(){const f=c5Fixture();for(let i=0;i<16;i++){f.push();c5Release(f);}
+    return {events:f.g.events.all(),gold:f.gold.snapshot()};}
+  assert.deepEqual(run(),run());
+});
+
 let known = 0, passed = 0, errors = 0, unexpectedPasses = 0;
 const selected = cases.filter(({ name }) => !filter || name.toLowerCase().includes(filter));
 if (!selected.length) throw new Error("aucun scénario sélectionné");
 for (const { name, expectedFailures, run } of selected) {
-  const mustPass = name.startsWith("C1-") || name.startsWith("C2-") || name.startsWith("C3-") || expectedConformant.has(name.split(" — ")[0]);
+  const mustPass = name.startsWith("C1-") || name.startsWith("C2-") || name.startsWith("C3-") || name.startsWith("C5-") || expectedConformant.has(name.split(" — ")[0]);
   try {
-    run();
+    await run();
     passed++;
     if (reproduce && !mustPass) {
       unexpectedPasses++;

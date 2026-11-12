@@ -174,8 +174,8 @@ libération positive. L'absence de gisement reste un transfert nul.
 
 `GoldCycleState.releaseSources()` crédite ces transferts réels aux sédiments,
 budgets et totaux avant l'ingestion M4, avec le curseur de traitement existant.
-Aucune modification n'est apportée aux algorithmes C3–C6, notamment au seuil des
-événements `GOLD_RELEASE` (C5 reste ouverte).
+Lors de M11C-2, le seuil événementiel C5 restait inchangé ; il est supprimé
+par M11F-2, selon le contrat de traçabilité ci-dessous.
 
 ### Précision, instantanés et coût
 
@@ -418,3 +418,51 @@ garantie comparative de temps ou de mémoire globale n'est avancée.
 Les tests utilisent un oracle indépendant BigInt sur les valeurs Float64
 stockées, avec égalité exacte des bilans locaux et globaux par classe, contrôle
 des écritures appariées, événements, cumuls, géométrie et cellules témoins.
+
+
+## M11F-2 — Contrat de traçabilité GOLD_RELEASE
+
+Un appel à `releaseSources()` qui effectue au moins un transfert positif crée
+exactement un événement `GOLD_RELEASE`, sans comparaison à une tolérance.
+Un appel sans débit d'or effectif ne crée pas cet événement, même si la
+compensation C2 a accumulé du volume. Aucun regroupement différé entre appels
+ou périodes n'est effectué.
+
+Les champs existants (`type`, `id`, `period`, `reason`, `releasedFine`,
+`releasedCoarse`, `cells`) sont conservés. `cells` contient uniquement les cellules
+primaires effectivement contributrices, triées. Le remaniement utilise son propre
+ensemble de cellules positives ; son critère de création d'événement est inchangé.
+
+Le champ additionnel `contributions` est toujours présent sur les nouveaux événements,
+dans l'ordre des enregistrements sédimentaires :
+
+```js
+{ sedimentIndex, eventId, cell, period, goldFine, goldCoarse }
+```
+
+`eventId` référence l'événement d'érosion du registre sédimentaire partagé,
+`sedimentIndex` son index durable et `cell` la clé du gisement courant. La période
+de contribution est celle du sédiment ; la période de l'événement est celle de
+l'appel M6. Les deux classes sont conservées séparément, zéro compris. Les totaux
+Number sont des résumés arrondis : le contrôle doit sommer indépendamment les
+contributions, notamment face aux grands écarts d'ordre de grandeur.
+
+Une transaction locale sauvegarde les stocks sources touchés (compensation
+comprise), les crédits sédimentaires concernés, les budgets/cumuls, le curseur,
+l'historique courant et la position du journal. Toute exception de l'appel restaure
+ces états, y compris lorsqu'`EventLog.add()` a déjà inséré un événement ou que
+l'événement de remaniement suivant échoue. Les identifiants sont restaurés avec
+`nextId`. Cela couvre les exceptions JavaScript récupérables, pas une interruption
+brutale du processus ou un épuisement mémoire empêchant tout rollback.
+
+Dans le coordinateur checkpoint, une phase en erreur reste dirty : restaurer le
+dernier checkpoint valide avant continuation. Le contrat binaire V1, son modèle et
+son décodeur sont inchangés ; les champs additionnels sont encodés dans le graphe
+existant. Les anciens événements sans contributions restent lisibles, sans
+reconstruction ni réparation de leur traçabilité historique.
+
+Les débits/crédits physiques, les budgets Number et leurs limites d'arrondi restent
+inchangés. Plus d'événements implique des identifiants/empreintes V2 ultérieurs
+différents. Coût persistant O(contributions + appels positifs) ; journal d'annulation
+transitoire O(enregistrements BEDROCK traités + sources touchées). Aucun historique
+n'est compacté et aucune provenance n'est supprimée. Android reste à mesurer.

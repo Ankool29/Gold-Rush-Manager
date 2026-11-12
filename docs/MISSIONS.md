@@ -1077,3 +1077,64 @@ Les mécanismes physiques validés restent inchangés. Ajout d'un test ciblé de
 crédit unique couvrant l'appel direct et le consommateur SedimentationState.
 Publication autorisée après réussite des suites demandées, contrôle du périmètre
 et du HEAD de base `3f84775692995d20fc27c6fdbe5c748418b62289`.
+
+
+## GEO-02R / M11F-2 — Traçabilité GOLD_RELEASE C5
+
+Statut : correction validée par l’utilisateur ; publication autorisée après vérifications finales.
+Base : `bc97febeb9b633e652d979183a0f99b336f388e2`.
+
+### Plan et périmètre
+
+Objectif : un événement par appel avec transfert positif, contributions détaillées
+et provenance séparée, sans changement des transferts physiques. Modifier seulement
+GoldCycleState, la suite M11A et le contrat/suivi documentaire. Protéger C1–C4,
+C6, tolérances générales, legacy, gameplay, interface et format checkpoint V1.
+Critères : zéro exact sans événement, tout débit positif traçable, oracle binaire
+indépendant, rollback après exception, continuation déterministe sans double
+traitement. Tests : C5 strict, C1/C2/C3, C4, checkpoints, M10A, M11A et npm run check.
+
+### Architecture
+
+Contributions conservées dans chaque événement (index sédimentaire, événement
+source, cellule, période, fin/grossier), résumés Number compatibles. Undo local
+limité aux stocks touchés et aux ajouts de l'appel ; aucune transaction générale,
+aucun réservoir physique supplémentaire. Anciennes omissions non reconstruites.
+
+
+### Résultats M11F-2
+
+- C5 strict : 13/13, dont le scénario historique et douze scénarios ajoutés.
+  Oracle BigInt indépendant : égalité exacte des débits, crédits et contributions
+  pour les cas exécutés, fin/grossier séparés ; petite contribution préservée
+  malgré un total de 1e20 g. Sous-normaux et compensation sans débit couverts.
+- Exceptions avant/après append GOLD_RELEASE, puis GOLD_REWORKING : retour exact
+  aux stocks, compensations, budgets, curseurs, historiques et identifiants initiaux ;
+  réessai sans doublon. Checkpoints aux quatre frontières, continuation sur plusieurs
+  périodes, valeurs subnormales et événements anciens sans détails couverts.
+- C1 8/8, C2 7/7, C3 9/9 ; C4 15/15 ; checkpoints 17/17 ; M10A 4/4.
+- npm run check : 93/93 après relance autorisant le sous-processus Node du
+  diagnostic (premier essai sandbox : 92/93, EPERM, pas un défaut fonctionnel).
+- M11A : 39 conformes, aucun XFAIL attendu ; C5 devient stricte. C6 reste ouverte,
+  bien que son scénario historique passe depuis Float64.
+- Consommateurs inspectés : aucun transfert physique fondé sur GOLD_RELEASE ;
+  résumés M7/diagnostic inchangés, champs additionnels compatibles avec le graphe V1.
+- Mesure indicative Node 24 : un appel/10 000 contributions ~36,3 ms, +1,28 Mo
+  de tas retenu (+2,21 Mo avant GC). 10 000 appels ~86,3 ms cumulés de releaseSources,
+  +4,47 Mo retenus (+17,97 Mo avant GC), avec entrées/événements d'érosion et
+  historiques supplémentaires inclus dans le second bilan mémoire. Pas un benchmark
+  Android ni une mesure du maximum transitoire ; pas de comparaison CPU isolée au
+  moteur précédent. Croissance linéaire persistante sans compactage.
+- Aucun transfert physique ni tolérance modifié. Les limites d'arrondi Number,
+  les anciennes omissions du journal et C6 ne sont pas réparées par cette mission.
+- Rapports générés restaurés ; cinq fichiers de mission modifiés ; aucun commit/push.
+
+
+### Validation et publication M11F-2
+
+Correction C5 validée par l’utilisateur sur la base du rapport. Publication d’un
+commit unique autorisée après relecture du périmètre (cinq fichiers), relance des
+suites C5/C1–C4/checkpoints/M10A/M11A et historiques, restauration du rapport généré
+et contrôle Git. Le HEAD de départ doit rester
+`bc97febeb9b633e652d979183a0f99b336f388e2`. C6 reste ouverte ; tolérances, legacy,
+transferts physiques C1–C4 et format checkpoint V1 inchangés.

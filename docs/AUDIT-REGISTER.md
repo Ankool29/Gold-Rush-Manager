@@ -75,7 +75,7 @@ remplacée et aucune correspondance avec les fiches non qualifiées n'est suppos
 | C2 | P1 | Source de 1/2 g sur 1,6 m³ : une excavation unique libère 3 g ; 10 000 excavations du même support en petits volumes n'en libèrent aucun. Le substratum est réellement abaissé, mais les seuils de `release` empêchent le débit de la source. | `src/v2/goldCycle.js` (`GoldSourceLedger.release`), `src/v2/goldCycleState.js` | Corrigé M11C-2 — validé par l'utilisateur le 2026-11-11 | M11C-2 | `tests/regression-m11a.js` — C2 ; géométrie/solide/masse contrôlés, comparaison des deux classes d'or |
 | C3 | P1 | Concentration entre stocks Float32 : strate basale de 1 m avec 1 000/2 000 g, 100 strates supérieures de 1 cm avec 0,01/0,02 g chacune, piège de poids 1. Création ~0,000244146 g fin et perte ~0,003710948 g grossier. | `src/v2/goldCycle.js` (`concentrateGoldInTraps`), `src/v2/strataStore.js` (`adjustGold`) | Corrigé M11D-2 — validé par l’utilisateur le 2026-11-11 | M11D-2 | `tests/regression-m11a.js` — C3 historique et huit scénarios C3 stricts, oracle binaire exact |
 | C4 | P2 | 100 petits enregistrements de 1e-10 m³, 2,65e-7 kg et 5e-5 g de chaque classe sont sautés par M4, alors que `processedCount` avance. Après deux appels, aucun paquet ni stock accessible au prochain appel ; les valeurs subsistent seulement dans l'historique. | `src/v2/sedimentationState.js` (`_ingestSediment`, `hasMaterial`) | Correction M11E-5 validée — contrôles de publication | M11E-5 | `tests/regression-m11a.js` — C4 et `tests/regression-c4.js` — 15 scénarios, oracle exact des cinq métriques |
-| C5 | P2 | 16 libérations positives successives d'une source de 0,001 g fin et 0,0008 g grossier sont créditées au sédiment et aux budgets, mais ne produisent aucun `GOLD_RELEASE`. | `src/v2/goldCycleState.js` (`releaseSources`) | Reproduit — ouvert | À définir après validation de M11A | `tests/regression-m11a.js` — C5 ; sommes des événements comparées aux transferts des deux classes |
+| C5 | P2 | 16 libérations positives successives d'une source de 0,001 g fin et 0,0008 g grossier sont créditées au sédiment et aux budgets, mais ne produisent aucun `GOLD_RELEASE`. | `src/v2/goldCycleState.js` (`releaseSources`) | Correction M11F-2 — validée par l’utilisateur pour publication | M11F-2 | `tests/regression-m11a.js` — C5 strict ; contributions, oracle binaire, erreurs et checkpoints |
 | C6 | P2 | Une masse d'or finie de 1e40 g devient infinie au stockage Float32 ; `GeologyState.validate()` accepte l'état. Les deux classes d'or sont testées séparément dans le scénario. | `src/v2/strataStore.js` (`push`), `src/v2/geologyState.js` (`validate`) | Ouvert — scénario historique conforme après migration Float64 | À définir après validation de M11A | `tests/regression-m11a.js` — C6 ; rejet explicite ou signalement des stocks non finis |
 
 ### Exécution et interprétation M11A
@@ -205,3 +205,26 @@ M11A passe à 26 conformes et seulement C5 XFAIL attendu. La suite C4 stricte
 comporte 15 scénarios ; bilans binaires indépendants des cinq métriques : zéro
 écart observé. Correction C4 validée par l’utilisateur pour publication après harmonisation, pas de clôture
 scientifique générale. Contrat : `docs/V2-SEDIMENTATION-M4.md`.
+
+
+## M11F-2 — Traçabilité des libérations positives C5
+
+Un GOLD_RELEASE par appel positif, sans seuil ; contributions par enregistrement
+avec index, événement source, cellule, période et deux classes d'or. Les totaux
+Number restent des résumés. Provenances primaires/remaniées séparées. Transaction
+locale avec rollback des transferts et du journal avant/après append, y compris
+si l'événement de remaniement échoue. Checkpoint V1 inchangé ; ancien checkpoint
+et anciens événements lisibles, sans reconstitution des omissions historiques.
+
+C5 devient une obligation stricte M11A, sans affaiblissement des assertions.
+C6 reste explicitement ouverte : son scénario historique conforme depuis Float64
+ne démontre pas une correction générale. Les limites d'arrondi des budgets et
+des débits sources mises en évidence à l'audit M11F-1 restent distinctes de C5 ;
+aucun transfert physique ni tolérance n'est modifié par M11F-2.
+
+
+Validation M11F-2 : C5 strict 13/13 ; C1 8/8, C2 7/7, C3 9/9, C4 15/15,
+checkpoints 17/17, M10A 4/4, historiques 93/93. M11A : 39 conformes sans XFAIL,
+C6 toujours ouverte. Égalité binaire des débits/crédits/contributions sur les cas
+C5 exécutés, sans généralisation aux résidus physiques Float64 hors périmètre.
+Correction C5 validée par l’utilisateur ; publication autorisée après vérifications finales.
