@@ -176,3 +176,15 @@ validation humaine. Aucun algorithme C4–C6 ni tolérance générale modifié.
 
 Finalisation M11D-2 : validation humaine reçue le 2026-11-11 ; commit et
 publication autorisés après relance conforme des contrôles. C4–C6 restent ouvertes.
+
+## M11E-4 — checkpoint M4 V1, sans correction C4
+
+Ajout d'un format binaire séparé des rapports, préservant provenance, stocks,
+curseurs, historiques, événements et état numérique C2 ; publication par candidat
+validé puis remplacement atomique de la tête via un adaptateur abstrait.
+Le registre sédimentaire est sauvegardé une seule fois par identité partagée.
+Un état où C4 a déjà sauté un fragment ou créé un faux dépôt est refusé : la
+restauration ne répare pas les stocks. C4 et C5 restent les deux XFAIL attendus,
+C6 reste explicitement ouverte. Aucun algorithme C1–C6 ni tolérance modifié.
+Contrat : `docs/V2-M4-CHECKPOINT-V1.md`. Tests dédiés : 17/17 ; validation humaine
+requise avant publication. Aucun commit ni push autorisé dans cette mission.

@@ -992,3 +992,40 @@ Validation humaine reçue le 2026-11-11. Commit autorisé :
 `GEO-02R M11D-2 - Conservation transferts or C3`, puis publication sur
 `origin master` après vérification des cinq fichiers, des tests et de la
 restauration des rapports. C4, C5 et C6 restent ouvertes.
+
+## GEO-02R / M11E-4 — Checkpoint M4 V1
+
+Statut : implémentation locale terminée ; validation humaine requise avant commit/push.
+Base : `ea686f7eede80d7364a0815cee2c7208b105d61c`, 2026-11-11.
+
+### Plan
+
+- Capture synchrone à quatre frontières, format binaire typé, intégrité SHA-256,
+  hydratation sans rejouer les opérations, validation avant publication/restauration.
+- Registre partagé et identités préservés ; dépendances embarquées, historiques complets.
+- Adaptateur de stockage avec candidat durable et remplacement atomique du pointeur.
+- Extraction de la préparation M4 pour exposer la frontière après ingestion.
+- Protégés : algorithmes C1–C6, tolérances, legacy, pipeline, rapports générés.
+- Tests : continuation aux quatre frontières, provenance, subnormaux, compensation C2,
+  budgets/événements, corruption, versions, erreur/atomicité et mesures de coût.
+- Un état rendu incohérent par C4 est refusé, sans réparation implicite.
+
+### Résultat M11E-4
+
+- Format binaire V1 avec graphe dédupliqué, Float32/Float64 LE, SHA-256 et modèle
+  numérique explicite ; capture détachée et restauration isolée sans replay.
+- Quatre frontières via coordinateur ; extraction `preparePeriod()` sans changement
+  d'algorithme M4. Une erreur marque le contexte dirty ; reprise du checkpoint précédent.
+- Publication indépendante du filesystem : candidat durable, relecture exacte, CAS.
+- 17/17 tests dédiés ; C1 8/8, C2 7/7, C3 9/9, M10A 4/4, historiques 93/93 ;
+  M11A : 25 conformes et seulement C4/C5 XFAIL attendus. C6 reste ouverte.
+- Oracle binaire indépendant : écart des cinq stocks restaurés exactement nul.
+- C4 non corrigée : états sautés/faux dépôts refusés, test du retour au dernier
+  checkpoint valide. Anciennes API d'audit inchangées ; orchestrateur non refondu.
+- Mesures jusqu'à 10 000 fragments/paquets : checkpoint ~19,09 Mo, capture ~1,34 s,
+  sérialisation ~0,41 s, restauration ~1,58 s ; pic RSS du processus ~439,4 Mo.
+  Android non mesuré ; historique complet sans borne indépendante des périodes.
+- Détails, limites et adaptateur : `docs/V2-M4-CHECKPOINT-V1.md`.
+- Harnais dédié conforme aux suites de régression séparées existantes, sans nouveau
+  framework ; les 93 tests historiques restent inchangés.
+- Rapports générés restaurés ; aucun commit ni push avant validation humaine.

@@ -1,0 +1,189 @@
+# Checkpoint M4 V1 — M11E-4
+
+Statut : implémenté et testé, en attente de validation humaine. Aucun changement
+aux algorithmes C4/C5/C6 ; aucun remplacement des rapports `snapshot()` existants.
+
+## Portée et dépendances
+
+Le profil est la continuation M3 → M6 → M4, pas un nouveau moteur ni une reprise
+automatique de `runV2Simulation`. Le bundle embarque géologie, EventLog, StrataStore,
+hydrologie, M3, registre sédimentaire, M4/transport et M6/sources. La géomorphologie
+peut être embarquée ; ses références géologie/hydrologie sont alors vérifiées.
+Tout autre contexte de continuation doit être un graphe sérialisable embarqué.
+Le calendrier et les phases M5/prospection ne sont pas exécutés automatiquement.
+Une reprise de l'orchestrateur complet reste à intégrer explicitement.
+
+Les données sont sérialisées depuis les objets vivants, jamais depuis leurs
+rapports agrégés. Le registre partagé, les événements et les tableaux historiques
+référencés plusieurs fois ne sont encodés qu'une fois par identité d'objet. Les
+budgets restent propriété de la géologie ; les métriques `initial` des paquets
+et les enregistrements historiques ne sont pas des réservoirs supplémentaires.
+Tous les emplacements alloués, le chaînage et la liste libre des strates sont
+préservés, ainsi que les historiques complets, options, baselines, identifiants,
+`nextId`, périodes et compensation numérique C2. Rien n'est compacté.
+
+## API et frontières
+
+Exports de `src/v2/index.js` :
+
+```js
+const context = createCheckpointContext({
+  geology, hydrology, erosion, sediment, sedimentation, gold,
+  // geomorphology facultative, mais embarquée si nécessaire à la continuation
+}, { phase: 'afterM3', period: 0, continuation: { schedule } });
+const captured = captureCheckpoint(context); // synchrone, détaché
+const bytes = await serializeCheckpoint(captured);
+const candidate = await deserializeCheckpoint(bytes); // structure seulement
+validateCheckpoint(candidate);                         // invariants obligatoires
+const restored = await restoreCheckpoint(bytes);       // les deux étapes
+await restoreCheckpointInto(holder, bytes);            // holder.current remplacé en dernier
+```
+
+`advanceCheckpoint(context, options)` applique une seule transition :
+
+| Frontière | Opération suivante | Nouvelle frontière |
+|---|---|---|
+| `afterM3` | `gold.releaseSources()` | `afterM6` |
+| `afterM6` | `sedimentation.preparePeriod()` | `afterIngestion` |
+| `afterIngestion` | `sedimentation.depositPeriod()` | `afterM4` |
+| `afterM4` | `erosion.erodePeriod()` à période + 1 | `afterM3` |
+
+Les options de l'ingestion/préparation sont figées dans le contexte préparé,
+notamment l'hydrologie pré-transport et les nouveaux paquets. La reprise de
+`depositPeriod()` se fait sans nouvelles options. L'appel habituel à
+`depositPeriod(options)` prépare puis exécute comme auparavant. L'extraction
+`preparePeriod()` ne change aucun seuil, calcul ou curseur d'ingestion.
+
+Le coordinateur marque `dirty=true` avant une opération. Une exception, ou une
+validation échouant après l'opération, laisse le contexte sale et non publiable.
+La reprise se fait depuis le dernier checkpoint valide, sans rejouer son passé.
+Une capture manuelle initiale atteste une frontière cohérente ; ensuite utiliser
+le coordinateur et garder l'accès exclusif à ce graphe. Les mutations externes
+concurrentes et les méthodes exécutées hors de ce protocole ne sont pas suivies.
+`restoreCheckpointInto` vérifie que le holder, sa révision et son état dirty
+n'ont pas changé pendant la lecture ; il peut remplacer un contexte en erreur.
+Les autres composants doivent se reconnecter au nouveau bundle, sans conserver
+les anciennes instances du graphe remplacé.
+
+## Format binaire
+
+- Octets 0–7 : signature ASCII `GRMM4V1` puis NUL.
+- Octets 8–11 : longueur des métadonnées JSON UTF-8, uint32 little-endian.
+- Octets 12–15 : longueur du bloc numérique, uint32 little-endian.
+- Métadonnées : `format`, `version:[1,0]`, `model`, référence racine et table de nœuds.
+- Bloc numérique : scalaires Number en Float64 LE et tableaux typés en LE.
+- Derniers 32 octets : SHA-256 de tout le contenu précédent.
+
+La racine contient `kind`, `version`, `model`, `phase`, `period`, `revision`,
+`dirty`, `state` et `continuation`. Les nœuds sont des objets, tableaux denses,
+Maps, classes explicitement autorisées et tableaux Uint8/Int32/Uint32/Float32/Float64.
+Chaque lien est une référence interne ; aucune dépendance externe n'est implicite.
+Les Number ne passent pas par un encodage décimal, ce qui préserve les subnormaux,
+la porosité Float32, les stocks Float64 et les compensations signées.
+Les scalaires utilisent des pages de 64 Kio ; les tableaux typés sont copiés une
+fois à la capture. L'intégrité n'est pas une signature d'authenticité.
+
+V1 refuse les fonctions, accesseurs, prototypes inconnus, tableaux creux et vues
+distinctes partageant un ArrayBuffer (pas d'alias silencieusement cassé). Une
+même instance de tableau référencée plusieurs fois est supportée. Chaque section
+est limitée à uint32 octets ; les limites mémoire effectives sont bien inférieures.
+WebCrypto SHA-256 est requis (Node récent ou contexte navigateur sécurisé).
+
+Version 1.0 et modèle `m4-v1-c1-c2-c3-ea686f7` sont vérifiés séparément. Toute
+évolution des classes, règles numériques ou types exige une révision du contrat
+et des tests de compatibilité. Aucune migration implicite n'est effectuée.
+Les anciens instantanés agrégés restent des rapports lisibles, non restaurables.
+
+## Validation et hydratation
+
+La restauration crée d'abord un graphe isolé avec les prototypes autorisés, sans
+appeler `addDeposit`, `addSource`, `releaseSources`, les constructeurs ou le routage.
+Les index et alias existants sont préservés plutôt que reconstruits par replay.
+
+Contrôles : format/modèle, longueur et digest, références et prototypes, types
+numériques/capacités, dimensions, stocks finis/non négatifs, chaînage et liste
+libre sans cycles/orphelins, événements et références, curseurs M4 ≤ M6 ≤ longueur,
+provenance et cinq métriques initiales de chaque paquet, périodes/frontière,
+cache hydrologique et préparation M4. En V1 append-only, le paquet d'indice j
+correspond au j-ième enregistrement consommé non exactement vide ; l'ordre et la
+comparaison complète évitent l'ambiguïté des événements ayant plusieurs fragments.
+
+Un volume nul avec matière positive est refusé explicitement. Un enregistrement
+exactement vide peut être consommé sans paquet. Un fragment consommé sans paquet,
+un paquet déclaré terminé avec `remaining` positif, un transfert sans événement
+ou un dépôt d'épaisseur nulle sont refusés. Les validations de budgets existantes
+sont exécutées avec leurs tolérances inchangées. Elles ne prouvent pas à elles
+seules une conservation exacte : les tests comparent aussi les stocks restaurés
+avec un oracle binaire indépendant, sur les cinq métriques.
+
+Les codes incluent `UnsupportedVersion`, `IncompatibleModel`, `MissingDependency`,
+`IntegrityMismatch`, `InvalidNumericState`, `InvalidCursor`, `InvalidPhase`,
+`BrokenProvenance`, `DuplicateConsumption`, `ConservationMismatch` et
+`UncommittedCheckpoint`. Un refus de restauration ne modifie pas le holder vivant.
+
+C4 est volontairement encore présente. Si un dépôt impossible a déjà créé un
+faux dépôt ou si l'ingestion a déjà sauté un fragment positif, le checkpoint de
+cet état est refusé. Le test couvre ce refus et la récupération de la sauvegarde
+antérieure contenant le fragment, pas une nouvelle gestion conservative des
+petits dépôts. Sauver un état réellement bloqué mais cohérent sera possible
+quand C4 conservera les quantités dans un paquet actif. C5 et C6 restent ouvertes.
+
+## Stockage et atomicité
+
+`publishCheckpoint(store, context)` capture immédiatement, lit la tête attendue,
+sérialise et restaure/valide le candidat, l'écrit puis vérifie sa relecture exacte.
+Il publie enfin l'identifiant avec un compare-and-swap atomique.
+`restorePublishedCheckpoint(store)` lit et restaure la tête publiée.
+
+L'adaptateur doit fournir :
+
+- `readHead()` ;
+- `writeCandidate(bytes)` → identifiant unique d'un objet immuable et durable ;
+- `readCandidate(id)` ;
+- `compareAndSwapHead(expected, id)` → booléen, remplacement atomique et durable.
+
+Aucune hypothèse de chemin Android, Node fs ou stockage navigateur. La suite
+utilise un adaptateur mémoire avec interruption/corruption/CAS simulés. La
+résistance aux coupures réelles dépend du futur adaptateur : il doit rendre les
+octets durables avant le pointeur, et conserver l'ancien candidat. Le protocole
+ne peut pas assurer la durabilité d'un backend qui viole cette obligation.
+Les candidats abandonnés peuvent être nettoyés séparément, jamais avant validation
+ou au détriment d'une tête encore référencée.
+
+## Tests et mesures
+
+- `npm run test:checkpoint:m4` : 17 scénarios, quatre frontières, comparaison
+  directe sans coordinateur, périodes multiples, bits/provenance/cinq stocks,
+  compensation C2, événements/budgets/cache, corruption, versions, invariant
+  invalide avec SHA recalculé, CAS, erreur après crédit et faux dépôt C4.
+- `npm run benchmark:checkpoint:m4 -- 1000 packets` : mesure exploratoire.
+  Sans `packets`, capture avant ingestion. Chaque mesure doit utiliser un
+  nouveau processus pour isoler son high-water mark RSS.
+
+Observations Node v24 sur l'environnement de développement, non Android :
+
+| Fragments / paquets | Octets | Capture ms | Sérialisation ms | Restauration ms |
+|---|---:|---:|---:|---:|
+| 0 / 0 | 185 771 | 9,2 | 32,0 | 13,6 |
+| 100 / 100 | 334 126 | 14,2 | 22,6 | 30,3 |
+| 1 000 / 1 000 | 1 894 593 | 109,7 | 68,2 | 213,7 |
+| 10 000 / 0 | 1 076 666 | 57,0 | 24,6 | 80,3 |
+| 10 000 / 10 000 | 19 091 485 | 1 344,1 | 414,3 | 1 584,3 |
+
+Pour 10 000 paquets : RSS avant capture ~94,3 Mo, high-water mark du processus
+à fin de capture ~194,3 Mo ; croissance du tas mesurée à fin de capture ~72,8 Mo.
+Pic RSS du processus complet capture/sérialisation/restauration ~439,4 Mo.
+Ces mesures incluent runtime et graphe source ; le high-water mark n'est pas une
+mesure isolée de chaque allocation intermédiaire. Valeurs observées pendant la
+mission, non bornes ni garanties comparatives. L'oracle des cinq stocks trouve
+zéro écart exact entre références et restaurations dans les tests.
+
+La taille dépend aussi des capacités allouées, conservées pour reproduire le
+stockage. Dans une même capacité de registre, ajouter des fragments en attente
+ne change pas forcément la taille. Les paquets et historiques produisent une
+croissance importante, proportionnelle à leur nombre ; aucun plafond indépendant
+du nombre de périodes n'est garanti. Capturer simultanément métadonnées, octets,
+ancien état et nouvel état impose une réserve mémoire. Une version future pourra
+étudier un codec plus compact ou une sérialisation progressive, avec les mêmes
+informations physiques, références et garanties d'intégrité. Aucun compactage ni
+regroupement destructeur n'est introduit ici.

@@ -64,12 +64,13 @@ export class SedimentationState {
     };
   }
 
-  depositPeriod({
+  preparePeriod({
     period = null,
     reason = "sédimentation",
     hydrologyReason = "pré-transport",
     ...overrides
   } = {}) {
+    if (this.prepared) throw new RangeError("une période M4 est déjà préparée");
     const targetPeriod = period ?? this.geology.currentPeriod;
     validateUint32(targetPeriod, "period");
     if (this.currentPeriod != null && targetPeriod < this.currentPeriod) {
@@ -90,6 +91,18 @@ export class SedimentationState {
     const options = { ...this.options, ...overrides };
     const newPackets = this._ingestSediment();
 
+    this.prepared = { targetPeriod, reason, before, options, newPackets };
+    return this.prepared;
+  }
+
+  depositPeriod(input = {}) {
+    // A prepared phase is resumed with its original hydrology/options; never
+    // ingest or recompute a second time after a checkpoint at this boundary.
+    if (this.prepared && Object.keys(input).length) {
+      throw new RangeError("une période préparée se reprend sans nouvelles options");
+    }
+    const { targetPeriod, reason, before, options, newPackets } =
+      this.prepared ?? this.preparePeriod(input);
     const routing = routeSediment({
       geology: this.geology,
       hydrology: before.hydrology,
@@ -245,6 +258,7 @@ export class SedimentationState {
       afterMetrics: after.hydrology.metrics,
     };
 
+    this.prepared = null;
     this.history.push(record);
     this.currentPeriod = targetPeriod;
     this.current = {

@@ -82,3 +82,10 @@ export {
   TRANSPORT_STATUS,
   TRANSPORT_STATUS_NAMES,
 } from "./constants.js";
+export {
+  M4_CHECKPOINT_MODEL, M4_CHECKPOINT_PHASES, CheckpointError,
+  createCheckpointContext, advanceCheckpoint, validateCheckpoint,
+  captureCheckpoint, serializeCheckpoint, deserializeCheckpoint,
+  restoreCheckpoint, restoreCheckpointInto,
+  publishCheckpoint, restorePublishedCheckpoint,
+} from './m4Checkpoint.js';

@@ -419,3 +419,15 @@ M5 (chenaux, terrasses, paléochenaux) pourra s'appuyer sur :
 
 M5 ne doit pas modifier les paquets M4 ni les strates déjà déposées ; il devra
 ajouter ses propres événements et métadonnées de chenaux/terrasses.
+
+## Checkpoint restaurable V1 — M11E-4
+
+Les méthodes `snapshot()` ci-dessus restent des rapports d'audit. La reprise
+fidèle utilise désormais le contrat séparé [Checkpoint M4 V1](V2-M4-CHECKPOINT-V1.md).
+`preparePeriod(options)` expose la frontière après ingestion ; `depositPeriod()`
+sans options reprend sa préparation en conservant l'hydrologie et les options.
+L'appel traditionnel `depositPeriod(options)` reste disponible. Cette extraction
+ne corrige ni les fragments sautés C4 ni les seuils du transport.
+Les quatre frontières sont après M3, après M6, après ingestion et après M4.
+Un état incohérent résultant de C4 est refusé ; reprendre le dernier checkpoint
+valide. La publication durable nécessite un adaptateur atomique conforme.
