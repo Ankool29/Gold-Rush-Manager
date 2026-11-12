@@ -1,3 +1,4 @@
+import { checkNumericTotals } from "./numericValidation.js";
 import { StrataStore } from "./strataStore.js";
 import { EventLog } from "./events.js";
 import {
@@ -457,12 +458,20 @@ export class GeologyState {
 
   validate() {
     const issues = [];
+    const strataValidation = this.strata.validate();
+    issues.push(...strataValidation.issues);
+    for (const [group, budget] of Object.entries(this.budgets)) {
+      checkNumericTotals(budget, issues, `budgets.${group}`);
+    }
     let previousPeriod = -1;
 
     for (let cell = 0; cell < this.cellCount; cell++) {
       previousPeriod = -1;
       if (!Number.isFinite(this.bedrockTop[cell])) {
         issues.push({ cell, type: "bedrockTop", value: this.bedrockTop[cell] });
+      }
+      if (!Number.isFinite(this.surface[cell])) {
+        issues.push({ cell, type: "surfaceNumeric", value: this.surface[cell] });
       }
       let expectedSurface = this.bedrockTop[cell];
       const strata = this.strata.column(cell);
@@ -495,7 +504,7 @@ export class GeologyState {
         expectedSurface += stratum.thickness;
       }
 
-      if (Math.abs(expectedSurface - this.surface[cell]) > TOLERANCE.altitude) {
+      if (!Number.isFinite(expectedSurface) || Math.abs(expectedSurface - this.surface[cell]) > TOLERANCE.altitude) {
         issues.push({
           cell,
           type: "surface",
@@ -506,6 +515,7 @@ export class GeologyState {
     }
 
     const totals = this.totals();
+    checkNumericTotals(totals, issues);
     const sediment = this.budgets.sediment;
     const sample = this.budgets.sample;
     const sedimentBalance =

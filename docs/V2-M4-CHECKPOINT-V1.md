@@ -201,3 +201,34 @@ sauvegarde/reprise réussie du stock actif, au lieu d'un échec causé par C4.
 Un checkpoint généré avec les méthodes M4 du commit publié a été restauré et
 continué sous le moteur corrigé. Le contrat physique des transactions est décrit
 dans `V2-SEDIMENTATION-M4.md`. C5 et C6 restent ouvertes.
+
+
+## Validation numérique M11G-2 (N1/N2, format V1 conservé)
+
+La capture et la restauration réutilisent les validateurs numériques renforcés.
+Les stocks stratigraphiques, volumes, masses dérivées, budgets et agrégats doivent
+être finis et non négatifs ; une somme infinie est invalide même si chaque élément
+est fini. La compensation C2 est signée et finie. Aucun seuil minimal positif
+n'est introduit et aucun sous-normal n'est supprimé par validation.
+
+L'hydrologie active doit exposer les types et longueurs produits par
+`computeHydrology` : surface Float32, altitudes remplies/accumulation/débits/poids
+Float64, indices Int32, masques et directions Uint8. Les champs flottants doivent
+être finis ; débits, accumulations et poids sont non négatifs. Les résumés et
+bilans utilisés par M3/M4 ne doivent pas contenir de non-finis. Une conversion
+Float32 débordante et les résultats hydrologiques non représentables sont refusés.
+Les poids intermédiaires et leur somme sont contrôlés avant normalisation, sans
+changer les formules, le routage ou les tolérances.
+
+Le schéma binaire, la version, le modèle, le décodeur et les quatre frontières sont
+inchangés. Aucune donnée corrompue n'est réparée. Certains anciens checkpoints,
+auparavant acceptés malgré une hydrologie ou un agrégat invalide, sont désormais
+refusés. L'intégrité SHA ne constitue pas une preuve de validité physique : les
+tests recalculent SHA après corruption contrôlée pour vérifier le rejet sémantique
+et l'absence de modification de l'état vivant.
+
+Périmètre limité à N1/N2 : les mutations partielles après exception (N3/N7),
+les débordements écrits avant validation (N4), les charges événementielles (N5)
+et les contrats sémantiques/dimensions hors hydrologie (N6) restent hors correction.
+Un validateur plus strict détecte ces stocks invalides mais n'annule pas lui-même
+la mutation qui les a produits. Les anciennes omissions C5 ne sont pas reconstruites.

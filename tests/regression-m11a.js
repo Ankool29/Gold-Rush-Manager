@@ -4,11 +4,12 @@ import {
   LITHO, MATERIAL, MATERIAL_PROPERTIES, PROCESS, SedimentLedger,
   SedimentationState, StrataStore, ErosionState, GoldSourceLedger,
   concentrateGoldInTraps, computeConservationBalance, HydrologyState, GeomorphologyState,
+  SedimentTransportLedger, computeHydrology, validateHydrology,
 } from "../src/v2/index.js";
 import { ProspectionService } from "../src/prospection/index.js";
 
 import { createCheckpointContext, advanceCheckpoint, captureCheckpoint,
-  serializeCheckpoint, restoreCheckpoint } from "../src/v2/m4Checkpoint.js";
+  serializeCheckpoint, restoreCheckpoint, restoreCheckpointInto } from "../src/v2/m4Checkpoint.js";
 
 // Strict by default: an invariant violation always returns a nonzero status.
 // Reproduction mode accepts only the named, measured failures below. Ordinary
@@ -1052,11 +1053,245 @@ test('C5-déterminisme — événements, identifiants et contributions',[],()=>{
   assert.deepEqual(run(),run());
 });
 
+// M11G-2: validation-only regressions. Existing mutation behavior is deliberately
+// left unchanged: invalid states must be reported, never normalized by validation.
+const invalidNumbers = [NaN, Infinity, -Infinity, -Number.MIN_VALUE];
+function numericRecord(extra={}) {
+  return sedimentRecord(0,{origin:MATERIAL.SEDIMENT,...extra});
+}
+function packetRecord(extra={}) {
+  return {...numericRecord(),sourceEventId:0,sourceCell:0,sourcePeriod:0,...extra};
+}
+function fiveUnits(record) {
+  return Object.fromEntries(METRICS.map(k=>[k,binaryUnits(record[k])]));
+}
+function physicalUnits(c) {
+  const s=c.state, total=Object.fromEntries(METRICS.map(k=>[k,0n]));
+  const add=r=>{for(const k of METRICS)total[k]+=binaryUnits(r[k]);};
+  for(let cell=0;cell<s.geology.cellCount;cell++)for(const r of s.geology.strata.column(cell)) {
+    const bulkVolume=r.thickness*s.geology.cellArea,solidVolume=bulkVolume*(1-r.porosity);
+    add({bulkVolume,solidVolume,mass:solidVolume*(MATERIAL_PROPERTIES[r.litho]?.grainDensity??0),
+      goldFine:r.goldFine,goldCoarse:r.goldCoarse});
+  }
+  for(const p of s.sedimentation.transport.packets){add(p.remaining);add(p.exported);}
+  for(let i=s.sedimentation.processedCount;i<s.sediment.length;i++)add(s.sediment.record(i));
+  for(const r of s.gold.sources.sources.values()) {
+    total.goldFine+=binaryUnits(r.remainingFine);total.goldCoarse+=binaryUnits(r.remainingCoarse);
+  }
+  return total;
+}
+test('N1-stocks — non-finis et négatifs strictement signalés',[],()=>{
+  for(const value of invalidNumbers)for(const field of ['thickness','porosity','goldFine','goldCoarse']) {
+    const g=world();deposit(g,1,1,2);
+    const storedValue=field==='porosity' && value===-Number.MIN_VALUE ? -Math.fround(1e-6) : value;
+    g.strata[field][g.strata.top[0]]=storedValue;
+    assert.equal(g.strata.validate().ok,false,field);
+    assert.equal(g.validate().ok,false,field);
+    assert.ok(Object.is(g.strata[field][g.strata.top[0]],storedValue),'validation sans réparation');
+  }
+  for(const value of invalidNumbers)for(const field of METRICS) {
+    const sediment=new SedimentLedger();sediment.push(numericRecord());sediment[field][0]=value;
+    assert.equal(sediment.validate().ok,false,field);
+    const transport=new SedimentTransportLedger();transport.push(packetRecord());
+    transport.get(0).remaining[field]=value;assert.equal(transport.validate().ok,false,field);
+  }
+  for(const value of invalidNumbers) {
+    const g=world();g.surface[0]=value;
+    // Negative altitude is valid; NaN and infinities are not.
+    if(!Number.isFinite(value))assert.equal(g.validate().ok,false);
+    const sources=new GoldSourceLedger();sources.addSource({cell:0,goldFine:1});
+    sources.sources.get(0).remainingFine=value;assert.equal(sources.validate().ok,false);
+  }
+});
+test('N1-agrégats — éléments finis et sommes infinies',[],()=>{
+  for(const field of ['goldFine','goldCoarse']) {
+    const g=world();for(let i=0;i<2;i++)g.addDeposit(0,{period:0,process:PROCESS.CHANNEL,
+      litho:LITHO.GRAVEL,thickness:1,porosity:0,[field]:Number.MAX_VALUE});
+    assert.equal(g.strata.column(0).every(r=>Number.isFinite(r[field])),true);
+    assert.equal(g.strata.validate().ok,false);assert.equal(g.validate().ok,false);
+  }
+  const g=world();deposit(g,Number.MAX_VALUE,0,0);assert.equal(g.validate().ok,false);
+  const massOverflow=world(),density=MATERIAL_PROPERTIES[LITHO.GRAVEL].grainDensity;
+  for(let i=0;i<2;i++)massOverflow.addDeposit(0,{period:0,process:PROCESS.CHANNEL,litho:LITHO.GRAVEL,
+    thickness:Number.MAX_VALUE/(16*density)*0.75,porosity:0});
+  assert.ok(Number.isFinite(massOverflow.totals().solidVolume));
+  assert.equal(massOverflow.strata.validate().totals.mass,Infinity);
+  assert.equal(massOverflow.validate().ok,false);
+  // Exercise each of the five metrics, not only gold.
+  for(const field of METRICS) {
+    const metrics={...numericRecord(),[field]:Number.MAX_VALUE};
+    if(field==='solidVolume')metrics.bulkVolume=Number.MAX_VALUE;
+    const sediment=new SedimentLedger(),transport=new SedimentTransportLedger();
+    for(let i=0;i<2;i++) {sediment.push(metrics);transport.push(packetRecord(metrics));}
+    assert.equal(sediment.validate().ok,false,field);assert.equal(transport.validate().ok,false,field);
+    const expected=2n*binaryUnits(Number.MAX_VALUE);
+    assert.ok(expected>binaryUnits(Number.MAX_VALUE),'oracle exact : somme hors domaine Number');
+  }
+  const sources=new GoldSourceLedger({cellArea:1});
+  for(let cell=0;cell<2;cell++)sources.addSource({cell,thickness:1,goldFine:Number.MAX_VALUE});
+  assert.equal(sources.validate().ok,false);
+  const f=c5Fixture([{cell:0,thickness:1,goldFine:Number.MAX_VALUE},
+    {cell:1,thickness:1,goldFine:Number.MAX_VALUE}]);
+  assert.equal(f.gold.validate().ok,false);
+});
+test('N1-budgets — tous les groupes et cumuls M6',[],()=>{
+  const example=world();
+  for(const [group,fields]of Object.entries(example.budgets))for(const key of Object.keys(fields)) {
+    for(const value of invalidNumbers) {
+      const g=world();g.budgets[group][key]=value;assert.equal(g.validate().ok,false,`${group}.${key}`);
+    }
+  }
+  for(const key of ['initialAlluvial','primary','reworked','concentrated'])for(const value of invalidNumbers) {
+    const f=c5Fixture();f.gold[key].fine=value;assert.equal(f.gold.validate().ok,false,key);
+  }
+});
+test('N1-valides — sous-normaux, zéro signé et compensation C2',[],()=>{
+  const values=Object.fromEntries(METRICS.map(k=>[k,Number.MIN_VALUE]));
+  const sediment=new SedimentLedger();sediment.push(numericRecord(values));
+  const transport=new SedimentTransportLedger();transport.push(packetRecord(values));
+  const before=fiveUnits(sediment.record(0));
+  assert.equal(sediment.validate().ok,true);assert.equal(transport.validate().ok,true);
+  assert.deepEqual(fiveUnits(sediment.record(0)),before);
+  assert.deepEqual(fiveUnits(transport.get(0).remaining),before);
+  const g=world();g.addDeposit(0,{period:0,process:PROCESS.CHANNEL,litho:LITHO.GRAVEL,
+    thickness:Number.MIN_VALUE,porosity:0,goldFine:Number.MIN_VALUE,goldCoarse:Number.MIN_VALUE});
+  const snapshot=structuredClone(g);assert.equal(g.validate().ok,true);assert.deepEqual(structuredClone(g),snapshot);
+  const sources=new GoldSourceLedger({cellArea:16});sources.addSource({cell:0,thickness:2e16/16,goldFine:1000,goldCoarse:500});
+  sources.release(0,1e16);sources.release(0,0.01);sources.release(0,1.5);
+  assert.ok(sources.get(0).erodedVolumeCompensation<0);assert.equal(sources.validate().ok,true);
+  const zero=world();zero.budgets.gold.depositedFine=-0;assert.equal(zero.validate().ok,true);
+});
+test('N2-champs — non-finis et débits/poids négatifs',[],()=>{
+  for(const field of ['surface','filled','discharge','flowWeights','accum'])for(const value of invalidNumbers) {
+    const h=computeHydrology({size:2,surface:[4,3,2,1]});h[field][0]=value;
+    if(value<0 && Number.isFinite(value) && ['surface','filled'].includes(field))continue;
+    assert.equal(validateHydrology(h).ok,false,field);
+    assert.ok(Object.is(h[field][0],value));
+  }
+});
+test('N2-tableaux — types et longueurs incohérents',[],()=>{
+  const fields=['surface','filled','down','flowWeights','accum','discharge','basinId',
+    'depressionId','depressionMask','flowDirs','sinkMask','outlets','sinks'];
+  for(const field of fields)for(const wrongType of [false,true]) {
+    const h=computeHydrology({size:2,surface:[4,3,2,1]});
+    h[field]=wrongType?Array.from(h[field]):new h[field].constructor(0);
+    // Empty terminal lists can be valid, but their storage type must be correct.
+    if(!wrongType && ['outlets','sinks'].includes(field))continue;
+    assert.equal(validateHydrology(h).ok,false,field);
+  }
+  const h=computeHydrology({size:2,surface:[4,3,2,1]});h.network.mask=new Uint8Array(1);
+  assert.equal(validateHydrology(h).ok,false);
+});
+test('N2-calcul — conversions et résultats dérivés non finis',[],()=>{
+  for(const value of [NaN,Infinity,-Infinity,1e40,-1e40]) {
+    assert.throws(()=>computeHydrology({size:1,surface:[value]}),RangeError);
+  }
+  assert.throws(()=>computeHydrology({size:1,surface:[0],cellMeters:4,runoff:Number.MAX_VALUE}),RangeError);
+  assert.throws(()=>computeHydrology({size:1,surface:[0],cellMeters:1e200}),RangeError);
+  assert.throws(()=>computeHydrology({size:1,surface:[0],cellMeters:Number.MIN_VALUE}),RangeError);
+  assert.throws(()=>computeHydrology({size:5,surface:new Float64Array(25),epsilon:Number.MAX_VALUE}),RangeError);
+  assert.throws(()=>computeHydrology({size:2,surface:[4,3,2,1],boundary:'closed',flowExponent:Number.MAX_VALUE}),/poids hydrologique/);
+  const high=new Float64Array(9);high[4]=4;
+  assert.throws(()=>computeHydrology({size:3,surface:high,flowExponent:511.75}),/somme des poids/);
+  for(const value of [0,-0,Number.MIN_VALUE]) {
+    const h=computeHydrology({size:1,surface:[-1],runoff:value});assert.equal(validateHydrology(h).ok,true);
+    assert.equal(h.runoff,value);assert.equal(h.discharge[0],value);
+  }
+});
+test('N2-résumés — bilans et métriques non finis',[],()=>{
+  for(const group of ['balance','metrics','network'])for(const value of [NaN,Infinity,-Infinity]) {
+    const h=computeHydrology({size:2,surface:[4,3,2,1]});
+    h[group][group==='balance'?'residual':group==='metrics'?'meanElevation':'discharge']=value;
+    assert.equal(validateHydrology(h).ok,false,group);
+  }
+});
+// Corrupt a detached capture, then recompute the checksum: restoration must
+// reject semantic corruption, independently of the binary integrity mechanism.
+function patchNumber(capture,at,value) {
+  let offset=0;
+  for(const chunk of capture.chunks) {
+    if(at>=offset && at+8<=offset+chunk.length) {
+      new DataView(chunk.buffer,chunk.byteOffset,chunk.byteLength).setFloat64(at-offset,value,true);return;
+    }
+    offset+=chunk.length;
+  }
+  throw Error('adresse absente');
+}
+function capturedArray(capture,ownerType,key) {
+  const owner=capture.metadata.nodes.find(n=>n.type===ownerType);
+  return capture.metadata.nodes[owner.props.find(([k])=>k===key)[1].ref];
+}
+test('N1-checkpoint — capture refusée et restauration transactionnelle',[],async()=>{
+  for(const field of ['thickness','goldFine','goldCoarse'])for(const value of invalidNumbers) {
+    const c=c5Context();
+    c.state.geology.addDeposit(0,{period:0,process:PROCESS.CHANNEL,litho:LITHO.GRAVEL,
+      thickness:1,porosity:0,goldFine:0,goldCoarse:0});
+    const valid=captureCheckpoint(c),before=physicalUnits(c),live={current:c};
+    const node=capturedArray(valid,'StrataStore',field);
+    patchNumber(valid,node.offset+c.state.geology.strata.top[0]*8,value);
+    const bytes=await serializeCheckpoint(valid);
+    await assert.rejects(()=>restoreCheckpointInto(live,bytes),e=>e.code==='InvalidNumericState');
+    assert.equal(live.current,c);assert.deepEqual(physicalUnits(c),before);
+    c.state.geology.strata[field][c.state.geology.strata.top[0]]=value;
+    assert.throws(()=>captureCheckpoint(c));
+  }
+  for(const value of invalidNumbers) {
+    const c=c5Context(),saved=captureCheckpoint(c),holder={current:c},before=physicalUnits(c);
+    const budgets=capturedArray(saved,'GeologyState','budgets');
+    const gold=saved.metadata.nodes[budgets.props.find(([k])=>k==='gold')[1].ref];
+    patchNumber(saved,gold.props.find(([k])=>k==='depositedFine')[1].number,value);
+    const bytes=await serializeCheckpoint(saved);
+    await assert.rejects(()=>restoreCheckpointInto(holder,bytes),e=>e.code==='InvalidNumericState');
+    assert.equal(holder.current,c);assert.deepEqual(physicalUnits(c),before);
+    c.state.geology.budgets.gold.depositedFine=value;assert.throws(()=>captureCheckpoint(c));
+  }
+  const c=c5Context();c.state.gold.addSource({cell:1,thickness:1,goldFine:0.001});
+  const saved=captureCheckpoint(c),map=capturedArray(saved,'GoldSourceLedger','sources');
+  for(const [,ref] of map.entries) {
+    const source=saved.metadata.nodes[ref.ref];
+    for(const key of ['initialFine','remainingFine'])patchNumber(saved,source.props.find(([k])=>k===key)[1].number,Number.MAX_VALUE);
+  }
+  const holder={current:c},before=physicalUnits(c),bytes=await serializeCheckpoint(saved);
+  await assert.rejects(()=>restoreCheckpointInto(holder,bytes),e=>e.code==='ConservationMismatch');
+  assert.equal(holder.current,c);assert.deepEqual(physicalUnits(c),before);
+});
+test('N2-checkpoint — NaN/Infinity hydrologiques refusés sans mutation',[],async()=>{
+  for(const field of ['filled','discharge','flowWeights'])for(const value of [NaN,Infinity,-Infinity]) {
+    const c=c5Context(),before=physicalUnits(c),capture=captureCheckpoint(c);
+    const hydro=capture.metadata.nodes.find(n=>n.type==='HydrologyState');
+    const current=capture.metadata.nodes[hydro.props.find(([k])=>k==='current')[1].ref];
+    const node=capture.metadata.nodes[current.props.find(([k])=>k===field)[1].ref];
+    patchNumber(capture,node.offset,value);
+    const holder={current:c},bytes=await serializeCheckpoint(capture);await assert.rejects(()=>restoreCheckpointInto(holder,bytes),e=>e.code==='MissingDependency');
+    assert.equal(holder.current,c);assert.deepEqual(physicalUnits(c),before);
+    c.state.hydrology.current[field][0]=value;assert.throws(()=>captureCheckpoint(c));
+  }
+  // Aggregate overflow with finite individual sources must also be refused.
+  const c=c5Context();for(let cell=0;cell<2;cell++)c.state.gold.addSource({cell,thickness:1,goldFine:Number.MAX_VALUE});
+  assert.throws(()=>captureCheckpoint(c));
+});
+test('N1-reprise — cinq métriques subnormales inchangées',[],async()=>{
+  const c=c5Context(true),values=Object.fromEntries(METRICS.map(k=>[k,Number.MIN_VALUE]));
+  const event=c.state.geology.events.add({type:'external-source',period:0,cell:0});
+  const tinyIndex=c.state.sediment.length;
+  c.state.sediment.push(numericRecord({...values,eventId:event.id}));
+  // Explicit external input for this fixture, as in the checkpoint suite.
+  c.state.gold.initialAlluvial.fine+=Number.MIN_VALUE;
+  c.state.gold.initialAlluvial.coarse+=Number.MIN_VALUE;
+  const before=physicalUnits(c);
+  const restored=await restoreCheckpoint(await serializeCheckpoint(captureCheckpoint(c)));
+  assert.deepEqual(physicalUnits(restored),before);
+  assert.deepEqual(fiveUnits(restored.state.sediment.record(tinyIndex)),fiveUnits(values));
+  for(let i=0;i<4;i++){advanceCheckpoint(c);advanceCheckpoint(restored);}
+  assert.deepEqual(physicalUnits(restored),physicalUnits(c));
+  assert.deepEqual(captureCheckpoint(restored),captureCheckpoint(c));
+});
+
 let known = 0, passed = 0, errors = 0, unexpectedPasses = 0;
 const selected = cases.filter(({ name }) => !filter || name.toLowerCase().includes(filter));
 if (!selected.length) throw new Error("aucun scénario sélectionné");
 for (const { name, expectedFailures, run } of selected) {
-  const mustPass = name.startsWith("C1-") || name.startsWith("C2-") || name.startsWith("C3-") || name.startsWith("C5-") || expectedConformant.has(name.split(" — ")[0]);
+  const mustPass = name.startsWith("C1-") || name.startsWith("C2-") || name.startsWith("C3-") || name.startsWith("C5-") || /^N[12]-/.test(name) || expectedConformant.has(name.split(" — ")[0]);
   try {
     await run();
     passed++;

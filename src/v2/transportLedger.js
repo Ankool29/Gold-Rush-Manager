@@ -1,3 +1,4 @@
+import { checkNumericTotals } from "./numericValidation.js";
 import {
   GRAIN_CLASS,
   MATERIAL,
@@ -152,7 +153,9 @@ export class SedimentTransportLedger {
       }
     }
 
-    return { ok: issues.length === 0, issues, totals: this.totals() };
+    const totals = this.totals();
+    checkNumericTotals(totals, issues, "totals");
+    return { ok: issues.length === 0, issues, totals };
   }
 
   snapshot() {

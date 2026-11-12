@@ -1,3 +1,4 @@
+import { checkNumericTotals } from "./numericValidation.js";
 import {
   EVENT_TYPE,
   GOLD_CYCLE_DEFAULTS,
@@ -394,6 +395,10 @@ export class GoldCycleState {
     }
 
     const inventory = this.inventory();
+    checkNumericTotals(inventory, issues, "inventory");
+    for (const key of ["initialAlluvial", "primary", "reworked", "concentrated"]) {
+      checkNumericTotals(this[key], issues, key);
+    }
     const sampleTotals = samples?.totals?.() ?? null;
     const sampledFine = sampleTotals?.extractedGoldFine ?? 0;
     const sampledCoarse = sampleTotals?.extractedGoldCoarse ?? 0;

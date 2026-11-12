@@ -1,3 +1,4 @@
+import { checkNumericTotals } from "./numericValidation.js";
 import {
   EROSION_MECHANISM,
   GRAIN_CLASS,
@@ -234,7 +235,9 @@ export class SedimentLedger {
         issues.push({ index, type: "bedrockGold", cell: record.cell });
       }
     }
-    return { ok: issues.length === 0, issues, totals: this.totals() };
+    const totals = this.totals();
+    checkNumericTotals(totals, issues, "totals");
+    return { ok: issues.length === 0, issues, totals };
   }
 
   _grow(required) {

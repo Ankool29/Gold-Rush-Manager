@@ -1138,3 +1138,67 @@ suites C5/C1–C4/checkpoints/M10A/M11A et historiques, restauration du rapport 
 et contrôle Git. Le HEAD de départ doit rester
 `bc97febeb9b633e652d979183a0f99b336f388e2`. C6 reste ouverte ; tolérances, legacy,
 transferts physiques C1–C4 et format checkpoint V1 inchangés.
+
+
+## GEO-02R / M11G-2 — Validation stricte N1/N2
+
+Statut : M11G-2 validée par l’utilisateur ; publication autorisée après vérifications finales.
+Base : `ef5a54dc94b58332288a5cf377bedde9ea19661b`.
+Agent : Codex. Anomalies : C6, N1 et N2 de M11G-1.
+
+### Plan avant modification
+
+Renforcer uniquement les validateurs des stocks, budgets et agrégats, puis
+l'entrée/sortie numérique et les tableaux hydrologiques. Réutiliser ces validations
+aux frontières checkpoint V1 sans changer son encodage. Ajouter les scénarios
+stricts dans le harnais M11A existant, avec oracle binaire indépendant.
+Protégés : algorithmes physiques et mutations N3–N7, C1–C5, tolérances, gameplay,
+legacy, interface et schéma checkpoint V1. Refuser sans réparation les états non
+finis ; préserver les sous-normaux et les compensations C2 signées.
+Critères : N1/N2 désormais rejetés, capture/restauration transactionnelle refusées,
+états valides inchangés. Tests : ciblés N1/N2, C1–C5, checkpoints, M10A, M11A,
+npm run check, diff propre et restauration du rapport généré.
+
+
+### Résultats M11G-2
+
+- Validation numérique commune des agrégats (sans état, seuil ni mutation).
+  Ajout de StrataStore.validate() : stocks individuels et volumes/masses dérivés ;
+  renforcement géologie, registres sédimentaire/transport, sources et inventaire M6.
+- Hydrologie : contrôles Float32 après conversion, altitudes remplies, poids et
+  somme avant normalisation, validation de sortie ; tableaux actifs typés de
+  longueur exacte, valeurs et résumés finis. Formules physiques inchangées.
+- N1 : 6/6 ; N2 : 5/5, soit 11 scénarios ajoutés au harnais M11A existant.
+  Cinq métriques vérifiées par oracle BigInt ; sous-normaux, zéro signé et
+  compensation C2 négative légitime conservés. Validation sans réparation.
+- Rejet à la capture et après désérialisation de stocks/budgets invalides,
+  hydrologie NaN/Infinity et agrégats infinis de sources individuellement finies.
+  SHA recalculé après corruption ; codes d'erreur vérifiés et état vivant inchangé.
+- C1 8/8, C2 7/7, C3 9/9, C4 15/15, C5 13/13 ; checkpoints 17/17 ; M10A 4/4 ;
+  M11A 50 conformes (strict/reproduction), aucun XFAIL/XPASS ; historiques 93/93.
+- Le format et le décodeur checkpoint V1 restent inchangés. Certains anciens
+  checkpoints invalides auparavant acceptés sont désormais refusés ; aucune
+  réparation implicite. C6 reste ouverte au-delà de N1/N2, validation humaine attendue.
+- Mesure indicative Node, comparaison aux méthodes du HEAD (mêmes données) :
+  validation géologique de 10 000 strates ~1,79 → 8,75 ms ; hydrologie 32²
+  ~1,03 → 4,88 ms. Deltas de tas avant GC après 20 validations géologiques :
+  ~2,54 → 3,65 Mo ; après 100 validations hydrologiques : ~0,27 → 1,71 Mo.
+  Deltas retenus après GC ~51 Ko / ~15 Ko pour les nouveaux validateurs, bruit
+  runtime inclus. Pas une mesure du pic mémoire ni un profil Android. Mesures
+  hydrologiques faites pendant d'autres tests ; aucune conclusion comparative
+  sur le temps complet de simulation n'est avancée.
+- Coût linéaire supplémentaire par validation, sans stockage persistant nouveau.
+  Les listes de diagnostics peuvent croître avec le nombre de champs invalides.
+- Limites préservées : N3–N7, arithmétique Float64 et sous-débordements des calculs,
+  validation sémantique générale et anciennes omissions d'événements non corrigés.
+- Rapport généré restauré avant livraison ; diff propre ; aucun commit ni push.
+
+
+### Validation et publication M11G-2
+
+Validation humaine acquise sur la base du rapport. Publication d’un commit unique
+autorisée après contrôle des douze fichiers et relance des suites N1/N2, C1–C5,
+checkpoints M4, M10A, M11A et historiques. Les validations complètes restent aux
+frontières de calcul/validation/checkpoint, hors des transferts élémentaires.
+Base imposée : `ef5a54dc94b58332288a5cf377bedde9ea19661b`. N3–N7 restent hors
+correction, format checkpoint V1 et algorithmes physiques inchangés.

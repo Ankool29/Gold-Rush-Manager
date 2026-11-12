@@ -76,7 +76,7 @@ remplacée et aucune correspondance avec les fiches non qualifiées n'est suppos
 | C3 | P1 | Concentration entre stocks Float32 : strate basale de 1 m avec 1 000/2 000 g, 100 strates supérieures de 1 cm avec 0,01/0,02 g chacune, piège de poids 1. Création ~0,000244146 g fin et perte ~0,003710948 g grossier. | `src/v2/goldCycle.js` (`concentrateGoldInTraps`), `src/v2/strataStore.js` (`adjustGold`) | Corrigé M11D-2 — validé par l’utilisateur le 2026-11-11 | M11D-2 | `tests/regression-m11a.js` — C3 historique et huit scénarios C3 stricts, oracle binaire exact |
 | C4 | P2 | 100 petits enregistrements de 1e-10 m³, 2,65e-7 kg et 5e-5 g de chaque classe sont sautés par M4, alors que `processedCount` avance. Après deux appels, aucun paquet ni stock accessible au prochain appel ; les valeurs subsistent seulement dans l'historique. | `src/v2/sedimentationState.js` (`_ingestSediment`, `hasMaterial`) | Correction M11E-5 validée — contrôles de publication | M11E-5 | `tests/regression-m11a.js` — C4 et `tests/regression-c4.js` — 15 scénarios, oracle exact des cinq métriques |
 | C5 | P2 | 16 libérations positives successives d'une source de 0,001 g fin et 0,0008 g grossier sont créditées au sédiment et aux budgets, mais ne produisent aucun `GOLD_RELEASE`. | `src/v2/goldCycleState.js` (`releaseSources`) | Correction M11F-2 — validée par l’utilisateur pour publication | M11F-2 | `tests/regression-m11a.js` — C5 strict ; contributions, oracle binaire, erreurs et checkpoints |
-| C6 | P2 | Une masse d'or finie de 1e40 g devient infinie au stockage Float32 ; `GeologyState.validate()` accepte l'état. Les deux classes d'or sont testées séparément dans le scénario. | `src/v2/strataStore.js` (`push`), `src/v2/geologyState.js` (`validate`) | Ouvert — scénario historique conforme après migration Float64 | À définir après validation de M11A | `tests/regression-m11a.js` — C6 ; rejet explicite ou signalement des stocks non finis |
+| C6 | P2 | Une masse d'or finie de 1e40 g devient infinie au stockage Float32 ; `GeologyState.validate()` accepte l'état. Les deux classes d'or sont testées séparément dans le scénario. | `src/v2/strataStore.js` (`push`), `src/v2/geologyState.js` (`validate`) | Ouvert — scénario historique conforme après Float64 ; validation N1/N2 renforcée par M11G-2, validée par l’utilisateur | À définir après validation de M11A | `tests/regression-m11a.js` — C6 ; rejet explicite ou signalement des stocks non finis |
 
 ### Exécution et interprétation M11A
 
@@ -228,3 +228,18 @@ checkpoints 17/17, M10A 4/4, historiques 93/93. M11A : 39 conformes sans XFAIL,
 C6 toujours ouverte. Égalité binaire des débits/crédits/contributions sur les cas
 C5 exécutés, sans généralisation aux résidus physiques Float64 hors périmètre.
 Correction C5 validée par l’utilisateur ; publication autorisée après vérifications finales.
+
+
+## M11G-2 — Validation numérique N1/N2 de C6
+
+| Référence | Gravité audit | Résultat de correction | Tests |
+|---|---|---|---|
+| N1 | P1 | Contrôle explicite des stocks, budgets, volumes/masses dérivés et agrégats ; débordements détectés même si les éléments sont finis. Correction validée par l’utilisateur pour publication. | M11A `N1-` : 6 scénarios stricts, oracle binaire des cinq métriques |
+| N2 | P1 | Refus des conversions Float32 et résultats hydrologiques non finis ; contrôle des types/longueurs, débits, altitudes, poids, bilans et résumés actifs. Correction validée par l’utilisateur pour publication. | M11A `N2-` : 5 scénarios stricts, capture et restauration corrompues |
+
+C6 n'est pas clôturée globalement. N3, N4, N5, N6 et N7 restent hors périmètre :
+aucune transaction ni écriture physique n'est corrigée par cette mission. Les
+charges d'événements et options hors hydrologie ne deviennent pas implicitement
+validées. Tolérances générales, C1–C5, legacy et format checkpoint V1 préservés.
+Les anciens checkpoints numériquement invalides peuvent désormais être refusés,
+sans réparation. Voir `V2-M4-CHECKPOINT-V1.md`.

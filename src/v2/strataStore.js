@@ -1,3 +1,4 @@
+import { checkNumericTotals } from "./numericValidation.js";
 import { MATERIAL_PROPERTIES, TOLERANCE } from "./constants.js";
 
 const DEFAULT_INITIAL_CAPACITY = 1024;
@@ -382,6 +383,27 @@ export class StrataStore {
       goldFine,
       goldCoarse,
     };
+  }
+
+  validate() {
+    const issues = [];
+    let mass = 0;
+    this.forEachStratum((index, cell) => {
+      for (const key of ["thickness", "porosity", "goldFine", "goldCoarse"]) {
+        const value = this[key][index];
+        if (!Number.isFinite(value) || value < 0 || (key === "porosity" && value > 1)) {
+          issues.push({ type: "stratumNumeric", index, cell, key, value });
+        }
+      }
+      const bulk = this.thickness[index] * this.cellArea;
+      const solid = bulk * (1 - this.porosity[index]);
+      const amount = solid * (MATERIAL_PROPERTIES[this.litho[index]]?.grainDensity ?? 0);
+      checkNumericTotals({ bulkVolume: bulk, solidVolume: solid, mass: amount }, issues, `stratum.${index}`);
+      mass += amount;
+    });
+    const totals = { ...this.totals(), mass };
+    checkNumericTotals(totals, issues);
+    return { ok: issues.length === 0, issues, totals };
   }
 
   _record(index) {

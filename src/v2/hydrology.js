@@ -25,11 +25,17 @@ export function computeHydrology({
 
   const cellCount = size * size;
   const cellArea = cellMeters * cellMeters;
+  if (!Number.isFinite(cellArea) || !(cellArea > 0)) {
+    throw new RangeError("surface de cellule hydrologique non représentable");
+  }
   // Limite de précision conservée : l'hydrologie travaille sur une copie
   // Float32 de la surface, même lorsque GeologyState.surface est en Float64.
   // Les variations d'altitude inférieures à l'ULP Float32 ne sont donc pas
   // visibles par l'hydrologie avant de s'accumuler.
   const surfaceCopy = Float32Array.from(surface);
+  if (!surfaceCopy.every(Number.isFinite)) {
+    throw new RangeError("conversion de surface Float32 non finie");
+  }
   const { list: outletList, mask: outletMask } = normalizeOutlets({ outlets, boundary, size, cellCount });
 
   const filled = new Float64Array(cellCount);
@@ -39,6 +45,9 @@ export function computeHydrology({
     filled.set(surfaceCopy);
   }
 
+  if (!filled.every(Number.isFinite)) {
+    throw new RangeError("altitude hydrologique remplie non finie");
+  }
   const { down, flowWeights, flowDirs, sinkMask } = computeFlow({
     surface: surfaceCopy,
     filled,
@@ -142,7 +151,7 @@ export function computeHydrology({
   const flow = { weights: flowWeights, dirs: flowDirs, down };
   const lakes = { mask: depressionMask, level: filled, depressions };
 
-  return {
+  const result = {
     size,
     cellCount,
     cellMeters,
@@ -173,6 +182,9 @@ export function computeHydrology({
     fingerprint,
     sinkMask,
   };
+  const validation = validateHydrology(result);
+  if (!validation.ok) throw new RangeError(`état hydrologique invalide : ${validation.issues[0].type}`);
+  return result;
 }
 
 export function validateHydrology(hydrology) {
@@ -201,10 +213,64 @@ export function validateHydrology(hydrology) {
     issues.push({ type: "size", size, cellCount });
     return { ok: false, issues };
   }
-  if (filled?.length !== cellCount || down?.length !== cellCount || flowWeights?.length !== cellCount * 8) {
-    issues.push({ type: "arrayLength" });
-    return { ok: false, issues };
+  // Exact storage types and complete lengths before accessing any field.
+  const arrays = {
+    surface: [Float32Array, cellCount], filled: [Float64Array, cellCount],
+    down: [Int32Array, cellCount], flowWeights: [Float64Array, cellCount * 8],
+    accum: [Float64Array, cellCount], discharge: [Float64Array, cellCount],
+    basinId: [Int32Array, cellCount], depressionId: [Int32Array, cellCount],
+    depressionMask: [Uint8Array, cellCount], flowDirs: [Uint8Array, cellCount],
+    sinkMask: [Uint8Array, cellCount],
+  };
+  for (const [key, [Type, length]] of Object.entries(arrays)) {
+    if (!(hydrology[key] instanceof Type) || hydrology[key].length !== length) {
+      issues.push({ type: "arrayLayout", key });
+    }
   }
+  for (const key of ["mask", "order", "streamClass", "mainStemMask", "secondaryMask", "minorMask"]) {
+    if (!(network?.[key] instanceof Uint8Array) || network[key].length !== cellCount) {
+      issues.push({ type: "networkLayout", key });
+    }
+  }
+  for (const key of ["outlets", "sinks"]) {
+    if (!(hydrology[key] instanceof Int32Array)) issues.push({ type: "terminalLayout", key });
+  }
+  if (issues.length) return { ok: false, issues };
+  for (const key of ["cellMeters", "cellArea"]) {
+    if (!Number.isFinite(hydrology[key]) || !(hydrology[key] > 0)) issues.push({ type: "gridNumeric", key });
+  }
+  if (!Number.isFinite(hydrology.runoff) || hydrology.runoff < 0) issues.push({ type: "runoff" });
+  if (hydrology.cellArea !== hydrology.cellMeters ** 2) issues.push({ type: "cellArea" });
+  for (const key of ["surface", "filled", "accum", "discharge", "flowWeights"]) {
+    const signed = key === "surface" || key === "filled";
+    const array = hydrology[key];
+    for (let i = 0; i < array.length; i++) {
+      const value = array[i];
+      if (!Number.isFinite(value) || (!signed && value < 0) || (key === "flowWeights" && value > 1)) {
+        issues.push({ type: "fieldNumeric", key, cell: i, value });
+      }
+    }
+  }
+  // Summaries can overflow even with finite cells. Signed altitudes and residuals
+  // are legitimate; this pass checks finitude, never clamps or rewrites values.
+  function finiteSummary(value, path) {
+    if (typeof value === "number" && !Number.isFinite(value)) issues.push({ type: "summaryNumeric", path, value });
+    else if (value && typeof value === "object") {
+      for (const [key, child] of Object.entries(value)) finiteSummary(child, `${path}.${key}`);
+    }
+  }
+  for (const key of ["balance", "metrics", "basins", "depressions"]) {
+    if (!hydrology[key] || typeof hydrology[key] !== "object") issues.push({ type: "missingSummary", key });
+    else finiteSummary(hydrology[key], key);
+  }
+  for (const [key, value] of Object.entries(network)) {
+    if (!ArrayBuffer.isView(value)) finiteSummary(value, `network.${key}`);
+  }
+  for (const key of ["inputCells", "outletAccum", "sinkAccum", "terminalAccum", "residual", "relativeResidual",
+    "inputDischarge", "outletDischarge", "sinkDischarge", "residualDischarge"]) {
+    if (!Number.isFinite(balance?.[key])) issues.push({ type: "balanceNumeric", key });
+  }
+  if (issues.length) return { ok: false, issues };
 
   for (let i = 0; i < cellCount; i++) {
     const receiver = down[i];
@@ -246,7 +312,7 @@ export function validateHydrology(hydrology) {
     }
   }
 
-  const cycle = findCycle(down);
+  const cycle = issues.some(issue => issue.type === "downRange") ? null : findCycle(down);
   if (cycle != null) issues.push({ type: "cycle", cell: cycle });
 
   if (balance) {
@@ -410,10 +476,12 @@ function computeFlow({ surface, filled, size, cellMeters, outletMask, flowExpone
       if (drop <= minSlope) continue;
       const distance = DIR_DX[d] !== 0 && DIR_DY[d] !== 0 ? cellMeters * SQRT2 : cellMeters;
       const weight = Math.pow(drop / distance, flowExponent);
-      if (!(weight > 0) || !Number.isFinite(weight)) continue;
+      if (!Number.isFinite(weight)) throw new RangeError("poids hydrologique non fini");
+      if (!(weight > 0)) continue;
       flowWeights[base + d] = weight;
       flowDirs[i] |= 1 << d;
       sum += weight;
+      if (!Number.isFinite(sum)) throw new RangeError("somme des poids hydrologiques non finie");
     }
 
     if (sum > 0) {

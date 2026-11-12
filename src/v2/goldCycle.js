@@ -1,3 +1,4 @@
+import { checkNumericTotals } from "./numericValidation.js";
 import {
   EVENT_TYPE,
   GEOMORPHIC_STATUS,
@@ -228,7 +229,9 @@ export class GoldSourceLedger {
         issues.push({ cell: source.cell, type: "volume" });
       }
     }
-    return { ok: issues.length === 0, issues, totals: this.totals() };
+    const totals = this.totals();
+    checkNumericTotals(totals, issues, "totals", ["erodedVolumeCompensation"]);
+    return { ok: issues.length === 0, issues, totals };
   }
 }
 
