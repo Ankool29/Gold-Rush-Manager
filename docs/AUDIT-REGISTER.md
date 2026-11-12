@@ -74,7 +74,7 @@ remplacée et aucune correspondance avec les fiches non qualifiées n'est suppos
 | C1 | P1 | Retraits calculés avant arrondi Float32 du stock. Érosion : 1 000 retraits de 1,1e-6 m d'une strate de 64 m créent ~0,0176 m³ apparent, ~0,01232 m³ solide, ~32,65 kg, 0,0011 g fin et 0,0022 g grossier ; à 32 m, l'arrondi cause une perte. Prélèvement : 1 000 extractions de 4e-7 m³ sur 0,01 m² laissent inchangée une strate de 1 m contenant 1 000/2 000 g, mais déclarent 0,0004 m³ et 0,025/0,05 g retirés. | `src/v2/strataStore.js` (`erode`, `extract`), `src/v2/geologyState.js` | Corrigé M11B-2 — validé par l'utilisateur le 2026-11-11 | M11B-2 | `tests/regression-m11a.js` — C1-érosion et C1-prélèvement ; apparent, solide, masse, or fin/grossier |
 | C2 | P1 | Source de 1/2 g sur 1,6 m³ : une excavation unique libère 3 g ; 10 000 excavations du même support en petits volumes n'en libèrent aucun. Le substratum est réellement abaissé, mais les seuils de `release` empêchent le débit de la source. | `src/v2/goldCycle.js` (`GoldSourceLedger.release`), `src/v2/goldCycleState.js` | Corrigé M11C-2 — validé par l'utilisateur le 2026-11-11 | M11C-2 | `tests/regression-m11a.js` — C2 ; géométrie/solide/masse contrôlés, comparaison des deux classes d'or |
 | C3 | P1 | Concentration entre stocks Float32 : strate basale de 1 m avec 1 000/2 000 g, 100 strates supérieures de 1 cm avec 0,01/0,02 g chacune, piège de poids 1. Création ~0,000244146 g fin et perte ~0,003710948 g grossier. | `src/v2/goldCycle.js` (`concentrateGoldInTraps`), `src/v2/strataStore.js` (`adjustGold`) | Corrigé M11D-2 — validé par l’utilisateur le 2026-11-11 | M11D-2 | `tests/regression-m11a.js` — C3 historique et huit scénarios C3 stricts, oracle binaire exact |
-| C4 | P2 | 100 petits enregistrements de 1e-10 m³, 2,65e-7 kg et 5e-5 g de chaque classe sont sautés par M4, alors que `processedCount` avance. Après deux appels, aucun paquet ni stock accessible au prochain appel ; les valeurs subsistent seulement dans l'historique. | `src/v2/sedimentationState.js` (`_ingestSediment`, `hasMaterial`) | Reproduit — ouvert | À définir après validation de M11A | `tests/regression-m11a.js` — C4 ; matière ingérée + attente accessible sur deux appels, cinq métriques |
+| C4 | P2 | 100 petits enregistrements de 1e-10 m³, 2,65e-7 kg et 5e-5 g de chaque classe sont sautés par M4, alors que `processedCount` avance. Après deux appels, aucun paquet ni stock accessible au prochain appel ; les valeurs subsistent seulement dans l'historique. | `src/v2/sedimentationState.js` (`_ingestSediment`, `hasMaterial`) | Correction M11E-5 validée — contrôles de publication | M11E-5 | `tests/regression-m11a.js` — C4 et `tests/regression-c4.js` — 15 scénarios, oracle exact des cinq métriques |
 | C5 | P2 | 16 libérations positives successives d'une source de 0,001 g fin et 0,0008 g grossier sont créditées au sédiment et aux budgets, mais ne produisent aucun `GOLD_RELEASE`. | `src/v2/goldCycleState.js` (`releaseSources`) | Reproduit — ouvert | À définir après validation de M11A | `tests/regression-m11a.js` — C5 ; sommes des événements comparées aux transferts des deux classes |
 | C6 | P2 | Une masse d'or finie de 1e40 g devient infinie au stockage Float32 ; `GeologyState.validate()` accepte l'état. Les deux classes d'or sont testées séparément dans le scénario. | `src/v2/strataStore.js` (`push`), `src/v2/geologyState.js` (`validate`) | Ouvert — scénario historique conforme après migration Float64 | À définir après validation de M11A | `tests/regression-m11a.js` — C6 ; rejet explicite ou signalement des stocks non finis |
 
@@ -188,3 +188,20 @@ restauration ne répare pas les stocks. C4 et C5 restent les deux XFAIL attendus
 C6 reste explicitement ouverte. Aucun algorithme C1–C6 ni tolérance modifié.
 Contrat : `docs/V2-M4-CHECKPOINT-V1.md`. Tests dédiés : 17/17 ; validation humaine
 requise avant publication. Aucun commit ni push autorisé dans cette mission.
+
+## M11E-5 — conservation des petits sédiments C4
+
+Présence par zéro exact, ingestion atomique et curseur par enregistrement,
+dépôts physiques avant déclaration, réconciliation des cinq débits/crédits,
+exports réconciliés et reliquats actifs. Aucun volume support artificiel.
+Rollback local en cas d'erreur après crédit/événement. Tolérances et algorithmes
+C1–C3/C5/C6 inchangés ; C5 et C6 restent explicitement ouvertes.
+
+Le format et le décodeur checkpoint V1 restent inchangés. Les deux scénarios
+checkpoint auparavant dédiés au refus de C4 vérifient maintenant la conservation
+et la reprise réussie. Le scénario P1-01 M10A est adapté au reçu déjà exécuté et
+aux reliquats, avec contrôles supplémentaires de solide/masse ; seuils inchangés.
+M11A passe à 26 conformes et seulement C5 XFAIL attendu. La suite C4 stricte
+comporte 15 scénarios ; bilans binaires indépendants des cinq métriques : zéro
+écart observé. Correction C4 validée par l’utilisateur pour publication après harmonisation, pas de clôture
+scientifique générale. Contrat : `docs/V2-SEDIMENTATION-M4.md`.

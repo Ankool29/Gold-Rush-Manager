@@ -1029,3 +1029,51 @@ Base : `ea686f7eede80d7364a0815cee2c7208b105d61c`, 2026-11-11.
 - Harnais dédié conforme aux suites de régression séparées existantes, sans nouveau
   framework ; les 93 tests historiques restent inchangés.
 - Rapports générés restaurés ; aucun commit ni push avant validation humaine.
+
+## GEO-02R / M11E-5 — Correction conservative C4
+
+Statut : correction validée sur le principe ; publication autorisée après harmonisation et vérifications finales.
+Base : `3f84775692995d20fc27c6fdbe5c748418b62289`.
+
+Plan : présence par zéro exact, curseur incrémenté par ingestion réussie,
+transactions de dépôt préparées selon les crédits géologiques représentables,
+reliquats actifs et exports réconciliés. Garder le schéma checkpoint V1 et ses
+réservoirs existants, sans état physique supplémentaire. Vérifier les checkpoints
+anciens et nouveaux, les cinq métriques avec oracle indépendant et les suites
+historiques. Protégés : C1/C2/C3/C5/C6, legacy, gameplay, interface, tolérances.
+
+### Résultats M11E-5
+
+- C4 strict : 15/15 ; bilans indépendants BigInt des cinq métriques, écart exact
+  nul sur les cas exécutés (y compris phases de reprise et périodes suivantes).
+- Checkpoint V1 : 17/17 ; ses deux attentes d'échec C4 deviennent des attentes de
+  conservation/reprise réussie. Aucun changement du format ou du décodeur.
+- C1 8/8, C2 7/7, C3 9/9 ; M10A 4/4. P1-01 M10A utilise les reçus déjà exécutés
+  et vérifie aussi solide/masse physiques + reliquats, sans relâcher de tolérance.
+- `npm run check` : 93/93, fichier des tests historiques et références legacy
+  inchangés ; maintien de la règle de capacité existante avec sa tolérance.
+- M11A : 26 conformes, uniquement C5 XFAIL attendu ; C6 reste explicitement ouverte.
+- Compatibilité : checkpoint produit avec les méthodes M4 publiées du HEAD de base,
+  puis restauré et continué sous la correction ; graphes de continuation identiques.
+- `routeSediment()` retourne désormais des reçus de dépôts/exports déjà crédités ;
+  `SedimentationState` ne les applique pas une seconde fois. Aucun crédit nominal
+  sans strate physique et aucun effacement des restes sous les tolérances.
+- Entrées incohérentes refusées ; rollback de l'append, du crédit géologique ou
+  de l'événement en cas d'erreur injectée ; reprise depuis le checkpoint valide.
+- Mesures Node jusqu'à 10 000 fragments homogènes : 10 000 paquets et strates,
+  ~401 ms ingestion + validation, ~866 ms dépôt + validation, ~22,65 Mo de tas
+  supplémentaire après GC, pic RSS du processus ~150,86 Mo. Android non mesuré.
+- Limites : recherche numérique bornée non maximale, reliquats pouvant rester
+  bloqués, budgets Number arrondis, croissance des historiques sans borne autonome.
+- Documentation : `V2-SEDIMENTATION-M4.md` et note de compatibilité dans le contrat V1.
+- Rapports générés restaurés avant livraison ; aucun commit ni push.
+
+### Harmonisation et publication M11E-5
+
+Décision humaine : le contrat de reçus déjà exécutés fait autorité. Harmonisation
+M4 sections 3, 4.2/4.5, 5.2/5.4, 7.2/7.3 et interface publique : aucun second
+crédit, reliquats conservés, atomicité par transaction et reprise après erreur.
+Les mécanismes physiques validés restent inchangés. Ajout d'un test ciblé de
+crédit unique couvrant l'appel direct et le consommateur SedimentationState.
+Publication autorisée après réussite des suites demandées, contrôle du périmètre
+et du HEAD de base `3f84775692995d20fc27c6fdbe5c748418b62289`.

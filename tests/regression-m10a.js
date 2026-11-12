@@ -104,19 +104,28 @@ test("P1-01 — les petits dépôts conservent solide, masse et or", () => {
       `le paquet de ${bulkVolume} m³ doit être déposé`
     );
     const deposit = routing.deposits[0];
-    geology.addDeposit(0, { ...deposit, period: 1 });
-
+    // M11E-5: routing commits its physical transaction. Re-applying its
+    // receipt would duplicate the deposit. Non-representable parts stay active.
     const stored = geology.totals();
-    const expectedPorosity = 1 - solidVolume / bulkVolume;
+    const pending = transport.totals().remaining;
+    const expectedPorosity = Math.fround(1 - solidVolume / bulkVolume);
+    assert.ok(deposit.eventId != null && geology.events.get(deposit.eventId));
+    assert.ok(deposit.thickness > 0 && deposit.bulkVolume > 0);
+    assert.ok(deposit.bulkVolume <= bulkVolume && deposit.mass <= mass);
+    assert.ok(transport.totals().deposited.mass <= mass);
     checks.push(
+      { label: `bilan solide complet (apparent ${bulkVolume} m³)`,
+        actual: stored.solidVolume + pending.solidVolume, expected: solidVolume },
+      { label: `bilan masse physique (apparent ${bulkVolume} m³)`,
+        actual: stored.solidVolume * 2650 + pending.mass, expected: mass },
       {
         label: `porosité (apparent ${bulkVolume} m³)`,
         actual: deposit.porosity,
         expected: expectedPorosity,
       },
       {
-        label: `volume apparent stocké (apparent ${bulkVolume} m³)`,
-        actual: stored.bulkVolume,
+        label: `volume apparent géologique + restant (apparent ${bulkVolume} m³)`,
+        actual: stored.bulkVolume + pending.bulkVolume,
         expected: bulkVolume,
       },
       {
@@ -130,23 +139,23 @@ test("P1-01 — les petits dépôts conservent solide, masse et or", () => {
         expected: 0,
       },
       {
-        label: `masse déposée (apparent ${bulkVolume} m³)`,
-        actual: deposit.mass,
+        label: `masse créditée + restante (apparent ${bulkVolume} m³)`,
+        actual: deposit.mass + pending.mass,
         expected: mass,
       },
       {
         label: `masse enregistrée (apparent ${bulkVolume} m³)`,
-        actual: transport.totals().deposited.mass,
+        actual: transport.totals().deposited.mass + pending.mass,
         expected: mass,
       },
       {
-        label: `or fin stocké (apparent ${bulkVolume} m³)`,
-        actual: stored.goldFine,
+        label: `or fin géologique + restant (apparent ${bulkVolume} m³)`,
+        actual: stored.goldFine + pending.goldFine,
         expected: goldFine,
       },
       {
-        label: `or grossier stocké (apparent ${bulkVolume} m³)`,
-        actual: stored.goldCoarse,
+        label: `or grossier géologique + restant (apparent ${bulkVolume} m³)`,
+        actual: stored.goldCoarse + pending.goldCoarse,
         expected: goldCoarse,
       }
     );

@@ -484,7 +484,7 @@ Inclus :
 - 8 tests V2 supplémentaires, soit 49/49 au total ;
 - documentation `docs/V2-SEDIMENTATION-M4.md`.
 
-Contrat public M4 :
+Contrat public M4 — appel direct (alternative à `SedimentationState`) :
 
 ```js
 const capacity = computeTransportCapacity({
@@ -501,7 +501,12 @@ const routing = routeSediment({
   period: 1,
   options,
 });
+```
 
+Alternative avec `SedimentationState` : utiliser cette passe à la place de
+l'appel direct précédent, pas après lui sur les mêmes sédiments.
+
+```js
 const state = new SedimentationState({
   erosionState,
   transportOptions: { referenceSlope: 0.02 },
@@ -513,6 +518,15 @@ const transport = state.getTransport();
 const history = state.getHistory();
 const snapshot = state.snapshot();
 ```
+
+Contrat M11E-5 : `routeSediment()` exécute et valide les dépôts/exports avant
+leur retour. Les tableaux `deposits` et `exports` contiennent des reçus avec leurs
+`eventId`, jamais des instructions à réappliquer. Choisir l'appel direct ou
+`SedimentationState.depositPeriod()` pour une passe ; ne pas rejouer les reçus.
+Les reliquats des transactions impossibles ou partielles restent actifs dans
+`remaining`. Après une erreur, reprendre le dernier checkpoint valide plutôt que
+réappliquer des reçus sur l'état en erreur. Voir le contrat M4 pour l'atomicité
+par transaction et les limites numériques.
 
 Champs stables pour M5 :
 

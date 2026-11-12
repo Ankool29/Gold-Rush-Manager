@@ -1,5 +1,6 @@
 import {
   GRAIN_CLASS,
+  EVENT_TYPE,
   LITHO,
   MATERIAL,
   PROCESS,
@@ -9,6 +10,8 @@ import {
   TRANSPORT_PROPERTIES,
   TRANSPORT_STATUS,
 } from "./constants.js";
+
+import { planSedimentDeposit, commitSedimentDeposit, planSedimentExport } from './conservativeSediment.js';
 
 const SQRT2 = Math.SQRT2;
 const GRAIN_COUNT = GRAIN_CLASS.MIXED + 1;
@@ -50,6 +53,7 @@ export function routeSediment({
   let packetsRouted = 0;
   let maxStepsReached = 0;
   let travelSteps = 0;
+  let surfaceChanged = false;
 
   const capacityFor = (cell, grainClass) => {
     const key = cell * GRAIN_COUNT + grainClass;
@@ -68,20 +72,12 @@ export function routeSediment({
     const clamped = Math.max(0, Math.min(1, fraction));
     if (!(clamped > 0)) return;
 
-    const actual = clamped >= 1 - TOLERANCE.relative ? 1 : clamped;
-    const deposited = scaleMetrics(packet.remaining, actual);
+    const plan = planSedimentDeposit(geology,packet,clamped,depositLitho(packet));
+    if (!plan) return;
+    const { thickness, porosity, target: deposited } = plan;
+    const { bulkVolume, solidVolume } = deposited;
     const bulkBefore = packet.remaining.bulkVolume;
-    subtractMetrics(packet.remaining, deposited);
-    addMetrics(packet.deposited, deposited);
-    packet.depositCell = cell;
-
-    const bulkVolume = deposited.bulkVolume;
-    const solidVolume = deposited.solidVolume;
-    const porosity =
-      bulkVolume > 0
-        ? clamp01(1 - solidVolume / bulkVolume)
-        : 0;
-    const thickness = bulkVolume / geology.cellArea;
+    const actual = bulkVolume / bulkBefore;
     const environment = depositionEnvironment({
       hydrology,
       cell,
@@ -91,8 +87,8 @@ export function routeSediment({
       config,
     });
 
-    if (hasMetrics(deposited) || thickness > TOLERANCE.thickness) {
-      deposits.push({
+    {
+      const transfer = {
         packetIndex,
         cell,
         period,
@@ -120,25 +116,35 @@ export function routeSediment({
         slope: info?.slope ?? 0,
         discharge: info?.discharge ?? 0,
         bulkBefore,
-      });
+      };
+      const altitudeBefore = geology.surface[cell];
+      const record = commitSedimentDeposit(geology,cell,{
+        period, process:transfer.process,litho:transfer.litho,thickness,porosity,
+        goldFine:deposited.goldFine,goldCoarse:deposited.goldCoarse,
+        eventData:{...transfer,packetIndex:undefined},
+      },deposited);
+      surfaceChanged ||= geology.surface[cell] !== altitudeBefore;
+      Object.assign(packet.remaining,plan.nextRemaining);
+      Object.assign(packet.deposited,plan.nextReceivers[0]);
+      packet.depositCell=cell;packet.depositEventId=record.eventId;
+      packet.depositEventIds.push(record.eventId);packet.depositCells.push(cell);
+      deposits.push({...transfer,eventId:record.eventId});
     }
 
     if (isPacketEmpty(packet)) {
       packet.status =
-        packet.exported.bulkVolume > TOLERANCE.volume
+        hasMetrics(packet.exported)
           ? TRANSPORT_STATUS.EXPORTED
           : TRANSPORT_STATUS.DEPOSITED;
     }
+    return true;
   };
 
   const exportRemaining = (packet, packetIndex, cell) => {
-    const exported = scaleMetrics(packet.remaining, 1);
-    subtractMetrics(packet.remaining, exported);
-    addMetrics(packet.exported, exported);
-    packet.currentCell = cell;
-    packet.outletCell = cell;
-    packet.status = TRANSPORT_STATUS.EXPORTED;
-    exports.push({
+    const plan = planSedimentExport(packet);
+    if (!plan) return;
+    const exported = plan.target;
+    const transfer = {
       packetIndex,
       cell,
       period,
@@ -157,15 +163,44 @@ export function routeSediment({
       grainClass: packet.grainClass,
       transportMode: packet.transportMode,
       environment: "outlet",
-    });
+    };
+    const eventCount=geology.events.length,nextId=geology.events.nextId;
+    let event;
+    try { event=geology.events.add({type:EVENT_TYPE.SEDIMENT_EXPORT,...transfer}); }
+    catch(error) {
+      for(const added of geology.events.events.slice(eventCount))geology.events.byId.delete(added.id);
+      geology.events.events.length=eventCount;geology.events.nextId=nextId;throw error;
+    }
+    Object.assign(packet.remaining,plan.nextRemaining);
+    Object.assign(packet.exported,plan.nextReceivers[0]);
+    packet.currentCell=cell;packet.outletCell=cell;packet.exportEventId=event.id;
+    packet.status=hasMetrics(packet.remaining)?TRANSPORT_STATUS.IN_TRANSIT:TRANSPORT_STATUS.EXPORTED;
+    exports.push({...transfer,eventId:event.id});
   };
 
   for (let packetIndex = 0; packetIndex < transport.length; packetIndex++) {
     const packet = transport.get(packetIndex);
-    if (packet.status !== TRANSPORT_STATUS.IN_TRANSIT) continue;
+    for (const key of METRICS) {
+      for (const group of ["initial", "remaining", "deposited", "exported"]) {
+        if (!Number.isFinite(packet[group][key]) || packet[group][key] < 0) {
+          throw new RangeError(`stock de transport ${group}.${key} invalide`);
+        }
+      }
+      const groups=[packet.remaining,packet.deposited,packet.exported];
+      if (packet.initial[key] > 0 ? groups.every(r=>r[key]===0) : groups.some(r=>r[key]>0)) {
+        throw new RangeError("classe de stock disparue ou créée dans le paquet");
+      }
+    }
+    if (packet.remaining.solidVolume > packet.remaining.bulkVolume) {
+      throw new RangeError("solide restant supérieur au volume apparent");
+    }
+    if (packet.status !== TRANSPORT_STATUS.IN_TRANSIT) {
+      if (hasMetrics(packet.remaining)) throw new RangeError("paquet terminal avec remaining positif");
+      continue;
+    }
     if (!hasMetrics(packet.remaining)) {
       packet.status =
-        packet.exported.bulkVolume > TOLERANCE.volume
+        hasMetrics(packet.exported)
           ? TRANSPORT_STATUS.EXPORTED
           : TRANSPORT_STATUS.DEPOSITED;
       continue;
@@ -176,7 +211,7 @@ export function routeSediment({
     while (packet.status === TRANSPORT_STATUS.IN_TRANSIT) {
       if (!hasMetrics(packet.remaining)) {
         packet.status =
-          packet.exported.bulkVolume > TOLERANCE.volume
+          hasMetrics(packet.exported)
             ? TRANSPORT_STATUS.EXPORTED
             : TRANSPORT_STATUS.DEPOSITED;
         break;
@@ -212,7 +247,7 @@ export function routeSediment({
       const available = Math.max(0, info.capacity - usedCapacity[key]);
       const load = packet.remaining.solidVolume;
 
-      if (!(load > TOLERANCE.volume)) {
+      if (!(load > TOLERANCE.volume) && packet.remaining.bulkVolume > 0) {
         depositFraction(packet, packetIndex, cell, 1, info);
         break;
       }
@@ -226,13 +261,16 @@ export function routeSediment({
       const carry = Math.max(0, Math.min(load, available));
       const depositSolid = load - carry;
       let fraction = depositSolid > 0 ? depositSolid / load : 0;
+      // Existing transport/deposition calibration; these decisions retain all
+      // stocks and never define whether material exists.
       const potentialBulk = packet.remaining.bulkVolume * fraction;
-      if (potentialBulk <= TOLERANCE.volume && hasNonBulkMaterial(packet)) {
-        fraction = 1;
-      }
+      if (potentialBulk <= TOLERANCE.volume && hasNonBulkMaterial(packet)) fraction = 1;
 
       if (fraction > 0) {
-        depositFraction(packet, packetIndex, cell, fraction, info);
+        const committed = depositFraction(packet, packetIndex, cell, fraction, info);
+        // A failed/rounded partial deposit must not send an over-capacity
+        // remainder downstream. Keep the packet accessible at this cell.
+        if (!committed || packet.remaining.solidVolume > available + TOLERANCE.volume) break;
         usedCapacity[key] += carry;
       }
 
@@ -256,13 +294,9 @@ export function routeSediment({
       deposited: { ...totals.deposited },
       exported: { ...totals.exported },
       inTransit: { ...totals.remaining },
-      surfaceChanged: deposits.some(
-        (deposit) => deposit.thickness > TOLERANCE.thickness
-      ),
+      surfaceChanged,
     },
-    surfaceChanged: deposits.some(
-      (deposit) => deposit.thickness > TOLERANCE.thickness
-    ),
+    surfaceChanged,
   };
 }
 
@@ -405,33 +439,13 @@ function buildMask(cells, cellCount) {
   return mask;
 }
 
-function scaleMetrics(metrics, factor) {
-  return {
-    bulkVolume: metrics.bulkVolume * factor,
-    solidVolume: metrics.solidVolume * factor,
-    mass: metrics.mass * factor,
-    goldFine: metrics.goldFine * factor,
-    goldCoarse: metrics.goldCoarse * factor,
-  };
-}
-
-function addMetrics(target, source) {
-  for (const metric of METRICS) target[metric] += source[metric];
-}
-
-function subtractMetrics(target, source) {
-  for (const metric of METRICS) {
-    target[metric] = Math.max(0, target[metric] - source[metric]);
-  }
-}
-
 function hasMetrics(metrics) {
   return (
-    metrics.bulkVolume > TOLERANCE.volume ||
-    metrics.solidVolume > TOLERANCE.volume ||
-    metrics.mass > TOLERANCE.mass ||
-    metrics.goldFine > TOLERANCE.gold ||
-    metrics.goldCoarse > TOLERANCE.gold
+    metrics.bulkVolume > 0 ||
+    metrics.solidVolume > 0 ||
+    metrics.mass > 0 ||
+    metrics.goldFine > 0 ||
+    metrics.goldCoarse > 0
   );
 }
 
@@ -445,11 +459,6 @@ function hasNonBulkMaterial(packet) {
 
 function isPacketEmpty(packet) {
   return !hasMetrics(packet.remaining);
-}
-
-function clamp01(value) {
-  if (!Number.isFinite(value)) return 0;
-  return Math.max(0, Math.min(1, value));
 }
 
 function validateStatePair(geology, hydrology) {

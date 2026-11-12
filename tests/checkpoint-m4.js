@@ -111,13 +111,14 @@ test('provenance, registre unique et cinq métriques',async()=>{
       r.state.sediment.record(r.state.sediment.length-1));
     advanceCheckpoint(c);advanceCheckpoint(r);equivalent(c,r);}
 });
-test('minuscules et subnormaux avant ingestion, sans réparation C4',async()=>{
+test('minuscules et subnormaux accessibles après ingestion C4',async()=>{
   const c=fixture();
   c.state.sediment.push(record(c,{bulkVolume:Number.MIN_VALUE,solidVolume:Number.MIN_VALUE,
     mass:Number.MIN_VALUE,goldFine:Number.MIN_VALUE,goldCoarse:2*Number.MIN_VALUE}));
   const r=await restoreCheckpoint(await bytes(c));equivalent(c,r);
-  for(const s of [c,r]){advanceCheckpoint(s);assert.throws(()=>advanceCheckpoint(s),e=>e.code==='BrokenProvenance');
-    assert.throws(()=>captureCheckpoint(s),e=>e.code==='UncommittedCheckpoint');}
+  for(const s of [c,r]){advanceCheckpoint(s);advanceCheckpoint(s);
+    const copy=await restoreCheckpoint(await bytes(s));equivalent(s,copy);}
+  equivalent(c,r);
 });
 test('compensation C2 et continuation des sources',async()=>{
   const c=fixture();const source=c.state.gold.sources.get(0);
@@ -210,14 +211,15 @@ test('fragment nul ou incohérent',async()=>{
   const bad=fixture();bad.state.sediment.push(record(bad,{bulkVolume:0,solidVolume:0,mass:0,goldFine:0.00005,goldCoarse:0}));
   assert.throws(()=>captureCheckpoint(bad),e=>e.code==='InvalidNumericState');
 });
-test('dépôt impossible : refus du faux dépôt existant, conservation de la sauvegarde',async()=>{
+test('dépôt impossible : remaining actif et checkpoint valide',async()=>{
   const c=fixture({boundary:'closed'});c.state.sediment.push(record(c,{bulkVolume:Number.MIN_VALUE,
     solidVolume:Number.MIN_VALUE,mass:0.001,goldFine:0.01,goldCoarse:0.02}));
   advanceCheckpoint(c);advanceCheckpoint(c);const saved=await bytes(c);
-  assert.throws(()=>advanceCheckpoint(c)); // Existing M4 consumes a non-representable thickness.
-  const r=await restoreCheckpoint(saved);
-  assert.equal(r.state.sedimentation.processedCount,c.state.sedimentation.processedCount);
-  assert.ok(r.state.sedimentation.transport.packets.some(p=>p.remaining.bulkVolume===Number.MIN_VALUE));
+  advanceCheckpoint(c);
+  const r=await restoreCheckpoint(await bytes(c));equivalent(c,r);
+  const previous=await restoreCheckpoint(saved);advanceCheckpoint(previous);equivalent(c,previous);
+  assert.ok(r.state.sedimentation.transport.packets.some(p=>p.remaining.bulkVolume===Number.MIN_VALUE &&
+    p.status===TRANSPORT_STATUS.IN_TRANSIT && p.deposited.bulkVolume===0));
 });
 
 let failures=0;

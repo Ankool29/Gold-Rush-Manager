@@ -1,7 +1,8 @@
 # Checkpoint M4 V1 — M11E-4
 
-Statut : implémenté et testé, en attente de validation humaine. Aucun changement
-aux algorithmes C4/C5/C6 ; aucun remplacement des rapports `snapshot()` existants.
+Statut : checkpoint V1 publié en M11E-4. La correction C4 M11E-5 utilise ce
+format sans le modifier ; C5 et C6 restent ouvertes. Les rapports `snapshot()`
+existants restent distincts des checkpoints restaurables.
 
 ## Portée et dépendances
 
@@ -121,12 +122,13 @@ Les codes incluent `UnsupportedVersion`, `IncompatibleModel`, `MissingDependency
 `BrokenProvenance`, `DuplicateConsumption`, `ConservationMismatch` et
 `UncommittedCheckpoint`. Un refus de restauration ne modifie pas le holder vivant.
 
-C4 est volontairement encore présente. Si un dépôt impossible a déjà créé un
-faux dépôt ou si l'ingestion a déjà sauté un fragment positif, le checkpoint de
-cet état est refusé. Le test couvre ce refus et la récupération de la sauvegarde
-antérieure contenant le fragment, pas une nouvelle gestion conservative des
-petits dépôts. Sauver un état réellement bloqué mais cohérent sera possible
-quand C4 conservera les quantités dans un paquet actif. C5 et C6 restent ouvertes.
+Les anciens états déjà endommagés par C4 (fragment sauté, faux dépôt ou statut
+terminal avec stock positif) restent refusés, sans reconstruction du passé.
+Depuis M11E-5, un dépôt impossible conserve ses quantités dans un paquet actif :
+cet état cohérent est sauvegardable et restaurable. Les tests de sous-normaux et
+de dépôt impossible vérifient cette reprise réussie. Une erreur après crédit
+reste couverte par le rollback et la reprise du dernier checkpoint valide.
+C5 et C6 restent ouvertes.
 
 ## Stockage et atomicité
 
@@ -155,7 +157,7 @@ ou au détriment d'une tête encore référencée.
 - `npm run test:checkpoint:m4` : 17 scénarios, quatre frontières, comparaison
   directe sans coordinateur, périodes multiples, bits/provenance/cinq stocks,
   compensation C2, événements/budgets/cache, corruption, versions, invariant
-  invalide avec SHA recalculé, CAS, erreur après crédit et faux dépôt C4.
+  invalide avec SHA recalculé, CAS, erreur après crédit et reliquat après dépôt impossible.
 - `npm run benchmark:checkpoint:m4 -- 1000 packets` : mesure exploratoire.
   Sans `packets`, capture avant ingestion. Chaque mesure doit utiliser un
   nouveau processus pour isoler son high-water mark RSS.
@@ -187,3 +189,15 @@ ancien état et nouvel état impose une réserve mémoire. Une version future po
 étudier un codec plus compact ou une sérialisation progressive, avec les mêmes
 informations physiques, références et garanties d'intégrité. Aucun compactage ni
 regroupement destructeur n'est introduit ici.
+
+## Évolution C4 M11E-5 (format V1 conservé)
+
+C4 conserve maintenant les petits fragments et les dépôts impossibles dans les
+paquets actifs existants. Le décodeur, le format, le modèle identifié et les
+invariants de V1 ne changent pas. Les paragraphes précédents décrivant le refus
+d'un état déjà endommagé restent applicables aux anciens états incohérents.
+Les scénarios de sous-normaux et de dépôt impossible attendent désormais une
+sauvegarde/reprise réussie du stock actif, au lieu d'un échec causé par C4.
+Un checkpoint généré avec les méthodes M4 du commit publié a été restauré et
+continué sous le moteur corrigé. Le contrat physique des transactions est décrit
+dans `V2-SEDIMENTATION-M4.md`. C5 et C6 restent ouvertes.

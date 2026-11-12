@@ -111,72 +111,11 @@ export class SedimentationState {
       options,
     });
 
-    const deposits = [];
-    const depositEventIds = [];
-    for (const deposit of routing.deposits) {
-      const packet = this.transport.get(deposit.packetIndex);
-      const record = this.geology.addDeposit(deposit.cell, {
-        period: targetPeriod,
-        process: deposit.process,
-        litho: deposit.litho,
-        thickness: deposit.thickness,
-        porosity: deposit.porosity,
-        goldFine: deposit.goldFine,
-        goldCoarse: deposit.goldCoarse,
-        eventData: {
-          sourceEventId: deposit.sourceEventId,
-          sourcePeriod: deposit.sourcePeriod,
-          sourceCell: deposit.sourceCell,
-          sourceMaterial: deposit.sourceMaterial,
-          sourceProcess: deposit.sourceProcess,
-          sourceLitho: deposit.sourceLitho,
-          grainClass: deposit.grainClass,
-          transportMode: deposit.transportMode,
-          environment: deposit.environment,
-          depositionFraction: deposit.depositionFraction,
-          capacity: deposit.capacity,
-          energy: deposit.energy,
-          slope: deposit.slope,
-          discharge: deposit.discharge,
-        },
-      });
-      packet.depositEventId = record.eventId;
-      packet.depositCell = deposit.cell;
-      packet.depositEventIds.push(record.eventId);
-      packet.depositCells.push(deposit.cell);
-      depositEventIds.push(record.eventId);
-      deposits.push({ ...deposit, eventId: record.eventId });
-    }
-
-    const exports = [];
-    const exportEventIds = [];
-    for (const entry of routing.exports) {
-      const packet = this.transport.get(entry.packetIndex);
-      const event = this.geology.events.add({
-        type: EVENT_TYPE.SEDIMENT_EXPORT,
-        period: targetPeriod,
-        cell: entry.cell,
-        basinId: entry.basinId,
-        sourceEventId: entry.sourceEventId,
-        sourcePeriod: entry.sourcePeriod,
-        sourceCell: entry.sourceCell,
-        sourceMaterial: entry.sourceMaterial,
-        sourceProcess: entry.sourceProcess,
-        sourceLitho: entry.sourceLitho,
-        grainClass: entry.grainClass,
-        transportMode: entry.transportMode,
-        environment: entry.environment,
-        bulkVolume: entry.bulkVolume,
-        solidVolume: entry.solidVolume,
-        mass: entry.mass,
-        goldFine: entry.goldFine,
-        goldCoarse: entry.goldCoarse,
-      });
-      packet.exportEventId = event.id;
-      packet.outletCell = entry.cell;
-      exportEventIds.push(event.id);
-      exports.push({ ...entry, eventId: event.id });
-    }
+    // Routing now commits physical deposits/exports before reporting them.
+    const deposits = routing.deposits;
+    const depositEventIds = deposits.map((d) => d.eventId);
+    const exports = routing.exports;
+    const exportEventIds = exports.map((e) => e.eventId);
 
     const after = routing.surfaceChanged
       ? this.hydrology.recompute({
@@ -419,7 +358,14 @@ export class SedimentationState {
     const packets = [];
     for (let index = this.processedCount; index < this.sediment.length; index++) {
       const record = this.sediment.record(index);
-      if (!hasMaterial(record)) continue;
+      for (const key of ["bulkVolume", "solidVolume", "mass", "goldFine", "goldCoarse"]) {
+        if (!Number.isFinite(record[key]) || record[key] < 0) throw new RangeError(`sédiment ${key} invalide`);
+      }
+      if (record.cell >= this.geology.cellCount || record.solidVolume > record.bulkVolume ||
+          (!(record.bulkVolume > 0) && hasMaterial(record))) {
+        throw new RangeError("sédiment incohérent : cellule, volume support ou volume solide");
+      }
+      if (!hasMaterial(record)) { this.processedCount = index + 1; continue; }
       const initial = {
         bulkVolume: record.bulkVolume,
         solidVolume: record.solidVolume,
@@ -427,24 +373,31 @@ export class SedimentationState {
         goldFine: record.goldFine,
         goldCoarse: record.goldCoarse,
       };
-      packets.push(
-        this.transport.push({
-          sourceEventId: record.eventId,
-          sourcePeriod: record.period,
-          sourceCell: record.cell,
-          currentCell: record.cell,
-          origin: record.origin,
-          process: record.process,
-          litho: record.litho,
-          grainClass: record.grainClass,
-          mechanism: record.mechanism,
-          partial: record.partial,
-          initial,
-          remaining: { ...initial },
-        })
-      );
+      const packetCount = this.transport.length;
+      try {
+        packets.push(
+          this.transport.push({
+            sourceEventId: record.eventId,
+            sourcePeriod: record.period,
+            sourceCell: record.cell,
+            currentCell: record.cell,
+            origin: record.origin,
+            process: record.process,
+            litho: record.litho,
+            grainClass: record.grainClass,
+            mechanism: record.mechanism,
+            partial: record.partial,
+            initial,
+            remaining: { ...initial },
+          })
+        );
+        this.processedCount = index + 1;
+      } catch (error) {
+        // A throwing adapter/injected error may follow the actual append.
+        this.transport.packets.length = packetCount;
+        throw error;
+      }
     }
-    this.processedCount = this.sediment.length;
     return packets;
   }
 
@@ -467,11 +420,11 @@ export class SedimentationState {
 
 function hasMaterial(record) {
   return (
-    record.bulkVolume > TOLERANCE.volume ||
-    record.solidVolume > TOLERANCE.volume ||
-    record.mass > TOLERANCE.mass ||
-    record.goldFine > TOLERANCE.gold ||
-    record.goldCoarse > TOLERANCE.gold
+    record.bulkVolume > 0 ||
+    record.solidVolume > 0 ||
+    record.mass > 0 ||
+    record.goldFine > 0 ||
+    record.goldCoarse > 0
   );
 }
 

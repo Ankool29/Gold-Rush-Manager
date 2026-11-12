@@ -17,9 +17,9 @@ const filter = filterArg?.slice("--filter=".length).toLowerCase();
 if (args.some((arg) => arg !== "--expect-known-failures" && !arg.startsWith("--filter="))) {
   throw new Error("option inconnue (options : --expect-known-failures, --filter=<texte>)");
 }
-// C1/C2/C3 must pass, including the exact binary C3 regressions. C6 only
+// C1/C2/C3/C4 must pass, including the exact binary C3 regressions. C6 only
 // passes its historical fixture after Float64; that anomaly remains open.
-const expectedConformant = new Set(["C1-érosion", "C1-prélèvement", "C2", "C3", "C6"]);
+const expectedConformant = new Set(["C1-érosion", "C1-prélèvement", "C2", "C3", "C4", "C6"]);
 const METRICS = ["bulkVolume", "solidVolume", "mass", "goldFine", "goldCoarse"];
 const cases = [];
 class ConservationFailure extends Error {

@@ -77,10 +77,11 @@ La séquence complète d'une période est :
 2. érosion M3 et production des sédiments ;
 3. hydrologie après érosion ;
 4. ingestion des nouveaux enregistrements du registre M3 ;
-5. transport et dépôt en utilisant l'hydrologie **avant dépôt** ;
-6. application des dépôts et mise à jour des strates et de la surface ;
-7. recalcul de l'hydrologie après dépôt ;
-8. enregistrement des événements et des bilans.
+5. routage sur l'hydrologie **avant dépôt**, avec transactions de dépôt et
+   d'export exécutées et validées dans `routeSediment()` ;
+6. collecte des reçus et identifiants déjà créés, sans nouvelle application ;
+7. recalcul de l'hydrologie après les crédits de surface, si nécessaire ;
+8. enregistrement du résumé de transport et des bilans.
 
 `ErosionState` et `SedimentationState` peuvent partager la même instance de
 géologie, d'hydrologie et de registre sédimentaire :
@@ -93,10 +94,11 @@ erosion.erodePeriod({ period: 3 });
 sedimentation.depositPeriod({ period: 3 });
 ```
 
-Le transport est calculé avant toute modification de surface. Les dépôts d'une
-même période ne modifient donc pas le routage des autres paquets de la même
-période. C'est un choix explicite pour éviter les rétroactions dépendantes de
-l'ordre des paquets.
+Le routage utilise une vue hydrologique figée avant les dépôts. Les strates et
+la surface sont créditées pendant les transactions, mais leurs nouvelles altitudes
+ne modifient pas les directions ou capacités calculées pour les autres paquets de
+cette période. L'ordre des paquets reste déterministe ; le partage des capacités
+et les limites numériques peuvent dépendre de cet ordre.
 
 ---
 
@@ -144,7 +146,8 @@ Le routage suit `hydrology.down` (D8), du haut vers le bas. À chaque cellule :
 - si la cellule est un puits fermé ou une dépression fermée, le reliquat est
   déposé localement ;
 - sinon, la capacité disponible est consommée. Si la charge dépasse la
-  capacité, l'excédent est déposé et le reste continue vers l'aval.
+  capacité, un dépôt conservatif est tenté pour l'excédent. Le reliquat continue
+  vers l'aval si la capacité existante le permet ; sinon il reste actif sur place.
 
 La capacité est partagée entre les paquets d'une même cellule et d'une même
 classe pour une période. L'ordre de traitement est l'ordre déterministe de
@@ -188,12 +191,16 @@ Le seuil de faible énergie est `lowEnergyThreshold`, `0,5` par défaut.
 
 ### 4.5 Export et bassins fermés
 
-- En mode `open`, les cellules de bord sont des exutoires : le matériau qui les
-  atteint est exporté et enregistré dans un événement `SEDIMENT_EXPORT`.
-- En mode `closed`, les puits de bord et les dépressions fermées ne sont pas des
-  exutoires : le matériau y est déposé. Aucun export n'est créé.
-- Un paquet peut rester **en transit** à la fin d'une période si
-  `maxTravelSteps` est atteint. Il reprend son trajet à la période suivante.
+- En mode `open`, les cellules de bord sont des exutoires : les quantités
+  effectivement transférables sont créditées à `exported`, avec un événement
+  `SEDIMENT_EXPORT` déjà créé dans le reçu. Un reliquat reste actif.
+- En mode `closed`, les puits de bord et dépressions fermées déclenchent une
+  tentative de dépôt local. Les quantités non déposables restent dans `remaining` ;
+  aucun export n'est créé.
+- Un paquet reste **en transit** tant qu'une de ses cinq quantités restantes est
+  positive, même sous les tolérances. Il peut rester actif à cause de
+  `maxTravelSteps`, d'un dépôt impossible/partiel ou d'une limite de représentation.
+  Les périodes suivantes le retrouvent sans réingérer son enregistrement source.
 
 ---
 
@@ -211,21 +218,26 @@ Le seuil de faible énergie est `lowEnergyThreshold`, `0,5` par défaut.
 
 ### 5.2 Fractionnement
 
-Lorsqu'un paquet dépose une fraction `f` de son volume solide, tous ses
-composants sont réduits dans la même proportion :
+La fraction `f` définit la demande de dépôt : `cible = remaining × f`.
+La transaction recherche ensuite des crédits effectivement représentables dans
+les strates et les cumuls du paquet. La porosité stockée est Float32 et l'épaisseur
+Float64 ; le solide et la masse crédités sont calculés à partir de cette géométrie.
+Les cinq débits effectifs doivent égaler les crédits physiques correspondants.
 
 ```text
-déposé = restant × f
-restant = restant × (1 − f)
+remaining après = remaining avant − crédit effectif
+initial = remaining + deposited + exported
 ```
 
-Cela conserve le volume en place, le volume solide, la masse, l'or fin et l'or
-grossier. La porosité de la strate déposée est déduite du rapport
-`solidVolume / bulkVolume` du paquet.
+Les fractions effectives peuvent donc différer de `f`, séparément pour l'or fin
+et grossier. Aucun reliquat n'est supprimé. Le reçu décrit le crédit réalisé,
+pas la demande initiale. La section « Transactions conservatives C4 » détaille
+la recherche numérique et ses limites.
 
 ### 5.3 Roche mère remaniée
 
-La roche mère érodée par M3 est stérile en or. Pour éviter de créer une strate
+À la sortie de M3, les enregistrements de roche mère ne portent pas d'or ; M6
+peut y ajouter l'or libéré des sources avant l'ingestion M4. Pour éviter de créer une strate
 de « roche mère » au-dessus de la roche mère, M4 la dépose sous la lithologie
 `LITHO.ROCK` (« roche remaniée »), de classe `ROCK`. L'origine
 `MATERIAL.BEDROCK` reste conservée dans les métadonnées de l'événement de
@@ -243,11 +255,12 @@ dépôt et dans le registre de transport.
 - l'absence de valeurs invalides ou négatives ;
 - la validité de la géologie et de l'hydrologie.
 
-Les budgets de `GeologyState` utilisent la porosité stockée en `Float32` dans
-`StrataStore`. Les volumes solides déposés peuvent donc différer de quelques
-1e-5 relatifs du registre de transport. La validation applique une tolérance
-relative documentée pour ce volume, tout en conservant les tolérances absolues
-pour l'or et la masse.
+Les crédits physiques de chaque transaction utilisent la porosité réellement
+stockée ; les différences non transférables restent dans le paquet. Les budgets
+globaux restent des sommes Number arrondies, contrôlées avec les tolérances
+absolues/relatives existantes. Ces tolérances ne définissent pas si un stock existe
+et ne permettent jamais d'effacer un reliquat. Les tests indépendants vérifient
+les cinq stocks, sans utiliser les budgets comme oracle.
 
 ---
 
@@ -296,9 +309,19 @@ const routing = routeSediment({
 });
 ```
 
-Retourne `{ config, deposits, exports, stats, surfaceChanged }`. Les paquets du
-registre de transport sont mis à jour sur place. Les dépôts ne sont **pas**
-encore appliqués à `GeologyState` : c'est le rôle de `SedimentationState`.
+Retourne `{ config, deposits, exports, stats, surfaceChanged }`. Les paquets,
+les crédits géologiques et les événements de dépôt/export sont déjà mis à jour.
+`deposits` et `exports` sont des **reçus de transactions exécutées et validées**,
+avec `eventId` ; ils ne doivent jamais être appliqués une seconde fois, ni par
+`SedimentationState`, ni par un autre consommateur.
+
+Un dépôt ou export partiel décrit uniquement le crédit effectif. Le reste demeure
+accessible dans `remaining`, avec un statut actif. Un transfert impossible ou nul
+n'émet aucun reçu et ne déclare aucun dépôt. En cas d'erreur, la transaction en
+cours est annulée ; les précédentes transactions de l'appel peuvent déjà avoir
+réussi. L'appel entier n'est pas un rollback global : avec le coordinateur, le
+contexte devient dirty et doit être repris depuis le dernier checkpoint valide,
+sans rejouer des reçus sur l'état partiellement modifié.
 
 ### 7.3 `SedimentationState`
 
@@ -314,9 +337,11 @@ const out = state.depositPeriod({ period: 3, reason: "crue" });
 ```
 
 Retourne `{ routing, deposits, exports, record, hydrologyBefore,
-hydrologyAfter, recomputed }`. Les dépôts sont appliqués avec
-`GeologyState.addDeposit()`, les exports et le résumé de transport sont ajoutés
-à `EventLog`.
+hydrologyAfter, recomputed }`. `routeSediment()` a déjà effectué les dépôts,
+les exports et leurs événements. `SedimentationState` collecte ces reçus et leurs
+identifiants, actualise l'hydrologie si nécessaire et ajoute uniquement le résumé
+`SEDIMENT_TRANSPORT`. Il ne réapplique aucun dépôt et ne recrée aucun événement
+d'export.
 
 Méthodes disponibles :
 
@@ -431,3 +456,151 @@ ne corrige ni les fragments sautés C4 ni les seuils du transport.
 Les quatre frontières sont après M3, après M6, après ingestion et après M4.
 Un état incohérent résultant de C4 est refusé ; reprendre le dernier checkpoint
 valide. La publication durable nécessite un adaptateur atomique conforme.
+
+## Transactions conservatives C4 — M11E-5
+
+Les règles de présence utilisent désormais **zéro exact** pour les cinq métriques.
+Les tolérances générales de validation et les seuils physiques de calibration du
+transport restent inchangés. Un petit volume n'est jamais assimilé à une absence
+de matière. Un paquet terminé avec `remaining` positif est explicitement refusé.
+
+### Ingestion
+
+Chaque enregistrement est vérifié : cinq nombres finis non négatifs, cellule
+existante, solide ≤ apparent, volume apparent positif si une métrique est positive.
+Un enregistrement exactement nul est reconnu vide sans créer de paquet. Sinon,
+les cinq valeurs et la provenance sont copiées sans arrondi supplémentaire.
+`processedCount` avance après chaque insertion réussie. En cas d'exception après
+l'append du paquet, cet append est annulé et le curseur reste sur l'enregistrement.
+Les enregistrements précédemment ingérés ne sont pas retraités à la reprise.
+Le registre peut conserver une entrée incohérente pour diagnostic ; elle n'est
+jamais consommée silencieusement et l'erreur doit être traitée explicitement.
+
+### Dépôt réel et reçu de transaction
+
+`routeSediment()` **applique désormais les dépôts géologiques et les événements
+d'export avant de retourner leurs reçus**. Il ne faut plus appeler `addDeposit()`
+une seconde fois sur `routing.deposits`. `SedimentationState` enregistre les reçus
+et leurs identifiants sans rejouer les crédits. L'hydrologie utilisée pour tous
+les paquets reste celle préparée avant transport : les écritures de surface ne
+modifient pas le routage des autres paquets de cette période.
+
+`conservativeSediment.js` prépare une géométrie correspondant aux types stockés :
+Float64 pour l'épaisseur et les deux ors, Float32 pour la porosité. Le crédit
+physique prévu vaut :
+
+```text
+apparent = épaisseur × surface de cellule
+solide   = apparent × (1 − porosité stockée)
+masse    = solide × densité de la lithologie déposée
+```
+
+Chaque crédit est borné par la demande et le stock restant. Une transformation
+sans erreur de la soustraction exige un débit réellement représentable égal au
+crédit ; le cumul `packet.deposited` doit pouvoir enregistrer exactement le même
+montant. Les classes d'or sont traitées séparément, avec réduction conservative
+de leur montant si nécessaire. Les stocks négatifs, non finis ou un solide
+restant supérieur à son volume apparent sont refusés comme candidats.
+
+La recherche d'épaisseur est déterministe et bornée : maximum compatible avec
+les stocks, huit valeurs Float64 voisines inférieures, puis grilles binaires
+progressivement plus grossières. L'évaluation est paresseuse : aucun calcul des
+candidats supplémentaires si le premier convient. Cette recherche ne garantit
+pas le dépôt maximal ni de trouver toute solution mathématiquement possible.
+L'absence de candidat conserve intégralement le stock dans `remaining`.
+
+Le crédit géologique est contrôlé après écriture, avant tout débit du paquet.
+Un reçu et le statut DEPOSITED ne sont produits que pour une vraie strate créditée,
+et seulement si les cinq quantités restantes sont nulles pour le statut terminal.
+Une erreur ou un crédit différent du plan annule la nouvelle strate, les compteurs,
+la surface et les événements ajoutés. Le journal de rollback est local : pas de
+copie du monde ni de nouveau réservoir. Une croissance d'allocation des tableaux
+peut rester après une erreur ; la reprise du checkpoint retrouve l'allocation
+sauvegardée. Le coordinateur marque toujours la phase interrompue dirty.
+
+Un reliquat d'un dépôt partiel reste actif. S'il dépasse la capacité aval au-delà
+de la tolérance de capacité existante, il reste
+à sa cellule courante au lieu de franchir la capacité sous couvert du dépôt prévu.
+La modification de surface est signalée d'après l'altitude réellement enregistrée,
+y compris lorsque plusieurs petits dépôts ont des effets cumulatifs. La précision
+Float32 de l'hydrologie et son cache existant ne sont pas modifiés.
+
+### Export, résidus et limites
+
+L'export prépare lui aussi les cinq débits et les cumuls effectivement représentables.
+L'événement est créé avant le débit, avec rollback du journal s'il échoue ; seuls
+les montants transférés sont crédités à `exported`. Un export partiel laisse un
+paquet actif, et un transfert nul ne produit aucun événement.
+
+Un volume subnormal peut être ingéré sans perte mais donner une épaisseur nulle
+après division par la surface. Dans ce cas aucun dépôt n'est déclaré. Un volume
+subnormal représentable en épaisseur peut au contraire être réellement déposé.
+Les résidus, y compris une classe d'or ou une masse sans support géométrique
+résiduel après arrondis, restent dans le paquet existant ; aucun volume n'est
+inventé. Ils ne sont pas de nouvelles entrées autorisées dans le registre source.
+Ils peuvent rester bloqués indéfiniment dans un bassin fermé. Les proportions
+numériques des classes transférées peuvent différer des fractions cibles, parfois
+significativement lorsqu'un montant commun n'est pas trouvé ; les stocks séparés restent conservés. Aux limites extrêmes, le refus
+peut être plus important que quelques ULP.
+
+Les budgets globaux restent des sommes Number, avec les erreurs usuelles de
+sommation et les validations existantes. Un crédit impossible à enregistrer comme
+incrément positif fini dans son compteur est différé ; aucune tolérance globale
+n'est modifiée. Les bilans physiques exacts ne sont pas déduits de ces compteurs.
+
+### Checkpoint V1 et validation
+
+Le format, les champs, les statuts, le modèle identifié et le décodeur checkpoint
+V1 sont inchangés. Les reliquats utilisent le champ `remaining` existant.
+Un checkpoint produit avec les méthodes de transport/ingestion du HEAD publié
+`3f84775692995d20fc27c6fdbe5c748418b62289` a été restauré et continué avec la
+correction : graphes identiques après continuation par le moteur corrigé.
+Cela n'est pas une promesse de trajectoire identique entre ancien moteur bogué
+et moteur corrigé. Un ancien état déjà incohérent reste refusé, sans reconstruction
+à partir des seuls agrégats d'audit.
+
+Les 17 scénarios checkpoint restent présents. Les deux scénarios attendant le
+saut C4 ou un faux dépôt vérifient maintenant l'ingestion, le maintien actif et
+la restauration réussie. Le scénario P1-01 M10A utilise le reçu déjà exécuté et
+vérifie stock géologique + reliquat ; il ajoute le bilan de masse physique et le
+bilan solide complet. La porosité attendue est celle représentée en Float32 ;
+aucune tolérance n'est relâchée. Les trois autres scénarios M10A sont inchangés.
+M11A exige C4 conforme, garde C5 en XFAIL et C6 explicitement ouverte.
+
+`npm run test:regression:c4` : 15 scénarios stricts, oracle BigInt indépendant des
+cinq valeurs Float64 stockées, contrôles de chaque paquet, provenance, sous-normaux,
+capacité/dépôt partiels, exports, interruptions et chaîne réelle M3 → M6 → M4.
+Résidus physiques mesurés : exactement zéro pour chacune des cinq métriques
+sur ces scénarios, localement et après reprise/périodes sans nouvelle érosion.
+Il ne s'agit pas d'une validation scientifique complète du moteur.
+
+`node --expose-gc tools/benchmark-c4.js 1000` mesure une entrée de fragments
+homogènes de 1e-10 m³, 2,65e-7 kg et 5e-5 g par classe dans un bassin fermé.
+L'ingestion et le dépôt incluent les validations du coordinateur. Le coût mémoire
+comprend nouveaux paquets, strates, événements et capacités allouées. Les fragments
+qui étaient sautés créent désormais chacun un paquet conservant leur provenance.
+Les historiques restent append-only : croissance sans borne indépendante du nombre
+de périodes. Aucun regroupement ni compactage implicite n'est introduit. Android
+reste à mesurer ; les mesures Node ne sont pas des garanties de performance mobile.
+
+### Mesures exploratoires finales (Node, non Android)
+
+Trois processus frais, sans autre suite de validation en cours :
+
+| Fragments | Paquets / strates créés | Ingestion + validation | Dépôt + validation | Hausse du tas après GC |
+|---|---:|---:|---:|---:|
+| 100 | 100 / 100 | 20,2 ms | 23,2 ms | 0,60 Mo |
+| 1 000 | 1 000 / 1 000 | 76,1 ms | 109,5 ms | 2,63 Mo |
+| 10 000 | 10 000 / 10 000 | 400,8 ms | 866,2 ms | 22,65 Mo |
+
+Aucun paquet restant actif dans ce scénario homogène après dépôt. Pour 10 000
+fragments, hausse RSS observée ~98,17 Mo et pic du processus ~150,86 Mo, incluant
+runtime, registre source, validations, capacités et allocations temporaires.
+Les valeurs varient selon JIT/GC/machine ; elles ne sont pas des bornes ni une
+mesure Android. Les voisins Float64 sont calculés avec deux mots uint32 : pas de
+BigInt en production dans ce mécanisme. L'oracle BigInt est réservé aux tests.
+
+Bilan historique C4 de cent fragments : valeurs nominales d'entrée 1e-8 m³
+apparent, 1e-8 m³ solide, 2,65e-5 kg, 0,005 g fin et 0,005 g grossier. L'oracle
+additionne leurs valeurs binaires effectives, sans comparer des totaux arrondis :
+écart avant/après exactement nul pour les cinq classes, même après restauration.

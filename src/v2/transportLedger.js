@@ -186,6 +186,10 @@ function normalizePacket(packet) {
     : normalizeMetrics(packet.remaining);
   const deposited = normalizeMetrics(packet.deposited ?? {});
   const exported = normalizeMetrics(packet.exported ?? {});
+  if (initial.solidVolume > initial.bulkVolume ||
+      (!(initial.bulkVolume > 0) && hasMetrics(initial))) {
+    throw new RangeError("paquet initial incohérent : volume support absent ou solide excessif");
+  }
   const status = packet.status ?? deriveStatus(remaining, deposited, exported);
 
   return {
@@ -236,11 +240,11 @@ function deriveStatus(remaining, deposited, exported) {
 
 function hasMetrics(metrics) {
   return (
-    metrics.bulkVolume > TOLERANCE.volume ||
-    metrics.solidVolume > TOLERANCE.volume ||
-    metrics.mass > TOLERANCE.mass ||
-    metrics.goldFine > TOLERANCE.gold ||
-    metrics.goldCoarse > TOLERANCE.gold
+    metrics.bulkVolume > 0 ||
+    metrics.solidVolume > 0 ||
+    metrics.mass > 0 ||
+    metrics.goldFine > 0 ||
+    metrics.goldCoarse > 0
   );
 }
 
@@ -267,6 +271,9 @@ function validatePacket(packet) {
   }
   if (packet.status > TRANSPORT_STATUS.EXPORTED) {
     throw new RangeError("status invalide");
+  }
+  if (hasMetrics(packet.remaining) && packet.status !== TRANSPORT_STATUS.IN_TRANSIT) {
+    throw new RangeError("statut terminal incompatible avec remaining positif");
   }
   for (const group of ["initial", "remaining", "deposited", "exported"]) {
     for (const metric of METRICS) {
