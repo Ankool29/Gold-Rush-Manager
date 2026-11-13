@@ -19,12 +19,60 @@ function fixture({boundary='closed',size=1,area=16}={}){
  erosion.erodePeriod({period:0,baseDepth:0});
  return createCheckpointContext({geology,hydrology,erosion,sediment,sedimentation,gold},{phase:'afterM3',period:0});
 }
+function creditM3(c,r){
+ const erosion=c.state.erosion,history={period:r.period,removedMass:r.mass};
+ erosion.history.push(history);erosion.current={...(erosion.current??{}),record:history};
+}
+function pushProduced(c,r){
+ c.state.sediment.push(r);c.state.gold.initialAlluvial.fine+=r.goldFine;
+ c.state.gold.initialAlluvial.coarse+=r.goldCoarse;creditM3(c,r);return r;
+}
 function add(c,values={}){
- const s=c.state,event=s.geology.events.add({type:EVENT_TYPE.UNCONFORMITY,period:c.period,cell:values.cell??0});
- const r={eventId:event.id,period:c.period,cell:0,origin:MATERIAL.SEDIMENT,process:PROCESS.CHANNEL,
- litho:LITHO.GRAVEL,grainClass:GRAIN_CLASS.GRAVEL,mechanism:EROSION_MECHANISM.VERTICAL,partial:false,
- bulkVolume:1e-10,solidVolume:1e-10,mass:2.65e-7,goldFine:5e-5,goldCoarse:5e-5,...values};
- s.sediment.push(r);s.gold.initialAlluvial.fine+=r.goldFine;s.gold.initialAlluvial.coarse+=r.goldCoarse;return r;
+ const s=c.state,cell=values.cell??0,area=s.geology.cellArea;
+ const base={eventId:null,period:c.period,cell,origin:MATERIAL.SEDIMENT,process:PROCESS.CHANNEL,
+  litho:LITHO.GRAVEL,grainClass:GRAIN_CLASS.GRAVEL,mechanism:EROSION_MECHANISM.VERTICAL,partial:false,
+  bulkVolume:1e-10,solidVolume:1e-10,mass:2.65e-7,goldFine:5e-5,goldCoarse:5e-5,...values};
+ const thickness=base.bulkVolume/area;
+ const representable=base.bulkVolume>TOLERANCE.volume && thickness>TOLERANCE.thickness;
+ // Equal solid/bulk (or no solid) is produced from bedrock: this leaves the
+ // sediment deposit budget untouched for the M4 single-credit assertion.
+ if (representable && (base.solidVolume===base.bulkVolume || base.solidVolume===0)) {
+  const eroded=s.geology.erodeBedrock(cell,thickness,{period:c.period});
+  s.geology.budgets.gold.sourceReleasedFine+=base.goldFine;
+  s.geology.budgets.gold.sourceReleasedCoarse+=base.goldCoarse;
+  return pushProduced(c,{eventId:eroded.erosionEventId,period:c.period,cell,origin:MATERIAL.BEDROCK,
+   process:PROCESS.ROCK,litho:LITHO.BEDROCK,grainClass:GRAIN_CLASS.ROCK,
+   mechanism:EROSION_MECHANISM.VERTICAL,partial:true,bulkVolume:eroded.removedBulkVolume,
+   solidVolume:eroded.removedSolidVolume,mass:eroded.removedMass,
+   goldFine:base.goldFine,goldCoarse:base.goldCoarse});
+ }
+ // A porous deposited stratum keeps the requested bulk/solid relation.
+ if (representable && base.solidVolume>0 && base.solidVolume<base.bulkVolume) {
+  const porosity=1-base.solidVolume/base.bulkVolume;
+  s.geology.addDeposit(cell,{period:c.period,process:PROCESS.CHANNEL,litho:LITHO.GRAVEL,
+   thickness,porosity,goldFine:base.goldFine,goldCoarse:base.goldCoarse});
+  const baseline=s.sedimentation.baseline;
+  baseline.sediment.depositedBulkVolume=s.geology.budgets.sediment.depositedBulkVolume;
+  baseline.sediment.depositedSolidVolume=s.geology.budgets.sediment.depositedSolidVolume;
+  baseline.gold.depositedFine=s.geology.budgets.gold.depositedFine;
+  baseline.gold.depositedCoarse=s.geology.budgets.gold.depositedCoarse;
+  const eroded=s.geology.erode(cell,thickness,{period:c.period,recordUnconformity:true});
+  const removed=eroded.removedStrata[0];
+  if(removed&&eroded.removedStrata.length===1){
+   const properties=MATERIAL_PROPERTIES[removed.litho],bulkVolume=removed.thickness*area;
+   const solidVolume=bulkVolume*(1-removed.porosity);
+   return pushProduced(c,{eventId:eroded.erosionEventId,period:c.period,cell,origin:MATERIAL.SEDIMENT,
+    process:removed.process,litho:removed.litho,grainClass:properties.grainClass,
+    mechanism:EROSION_MECHANISM.VERTICAL,partial:removed.partial,bulkVolume,solidVolume,
+    mass:solidVolume*properties.grainDensity,goldFine:removed.goldFine,goldCoarse:removed.goldCoarse});
+  }
+ }
+ // Subnormal or deliberately inconsistent input keeps its exact metrics; only
+ // its gold is credited to the source-release ledger (no fake volume budget).
+ const event=s.geology.events.add({type:EVENT_TYPE.UNCONFORMITY,period:c.period,cell});
+ s.geology.budgets.gold.sourceReleasedFine+=base.goldFine;
+ s.geology.budgets.gold.sourceReleasedCoarse+=base.goldCoarse;
+ return pushProduced(c,{...base,eventId:event.id});
 }
 function inventory(c){const s=c.state,out=Object.fromEntries(METRICS.map(k=>[k,0n]));
  const append=r=>{for(const k of METRICS)out[k]+=units(r[k]);};

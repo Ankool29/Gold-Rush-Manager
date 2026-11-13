@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { GeologyState, ErosionState, SedimentationState, GoldCycleState, HydrologyState,
   GeomorphologyState, PROCESS, LITHO, MATERIAL, GRAIN_CLASS, EROSION_MECHANISM,
-  TRANSPORT_STATUS, MATERIAL_PROPERTIES, EVENT_TYPE } from '../src/v2/index.js';
+  TRANSPORT_STATUS, MATERIAL_PROPERTIES, EVENT_TYPE, TOLERANCE } from '../src/v2/index.js';
 import { createCheckpointContext, advanceCheckpoint, captureCheckpoint, serializeCheckpoint,
   deserializeCheckpoint, restoreCheckpoint, restoreCheckpointInto, publishCheckpoint,
   restorePublishedCheckpoint } from '../src/v2/m4Checkpoint.js';
@@ -62,17 +62,63 @@ function equivalent(a,b) {
   }
 }
 function cycle(c, count=8) { for(let i=0;i<count;i++) advanceCheckpoint(c); return c; }
+function creditM3(c, material) {
+  const erosion=c.state.erosion;
+  const history={period:material.period,removedMass:material.mass};
+  erosion.history.push(history);
+  erosion.current={...(erosion.current??{}),record:history};
+}
 function record(c,values={}, {fromSource=false}={}) {
-  const e=c.state.geology.events.add({type:EVENT_TYPE.UNCONFORMITY,period:c.period,cell:0});
-  const result = {eventId:e.id,period:c.period,cell:0,origin:MATERIAL.SEDIMENT,
-    process:PROCESS.CHANNEL,litho:LITHO.GRAVEL,grainClass:GRAIN_CLASS.GRAVEL,
-    mechanism:EROSION_MECHANISM.VERTICAL,partial:false,bulkVolume:1,solidVolume:1,mass:2650,
-    goldFine:0.01,goldCoarse:0.02,...values};
-  // Explicit external input in these checkpoint fixtures, not a replayed erosion.
-  if (!fromSource) {
-    c.state.gold.initialAlluvial.fine += result.goldFine;
-    c.state.gold.initialAlluvial.coarse += result.goldCoarse;
+  const geology=c.state.geology,cell=values.cell??0,area=geology.cellArea;
+  const base={period:c.period,cell,origin:MATERIAL.SEDIMENT,process:PROCESS.CHANNEL,
+    litho:LITHO.GRAVEL,grainClass:GRAIN_CLASS.GRAVEL,mechanism:EROSION_MECHANISM.VERTICAL,
+    partial:false,bulkVolume:1,solidVolume:1,mass:2650,goldFine:0.01,goldCoarse:0.02,...values};
+  const thickness=base.bulkVolume/area;
+  // A representable stratum is deposited then fully eroded: budgets, stored
+  // matter and ledger stay consistent without replaying the erosion planner.
+  if (base.bulkVolume>TOLERANCE.volume && base.solidVolume>TOLERANCE.volume &&
+      base.solidVolume<=base.bulkVolume && thickness>TOLERANCE.thickness) {
+    const porosity=1-base.solidVolume/base.bulkVolume;
+    if (porosity>=0 && porosity<=1) {
+      geology.addDeposit(cell,{period:c.period,process:PROCESS.CHANNEL,litho:LITHO.GRAVEL,
+        thickness,porosity,goldFine:base.goldFine,goldCoarse:base.goldCoarse});
+      const baseline=c.state.sedimentation.baseline;
+      baseline.sediment.depositedBulkVolume=geology.budgets.sediment.depositedBulkVolume;
+      baseline.sediment.depositedSolidVolume=geology.budgets.sediment.depositedSolidVolume;
+      baseline.gold.depositedFine=geology.budgets.gold.depositedFine;
+      baseline.gold.depositedCoarse=geology.budgets.gold.depositedCoarse;
+      const eroded=geology.erode(cell,thickness,{period:c.period,recordUnconformity:true});
+      const removed=eroded.removedStrata[0];
+      if (removed && eroded.removedStrata.length===1) {
+        const properties=MATERIAL_PROPERTIES[removed.litho];
+        const bulkVolume=removed.thickness*area;
+        const solidVolume=bulkVolume*(1-removed.porosity);
+        const material={eventId:eroded.erosionEventId,period:c.period,cell,
+          origin:MATERIAL.SEDIMENT,process:removed.process,litho:removed.litho,
+          grainClass:properties.grainClass,mechanism:EROSION_MECHANISM.VERTICAL,
+          partial:removed.partial,bulkVolume,solidVolume,
+          mass:solidVolume*properties.grainDensity,goldFine:removed.goldFine,
+          goldCoarse:removed.goldCoarse};
+        if (!fromSource) {
+          c.state.gold.initialAlluvial.fine += material.goldFine;
+          c.state.gold.initialAlluvial.coarse += material.goldCoarse;
+        }
+        creditM3(c,material);
+        return material;
+      }
+    }
   }
+  // Non-representable (subnormal) input: keep the exact metrics but credit the
+  // gold to the source-release ledger and the mass to the erosion history.
+  const e=geology.events.add({type:EVENT_TYPE.UNCONFORMITY,period:c.period,cell});
+  if (!fromSource) {
+    c.state.gold.initialAlluvial.fine += base.goldFine;
+    c.state.gold.initialAlluvial.coarse += base.goldCoarse;
+  }
+  geology.budgets.gold.sourceReleasedFine += base.goldFine;
+  geology.budgets.gold.sourceReleasedCoarse += base.goldCoarse;
+  const result={...base,eventId:e.id};
+  creditM3(c,result);
   return result;
 }
 function memoryStore() {
