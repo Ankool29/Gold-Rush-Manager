@@ -264,3 +264,45 @@ maintenant certains anciens états dont les strates ou cellules sources violent
 ces préconditions ; aucune réparation/relecture des opérations n'est effectuée.
 Les tests historiques invalides sont construits par injection mémoire explicite
 pour continuer à vérifier leur refus sans autoriser leur création publique.
+
+## M11G-4 — Échecs de phase et validation des événements
+
+Le format, la version et l'encodage binaire V1 ne changent pas. Le checkpoint
+valide désormais les charges événementielles, leurs références et les contributions
+M6 vers les enregistrements sédimentaires primaires déjà traités. Un ancien état
+aux événements invalides peut être refusé ; aucune donnée physique n'est réparée.
+Les événements historiques de libération sans contributions restent acceptés en
+lecture historique, sans reconstruire leurs détails. Les bornes de cellules du
+journal sont des métadonnées dérivées en WeakMap : attachées à la création et
+réattachées après validation du candidat restauré, sans champ persistant nouveau.
+`deserializeCheckpoint()` seul n'autorise toujours pas la continuation : employer
+`restoreCheckpoint()` / `restoreCheckpointInto()`.
+
+Frontières :
+
+| Opération | Échec | Politique |
+|---|---|---|
+| Options explicites M3/M4 et pièges M6 | Paramètres invalides | Refus avant effets de bord |
+| M3 `erodePeriod()` | Entre géologie, sédiments, hydrologie, historique | Rollback de la période complète |
+| Dépôt / érosion du substratum | Insertion événement, surface, période | Rollback local des stocks, budgets et journal |
+| Concentration M6 | Débits/crédits, événement, cumul/historique | Rollback des lignes concernées et du journal |
+| `EventLog.add()` | Charge invalide ou insertion/indexation interrompue | Aucun événement ni identifiant consommé |
+| `advanceCheckpoint()` | Toute exception de phase | Contexte toujours dirty ; restauration du dernier checkpoint valide obligatoire |
+
+Le rollback M3 ne nettoie **pas** le flag dirty du coordinateur. Ne pas le remettre
+manuellement à false. Restaurer remplace le graphe vivant entier ; les anciennes
+références externes doivent être abandonnées. Les transactions de fragment M4
+restent celles de C4 ; une erreur de phase M4 impose toujours le protocole de
+reprise du coordinateur, même si certains fragments ont déjà été exécutés.
+Les appels directs de bas niveau ne constituent pas une transaction de simulation
+complète ; passer par le coordinateur pour une reprise intermodules.
+
+Coût : M3 copie temporairement les tableaux alloués, pas les historiques complets :
+`20 * cellules + 42 * capacité_strates + 58 * capacité_sédiments` octets, plus petits
+objets de budgets/compteurs et allocations normales de calcul. Les historiques
+append-only sont restaurés par leurs longueurs/références. Coût linéaire par
+période, potentiellement sensible avec un registre cumulatif volumineux. Aucun
+compactage implicite. M6 conserve les stocks des lignes concernées ; les validations
+d'événement sont proportionnelles à leur charge, sans scan du registre à l'ajout.
+Les erreurs fatales de processus/mémoire et les adaptateurs qui modifient des
+objets étrangers à leur contrat ne sont pas récupérables par ces rollbacks locaux.

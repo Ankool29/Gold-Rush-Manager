@@ -889,7 +889,7 @@ function c5Fixture(sources = [{cell:0, thickness:1, goldFine:0.001, goldCoarse:0
   const sediment = new SedimentLedger();
   const gold = new GoldCycleState({geology:g, sediment, sources});
   function push(cell=0, volume=1, extra={}) {
-    const event = g.events.add({type:EVENT_TYPE.EROSION, period:0, cell});
+    const event = g.events.add({type:EVENT_TYPE.UNCONFORMITY, period:0, cell});
     sediment.push(sedimentRecord(event.id, {cell, bulkVolume:volume,
       solidVolume:volume, mass:volume*2700, ...extra}));
   }
@@ -1278,7 +1278,7 @@ test('N2-checkpoint — NaN/Infinity hydrologiques refusés sans mutation',[],as
 });
 test('N1-reprise — cinq métriques subnormales inchangées',[],async()=>{
   const c=c5Context(true),values=Object.fromEntries(METRICS.map(k=>[k,Number.MIN_VALUE]));
-  const event=c.state.geology.events.add({type:'external-source',period:0,cell:0});
+  const event=c.state.geology.events.add({type:EVENT_TYPE.UNCONFORMITY,period:0,cell:0});
   const tinyIndex=c.state.sediment.length;
   c.state.sediment.push(numericRecord({...values,eventId:event.id}));
   // Explicit external input for this fixture, as in the checkpoint suite.
@@ -1381,11 +1381,126 @@ test('N4-dépôt — erreur locale et réutilisation du pool',[],()=>{
   }
 });
 
+// M11G-4: compare the complete affected graph, not only tolerant budgets.
+function inject(target,key,after) {
+  const original=target[key];
+  target[key]=function(...args){if(after)original.apply(this,args);throw Error('M11G4 injected');};
+  return ()=>{delete target[key];};
+}
+test('N3-érosion — rollback avant/après append et hydrologie',[],()=>{
+  for(const key of ['push','recompute'])for(const after of [false,true]) {
+    const c=c5Context(),{erosion,sediment,hydrology}=c.state;
+    const before=structuredClone(c.state), metrics=physicalUnits(c);
+    const restore=inject(key==='push'?sediment:hydrology,key,after);
+    assert.throws(()=>erosion.erodePeriod({period:1}),/M11G4 injected/);restore();
+    assert.deepEqual(structuredClone(c.state),before);assert.deepEqual(physicalUnits(c),metrics);
+    erosion.erodePeriod({period:1});assert.ok(erosion.validate().ok);
+  }
+});
+test('N3-frontières — écritures géologiques, journal et append partiel',[],()=>{
+  for(const point of ['erode','erodeBedrock','event','secondAppend','postHydrology','history'])for(const after of [false,true]) {
+    const c=c5Context(),{geology:g,erosion:e,sediment,hydrology}=c.state;
+    deposit(g,0.01,1,2);
+    const before=structuredClone(c.state),metrics=physicalUnits(c);
+    const target=point==='event'?g.events:point==='history'?e.history:point==='secondAppend'?sediment:point==='postHydrology'?hydrology:g;
+    const key=point==='event'?'add':point==='history'||point==='secondAppend'?'push':point==='postHydrology'?'recompute':point;
+    const original=target[key];let calls=0;
+    target[key]=function(...args){calls++;if((point==='secondAppend'||point==='postHydrology') && calls===1)return original.apply(this,args);
+      if(after)original.apply(this,args);throw Error('M11G4 injected');};
+    assert.throws(()=>e.erodePeriod({period:1}),/M11G4 injected/);delete target[key];
+    assert.deepEqual(structuredClone(c.state),before);assert.deepEqual(physicalUnits(c),metrics);
+  }
+});
+test('N3-reprise — dirty préservé et restauration sans replay',[],async()=>{
+  const c=c5Context();while(c.phase!=='afterM4')advanceCheckpoint(c);
+  const bytes=await serializeCheckpoint(captureCheckpoint(c));
+  const clean=await restoreCheckpoint(bytes), before=structuredClone(c.state);
+  const restore=inject(c.state.sediment,'push',true);
+  assert.throws(()=>advanceCheckpoint(c),/M11G4 injected/);restore();
+  assert.equal(c.dirty,true);assert.deepEqual(structuredClone(c.state),before);
+  assert.throws(()=>captureCheckpoint(c));assert.throws(()=>advanceCheckpoint(c));
+  const resumed=await restoreCheckpoint(bytes);advanceCheckpoint(resumed);advanceCheckpoint(clean);
+  assert.deepEqual(captureCheckpoint(resumed),captureCheckpoint(clean));
+});
+test('N5-refus — valeurs, types, cellules et identifiants sans mutation',[],()=>{
+  const g=world();deposit(g,1,1,2);
+  const valid={type:EVENT_TYPE.GOLD_CONCENTRATION,period:0,cells:[0],movedFine:1,movedCoarse:0,trapCount:1};
+  for(const bad of [{type:'unknown'}, {period:-1},{cells:[1]},{movedFine:NaN},
+    {movedFine:Infinity},{movedCoarse:-1},{trapCount:0.5},{movedFine:undefined}]) {
+    const before=structuredClone(g.events);assert.throws(()=>g.events.add({...valid,...bad}));
+    assert.deepEqual(structuredClone(g.events),before);
+  }
+  for(const id of [-1,NaN,0,0x100000000]) {
+    const before=structuredClone(g.events);assert.throws(()=>g.events.add(valid,id));assert.deepEqual(structuredClone(g.events),before);
+  }
+  g.events.add({...valid,movedFine:Number.MIN_VALUE,movedCoarse:-0});
+  g.events.add({type:EVENT_TYPE.HYDROLOGY,period:0,correction:-1e-20,altitude:-10});
+});
+test('N5-insertion — append et index interrompus',[],()=>{
+  for(const key of ['push','set'])for(const after of [false,true]) {
+    const g=world(),before=structuredClone(g.events),target=key==='push'?g.events.events:g.events.byId;
+    const restore=inject(target,key,after);
+    assert.throws(()=>g.events.add({type:EVENT_TYPE.UNCONFORMITY,period:0,cell:0}),/M11G4 injected/);
+    restore();assert.deepEqual(structuredClone(g.events),before);
+    assert.equal(g.events.add({type:EVENT_TYPE.UNCONFORMITY,period:0,cell:0}).id,0);
+  }
+});
+test('N5-contributions — provenance, structure et résumés',[],()=>{
+  const f=c5Fixture();f.push();const {events}=c5Release(f), valid=events[0];
+  for(const mutate of [e=>e.contributions=[],e=>e.contributions[0].eventId=999,
+    e=>e.contributions[0].cell=1,e=>e.contributions[0].goldFine=-1,
+    e=>e.contributions.push({...e.contributions[0]}),e=>e.releasedFine=0,
+    e=>e.cells=[]]) {
+    const bad=structuredClone(valid);mutate(bad);const before=structuredClone(f.g.events);
+    assert.throws(()=>f.g.events.add(bad));assert.deepEqual(structuredClone(f.g.events),before);
+  }
+});
+test('N5-checkpoint — charge corrompue refusée sans remplacement',[],async()=>{
+  const c=c5Context();advanceCheckpoint(c);
+  const event=c.state.geology.events.all().find(e=>e.type===EVENT_TYPE.GOLD_RELEASE);
+  const saved=event.releasedFine;event.releasedFine=NaN;assert.throws(()=>captureCheckpoint(c));event.releasedFine=saved;
+  const detached=captureCheckpoint(c);
+  const node=detached.metadata.nodes.find(n=>n.props?.some(([k,v])=>k==='releasedFine'));
+  patchNumber(detached,node.props.find(([k])=>k==='releasedFine')[1].number,NaN);
+  const holder={current:c}, before=physicalUnits(c);
+  const bytes=await serializeCheckpoint(detached);
+  await assert.rejects(()=>restoreCheckpointInto(holder,bytes),e=>e.code==='InvalidNumericState');
+  assert.equal(holder.current,c);assert.deepEqual(physicalUnits(c),before);
+});
+test('N7-options — refus avant hydrologie, ingestion et concentration',[],()=>{
+  const c=c5Context();advanceCheckpoint(c);
+  for(const action of [()=>c.state.erosion.erodePeriod({period:1,baseDepth:NaN}),
+    ()=>c.state.sedimentation.preparePeriod({referenceSlope:NaN}),
+    ()=>c.state.gold.applyTrapConcentration({traps:[{cell:0,weight:NaN}]}),
+    ()=>c.state.gold.applyTrapConcentration({traps:[],options:{fineTransferFraction:Infinity}})]) {
+    const before=structuredClone(c.state);assert.throws(action);assert.deepEqual(structuredClone(c.state),before);
+  }
+});
+test('N7-géologie — rollback dépôt et substratum après journal/surface',[],()=>{
+  for(const operation of ['deposit','bedrock'])for(const key of ['add','_refreshSurface','_touchPeriod'])for(const after of [false,true]) {
+    const g=world(),before=structuredClone(g);const restore=inject(key==='add'?g.events:g,key,after);
+    assert.throws(()=>operation==='deposit'?deposit(g,1,1,2):g.erodeBedrock(0,1),/M11G4 injected/);
+    restore();assert.deepEqual(structuredClone(g),before);
+  }
+});
+test('N7-concentration — rollback stocks/journal/cumuls/historique',[],()=>{
+  for(const key of ['add','adjustGold','push'])for(const after of [false,true]) {
+    const g=world();deposit(g,1,1,2);deposit(g,1,10,20);
+    const gold=new GoldCycleState({geology:g});const before=structuredClone(gold);
+    const fine=stock(g).goldFine,coarse=stock(g).goldCoarse;
+    const target=key==='add'?g.events:key==='push'?gold.concentrationHistory:g;
+    const restore=inject(target,key,after);
+    assert.throws(()=>gold.applyTrapConcentration({traps:[{cell:0,weight:1}]}),/M11G4 injected/);
+    restore();assert.deepEqual(structuredClone(gold),before);
+    assert.equal(stock(g).goldFine,fine);assert.equal(stock(g).goldCoarse,coarse);
+  }
+});
+
 let known = 0, passed = 0, errors = 0, unexpectedPasses = 0;
 const selected = cases.filter(({ name }) => !filter || name.toLowerCase().includes(filter));
 if (!selected.length) throw new Error("aucun scénario sélectionné");
 for (const { name, expectedFailures, run } of selected) {
-  const mustPass = name.startsWith("C1-") || name.startsWith("C2-") || name.startsWith("C3-") || name.startsWith("C5-") || /^N[1246]-/.test(name) || expectedConformant.has(name.split(" — ")[0]);
+  const mustPass = name.startsWith("C1-") || name.startsWith("C2-") || name.startsWith("C3-") || name.startsWith("C5-") || /^N[1-7]-/.test(name) || expectedConformant.has(name.split(" — ")[0]);
   try {
     await run();
     passed++;

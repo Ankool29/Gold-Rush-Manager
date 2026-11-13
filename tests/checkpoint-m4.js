@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { GeologyState, ErosionState, SedimentationState, GoldCycleState, HydrologyState,
   GeomorphologyState, PROCESS, LITHO, MATERIAL, GRAIN_CLASS, EROSION_MECHANISM,
-  TRANSPORT_STATUS, MATERIAL_PROPERTIES } from '../src/v2/index.js';
+  TRANSPORT_STATUS, MATERIAL_PROPERTIES, EVENT_TYPE } from '../src/v2/index.js';
 import { createCheckpointContext, advanceCheckpoint, captureCheckpoint, serializeCheckpoint,
   deserializeCheckpoint, restoreCheckpoint, restoreCheckpointInto, publishCheckpoint,
   restorePublishedCheckpoint } from '../src/v2/m4Checkpoint.js';
@@ -63,7 +63,7 @@ function equivalent(a,b) {
 }
 function cycle(c, count=8) { for(let i=0;i<count;i++) advanceCheckpoint(c); return c; }
 function record(c,values={}, {fromSource=false}={}) {
-  const e=c.state.geology.events.add({type:'test-source',period:c.period,cell:0});
+  const e=c.state.geology.events.add({type:EVENT_TYPE.UNCONFORMITY,period:c.period,cell:0});
   const result = {eventId:e.id,period:c.period,cell:0,origin:MATERIAL.SEDIMENT,
     process:PROCESS.CHANNEL,litho:LITHO.GRAVEL,grainClass:GRAIN_CLASS.GRAVEL,
     mechanism:EROSION_MECHANISM.VERTICAL,partial:false,bulkVolume:1,solidVolume:1,mass:2650,

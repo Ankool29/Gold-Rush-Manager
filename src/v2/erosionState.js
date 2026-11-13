@@ -1,5 +1,5 @@
 import { EROSION_DEFAULTS, MATERIAL, TOLERANCE } from "./constants.js";
-import { erodeTerrain } from "./erosion.js";
+import { erodeTerrain, normalizeOptions } from "./erosion.js";
 import { HydrologyState } from "./hydrologyState.js";
 import { SedimentLedger } from "./sedimentLedger.js";
 
@@ -54,11 +54,14 @@ export class ErosionState {
       );
     }
 
+    const options = { ...this.options, ...overrides };
+    normalizeOptions(options); // User options must fail before hydrology/event mutation.
+    const undo = captureErosionPeriod(this);
+    try {
     const before = this.hydrology.recompute({
       period: targetPeriod,
       reason: hydrologyReason,
     });
-    const options = { ...this.options, ...overrides };
     const result = erodeTerrain({
       geology: this.geology,
       hydrology: before.hydrology,
@@ -122,6 +125,7 @@ export class ErosionState {
       hydrologyAfter: after,
       recomputed: true,
     };
+    } catch (error) { undo(); throw error; }
   }
 
   getHistory() {
@@ -239,4 +243,32 @@ function validateUint32(value, name) {
   if (!Number.isInteger(value) || value < 0 || value > UINT32_MAX) {
     throw new RangeError(`${name} doit être un entier uint32`);
   }
+}
+
+// Period-local undo: no replay, no persistent state and no per-cell registry scan.
+// Keep original typed-array identities, including when a pool grows.
+function captureErosionPeriod(e) {
+  const g = e.geology, h = e.hydrology, st = g.strata, ledger = e.sediment;
+  const arrays = [];
+  for (const object of [g, st, ledger]) for (const [key, value] of Object.entries(object)) {
+    if (ArrayBuffer.isView(value)) arrays.push([object, key, value, value.slice()]);
+  }
+  const scalars = [st, ledger].map(object => [object, Object.fromEntries(
+    Object.entries(object).filter(([,v]) => typeof v === 'number'))]);
+  const budgets = structuredClone(g.budgets), period = g.currentPeriod;
+  const eventLength = g.events.length, nextId = g.events.nextId;
+  const states = [h,e].map(object => [object, object.current, object.currentPeriod,
+    object.lastRecord, object.history.length]);
+  return () => {
+    for (const [object,key,original,copy] of arrays) { original.set(copy); object[key]=original; }
+    for (const [object,values] of scalars) Object.assign(object,values);
+    for (const key of Object.keys(budgets)) Object.assign(g.budgets[key],budgets[key]);
+    g.currentPeriod=period;
+    for (const event of g.events.events.slice(eventLength)) g.events.byId.delete(event.id);
+    g.events.events.length=eventLength; g.events.nextId=nextId;
+    for (const [object,current,currentPeriod,lastRecord,length] of states) {
+      object.current=current; object.currentPeriod=currentPeriod; object.history.length=length;
+      if (object===h) object.lastRecord=lastRecord;
+    }
+  };
 }

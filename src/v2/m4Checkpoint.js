@@ -1,6 +1,6 @@
 import { GeologyState } from './geologyState.js';
 import { StrataStore } from './strataStore.js';
-import { EventLog } from './events.js';
+import { EventLog, validateEvent } from './events.js';
 import { HydrologyState } from './hydrologyState.js';
 import { ErosionState } from './erosionState.js';
 import { SedimentLedger } from './sedimentLedger.js';
@@ -128,6 +128,7 @@ function assertCheckpoint(c) {
   requireState(ids.size === events.length && g.events.byId.size === events.length && Number.isSafeInteger(g.events.nextId) &&
     events.every((r) => uint(r.id) && r.id < g.events.nextId && g.events.get(r.id) === r && uint(r.period)),
   'BrokenProvenance', 'journal incohérent');
+  for (const event of events) validateEvent(event, {cellCount:g.cellCount,log:g.events,legacy:true});
   for (const i of visited) if (st.thickness[i] > 0) requireState(ids.has(st.eventId[i]), 'BrokenProvenance', 'événement de strate absent');
   requireState(uint(ledger.capacity) && ledger.capacity > 0 &&
     ['bulkVolume','solidVolume','mass','goldFine','goldCoarse'].every(k=>
@@ -140,6 +141,11 @@ function assertCheckpoint(c) {
   requireState(uint(n) && n <= ledger.capacity && uint(m.processedCount) &&
     uint(gold.processedSedimentCount) && m.processedCount <= gold.processedSedimentCount &&
     gold.processedSedimentCount <= n, 'InvalidCursor', 'curseurs M6/M4 incohérents');
+  for (const event of events) for (const d of event.type === 'goldRelease' ? event.contributions ?? [] : []) {
+    requireState(d.sedimentIndex < gold.processedSedimentCount && ledger.eventId[d.sedimentIndex] === d.eventId &&
+      ledger.cell[d.sedimentIndex] === d.cell && ledger.period[d.sedimentIndex] === d.period &&
+      ledger.origin[d.sedimentIndex] === 1, 'BrokenProvenance', 'contribution M6 sans sédiment primaire correspondant');
+  }
   requireState(ledger.validate().ok, 'InvalidNumericState', 'registre sédimentaire invalide');
   let packetIndex = 0;
   for (let i = 0; i < n; i++) {
@@ -344,7 +350,10 @@ export async function deserializeCheckpoint(input) {
 export async function restoreCheckpoint(bytes) {
   try {
     const candidate = await deserializeCheckpoint(bytes);
-    return validateCheckpoint(candidate);
+    validateCheckpoint(candidate);
+    // Reattach derived map bounds only after the detached candidate is valid.
+    candidate.state.geology.events.bindCellCount(candidate.state.geology.cellCount);
+    return candidate;
   } catch (error) {
     if (error instanceof CheckpointError) throw error;
     throw new CheckpointError('IntegrityMismatch', `structure invalide : ${error.message}`);

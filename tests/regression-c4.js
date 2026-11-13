@@ -20,7 +20,7 @@ function fixture({boundary='closed',size=1,area=16}={}){
  return createCheckpointContext({geology,hydrology,erosion,sediment,sedimentation,gold},{phase:'afterM3',period:0});
 }
 function add(c,values={}){
- const s=c.state,event=s.geology.events.add({type:'external-input-fixture',period:c.period});
+ const s=c.state,event=s.geology.events.add({type:EVENT_TYPE.UNCONFORMITY,period:c.period,cell:values.cell??0});
  const r={eventId:event.id,period:c.period,cell:0,origin:MATERIAL.SEDIMENT,process:PROCESS.CHANNEL,
  litho:LITHO.GRAVEL,grainClass:GRAIN_CLASS.GRAVEL,mechanism:EROSION_MECHANISM.VERTICAL,partial:false,
  bulkVolume:1e-10,solidVolume:1e-10,mass:2.65e-7,goldFine:5e-5,goldCoarse:5e-5,...values};

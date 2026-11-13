@@ -397,7 +397,7 @@ function depositLitho(packet) {
   return packet.litho;
 }
 
-function normalizeOptions(options, hydrology) {
+export function normalizeOptions(options, hydrology = {cellArea: 1, cellCount: 1}) {
   const config = { ...SEDIMENTATION_DEFAULTS, ...options };
   const referenceDischarge =
     config.referenceDischarge ??

@@ -299,7 +299,7 @@ function emptyResult(cell, power, surfaceBefore) {
   };
 }
 
-function normalizeOptions(options, hydrology) {
+export function normalizeOptions(options, hydrology = {cellArea: 1, network: {channelThreshold: 1}}) {
   const config = { ...EROSION_DEFAULTS, ...options };
   const referenceDischarge =
     config.referenceDischarge ??

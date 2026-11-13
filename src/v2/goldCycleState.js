@@ -260,12 +260,22 @@ export class GoldCycleState {
         geomorphology,
         options: config,
       });
+    const st=this.geology.strata, rows=new Map();
+    for(const trap of trapList) {
+      this.geology._validateCell(trap.cell);
+      for(let i=st.top[trap.cell];i!==-1;i=st.next[i]) rows.set(i,[st.goldFine[i],st.goldCoarse[i]]);
+    }
+    const saved={...this.concentrated}, historyLength=this.concentrationHistory.length,
+      savedPeriod=this.currentPeriod, eventLength=this.geology.events.length,nextId=this.geology.events.nextId;
+    try {
     const result = concentrateGoldInTraps({
       geology: this.geology,
       traps: trapList,
       period,
       options: config,
     });
+    if(!Number.isFinite(this.concentrated.fine+result.movedFine) ||
+       !Number.isFinite(this.concentrated.coarse+result.movedCoarse)) throw new RangeError('cumul concentration non fini');
     this.concentrated.fine += result.movedFine;
     this.concentrated.coarse += result.movedCoarse;
     this.concentrationHistory.push({
@@ -274,6 +284,13 @@ export class GoldCycleState {
     });
     this.currentPeriod = period;
     return result;
+    } catch(error) {
+      for(const [i,[fine,coarse]] of rows){st.goldFine[i]=fine;st.goldCoarse[i]=coarse;}
+      Object.assign(this.concentrated,saved);this.concentrationHistory.length=historyLength;this.currentPeriod=savedPeriod;
+      for(const e of this.geology.events.events.slice(eventLength))this.geology.events.byId.delete(e.id);
+      this.geology.events.events.length=eventLength;this.geology.events.nextId=nextId;
+      throw error;
+    }
   }
 
   getSources() {

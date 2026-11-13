@@ -6,7 +6,7 @@ import {
 import { HydrologyState } from "./hydrologyState.js";
 import { SedimentLedger } from "./sedimentLedger.js";
 import { SedimentTransportLedger } from "./transportLedger.js";
-import { routeSediment } from "./sedimentTransport.js";
+import { routeSediment, normalizeOptions } from "./sedimentTransport.js";
 
 const UINT32_MAX = 0xffffffff;
 const METRICS = ["bulkVolume", "solidVolume", "mass", "goldFine", "goldCoarse"];
@@ -84,11 +84,12 @@ export class SedimentationState {
       );
     }
 
+    const options = { ...this.options, ...overrides };
+    normalizeOptions(options);
     const before = this.hydrology.recompute({
       period: targetPeriod,
       reason: hydrologyReason,
     });
-    const options = { ...this.options, ...overrides };
     const newPackets = this._ingestSediment();
 
     this.prepared = { targetPeriod, reason, before, options, newPackets };

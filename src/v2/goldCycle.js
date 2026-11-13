@@ -252,7 +252,7 @@ export function classifyGoldTraps({
   options = {},
 } = {}) {
   validateGeology(geology);
-  const config = { ...GOLD_CYCLE_DEFAULTS, ...options };
+  const config = validateTrapOptions(options);
   const entries = new Map();
 
   const entryFor = (cell) => {
@@ -450,7 +450,14 @@ export function concentrateGoldInTraps({
     throw new TypeError("traps doit être un tableau");
   }
   validateUint32(period, "period");
-  const config = { ...GOLD_CYCLE_DEFAULTS, ...options };
+  const config = validateTrapOptions(options);
+  for (const trap of traps) {
+    if(!trap || !Number.isInteger(trap.cell) || trap.cell<0 || trap.cell>=geology.cellCount ||
+       !Number.isFinite(trap.weight) || trap.weight<0 || trap.weight>1) throw new RangeError('piège invalide');
+  }
+  const undo = new Map(), st=geology.strata;
+  const eventLength=geology.events.length, nextId=geology.events.nextId;
+  try {
   const movedCells = new Set();
   let movedFine = 0;
   let movedCoarse = 0;
@@ -490,6 +497,11 @@ export function concentrateGoldInTraps({
       const actualFine = conservativeTrapTransfer(donor.goldFine, trapStratum.goldFine, fine);
       const actualCoarse = conservativeTrapTransfer(donor.goldCoarse, trapStratum.goldCoarse, coarse);
       if (!(actualFine > 0 || actualCoarse > 0)) continue;
+      // Record each touched row once; no full-store copy or inverse arithmetic.
+      for(let i=st.top[trap.cell];i!==-1;i=st.next[i]) {
+        if((st.eventId[i]===donor.eventId || st.eventId[i]===trapStratum.eventId) && !undo.has(i))
+          undo.set(i,[st.goldFine[i],st.goldCoarse[i]]);
+      }
       geology.adjustGold(trap.cell, donor.eventId, -actualFine, -actualCoarse);
       trapStratum = geology.adjustGold(trap.cell, trapStratum.eventId, actualFine, actualCoarse);
       movedFine += actualFine;
@@ -519,6 +531,12 @@ export function concentrateGoldInTraps({
     movedCoarse,
     eventId,
   };
+  } catch(error) {
+    for(const [i,[fine,coarse]] of undo) {st.goldFine[i]=fine;st.goldCoarse[i]=coarse;}
+    for(const e of geology.events.events.slice(eventLength))geology.events.byId.delete(e.id);
+    geology.events.events.length=eventLength;geology.events.nextId=nextId;
+    throw error;
+  }
 }
 
 function selectTrapStratum(column, config) {
@@ -613,4 +631,14 @@ function validateNonNegative(value, name) {
   if (!Number.isFinite(value) || value < 0) {
     throw new RangeError(`${name} doit être un nombre fini >= 0`);
   }
+}
+
+export function validateTrapOptions(options = {}) {
+  const config={...GOLD_CYCLE_DEFAULTS,...options};
+  for(const key of ['fineTransferFraction','coarseTransferFraction','minTrapWeight','maxTrapWeight']) {
+    if(!Number.isFinite(config[key]) || config[key]<0 || config[key]>1) throw new RangeError(`${key} invalide`);
+  }
+  if(config.minTrapWeight>config.maxTrapWeight || !Number.isFinite(config.minTrapThickness) || config.minTrapThickness<0)
+    throw new RangeError('options de pièges invalides');
+  return config;
 }

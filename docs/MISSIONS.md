@@ -1239,3 +1239,51 @@ et relance de N1/N2/N4/N6, C1–C5, checkpoints, M10A, M11A strict et historique
 Base imposée : `fb7bd1fc5244a8902f44052678996d52a85babac`. Aucun scan complet
 ajouté par transfert élémentaire ; N3/N5/N7 restent hors refonte. Tolérances,
 legacy, gameplay, interface et format checkpoint V1 inchangés.
+
+## GEO-02R / M11G-4 — Atomicité, événements et options
+
+Base : ee7bd2210b6c2ace60200fc827500121623f04cf. Plan avant modification :
+rollback de période M3 (stocks, budgets, journal, historiques hydrologiques et M3),
+rollback local dépôt/substratum/concentration ; refus des options avant mutation ;
+validation événementielle avant insertion et aux frontières checkpoint. Aucun
+gestionnaire transactionnel général. Le coordinateur conserve son protocole dirty.
+Protégés : tolérances, algorithmes physiques C1–C5, legacy, gameplay, interface,
+encodage V1. Tests : injections avant/après écriture, comparaison intégrale et
+oracle cinq métriques, reprise, N1–N7, C1–C5, M10A, checkpoints et historiques.
+Aucun commit ni push avant validation humaine.
+
+### Résultat M11G-4
+
+Protections réalisées selon le plan : rollback de période M3, rollback local
+dépôt/substratum/concentration, prévalidation des options, validation événementielle
+et contrôle des contributions à la restauration. Aucun nouvel état physique
+persistant ni changement du format V1. Anciennes fixtures synthétiques adaptées
+aux références/type d'événement désormais requis (M10A, M11A, C4, checkpoints) ;
+assertions et tolérances conservées.
+
+Validation : N3 3/3, N5 4/4, N7 3/3 ; N1 6/6, N2 5/5, N4 4/4, N6 3/3 ;
+C1 8/8, C2 7/7, C3 9/9, C4 15/15, C5 13/13 ; checkpoints 17/17, M10A 4/4,
+M11A strict 67 scénarios, historiques 93/93. Aucun XFAIL ni XPASS. Rollbacks :
+état intégral identique et résidus binaires des cinq métriques nuls dans les cas
+exécutés. Résidus C2 inchangés (maximum volume ~6,46e-14 m³, stock source
+~1,10e-13 g, crédit ~2e-15 g, partitions ~6,94e-17 g) ; C3 stock/rapport 0 g.
+
+Mesures Node indicatives, sans comparaison avant/après ni profil Android :
+période M3 à baseDepth=0, tailles 32²/64² : ~10,6/28,8 ms ; copies de stocks
+120/180 Kio. 10 000 ajouts de marqueurs événementiels : ~44,5 ms. La mesure
+arrayBuffers ponctuelle est perturbée par le GC (delta négatif possible), donc
+pas de revendication de pic RSS mesuré. La formule de copie est documentée
+dans le contrat V1 ; le coût croît avec les capacités cumulées, à évaluer Android.
+
+Périmètre : 16 fichiers (9 sources, 4 tests, 3 documents). Rapport généré restauré,
+aucun fichier temporaire livré. Aucun commit ni push. Arrêt pour validation humaine.
+
+### Validation et publication M11G-4
+
+Validation humaine acquise sur la base du rapport. Publication d’un commit unique
+autorisée après vérification des 16 fichiers, des rollbacks complets, du maintien
+du coordinateur dirty après exception et de la continuation déterministe après
+restauration. Relance requise : N1–N7, C1–C5, checkpoints M4, M10A, M11A strict
+et historiques ; contrôle du diff et restauration du rapport généré.
+Base imposée : `ee7bd2210b6c2ace60200fc827500121623f04cf`. Contrat C5, tolérances,
+formules physiques, legacy, interface et format checkpoint V1 préservés.

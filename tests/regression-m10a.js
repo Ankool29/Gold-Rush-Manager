@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {
   EROSION_MECHANISM,
+  EVENT_TYPE,
   GRAIN_CLASS,
   GeologyState,
   GoldCycleState,
@@ -68,6 +69,7 @@ test("P1-01 — les petits dépôts conservent solide, masse et or", () => {
       discharge: Float32Array.of(0),
       outlets: [],
     };
+    geology.events.add({type:EVENT_TYPE.UNCONFORMITY,period:1,cell:0},1);
     const transport = new SedimentTransportLedger();
     const mass = solidVolume * 2650;
     const goldFine = 0.01;
@@ -172,6 +174,7 @@ test("P1-02a — une libération d'or sous TOLERANCE.gold disparaît", () => {
   });
   const sediment = new SedimentLedger();
   for (let index = 0; index < 16; index++) {
+    geology.events.add({type:EVENT_TYPE.UNCONFORMITY,period:1,cell:0},index+1);
     sediment.push({
       eventId: index + 1,
       period: 1,

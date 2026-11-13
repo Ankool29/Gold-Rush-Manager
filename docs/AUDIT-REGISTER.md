@@ -255,3 +255,37 @@ strict 3 scénarios dans M11A. Aucune tolérance modifiée, reliquats C4 préser
 N1/N2 et C1–C5 restent couverts. C6 n'est pas clôturée globalement ; N3, N5 et N7
 restent ouverts. Les contrôles ne constituent pas une sécurisation exhaustive de
 toutes les opérations du moteur ni une transaction générale par période.
+
+## M11G-4 — Atomicité N3, validation événementielle N5, options N7
+
+Correction ciblée validée par l’utilisateur pour publication. Base :
+`ee7bd2210b6c2ace60200fc827500121623f04cf`.
+
+- N3 : `erodePeriod()` prévalide les options puis conserve une image temporaire
+  des tableaux géologiques/stratigraphiques/sédimentaires, compteurs, budgets,
+  journal et références d'historiques M3/hydrologie. Toute exception rétablit
+  l'état antérieur, y compris identités des tableaux avant croissance.
+- N5 : `EventLog.add()` valide avant insertion/consommation d'identifiant : type,
+  période, nombres finis, signes des métriques physiques, bornes des cellules,
+  références existantes non futures et charges requises des opérations physiques.
+  GOLD_RELEASE exige des contributions positives, ordonnées par index sédimentaire,
+  avec provenance cohérente et résumés Number recalculables dans le même ordre.
+  Ces résumés ne remplacent pas l'oracle binaire. L'insertion/indexation possède
+  son rollback local. `GeologyState.validate()` et le checkpoint contrôlent le
+  journal ; la restauration vérifie aussi les références au registre primaire.
+- N7 : options M3/M4 refusées avant recompute/ingestion ; fractions et poids des
+  pièges M6 validés avant transfert. Dépôt, substratum et concentration restaurent
+  stocks, budgets, surfaces, périodes, événements et cumuls concernés sur exception.
+  Pas d'opérations physiques rejouées ni de gestionnaire général de transactions.
+
+Les corrections signées et altitudes négatives finies restent autorisées ;
+aucun seuil positif nouveau, sous-normaux et zéro signé préservés. Les contrôles
+complets des journaux restent aux frontières de validation, hors transferts.
+Les événements historiques GOLD_RELEASE sans contributions restent lisibles
+comme historique incomplet ; tout nouvel appel positif exige ses contributions.
+
+Tests ajoutés : N3 3 scénarios, N5 4, N7 3 ; chacun comprend plusieurs injections
+ou entrées. Comparaisons intégrales des états, bilans binaires cinq métriques et
+reprise après erreur ; corruptions re-signées refusées sans remplacement vivant.
+C6 ne devient pas une garantie exhaustive : correction ciblée validée par
+l’utilisateur, écritures mémoire externes et autres API hors frontières testées exclues.

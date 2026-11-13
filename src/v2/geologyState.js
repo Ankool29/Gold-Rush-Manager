@@ -54,6 +54,7 @@ export class GeologyState {
     }
 
     this.events = events ?? new EventLog();
+    this.events.bindCellCount(this.cellCount);
     let maxEventId = -1;
     let maxPeriod = this.currentPeriod;
     this.strata.forEachStratum((index) => {
@@ -145,6 +146,8 @@ export class GeologyState {
     const index = st.freeTop >= 0 ? st.freeTop : st.count;
     const arrays = fields.map(k=>st[k]), values = arrays.map(a=>a[index]);
     const eventLength = this.events.length, nextId = this.events.nextId;
+    const savedSurface=this.surface[cell], savedPeriod=this.currentPeriod;
+    const savedBudgets=nextBudgets.map(([group,key])=>group[key]);
     let record;
     try {
       record = this.strata.push(cell, {
@@ -175,13 +178,6 @@ export class GeologyState {
           eventId
         );
       }
-    } catch (error) {
-      fields.forEach((k,i)=>{st[k]=arrays[i];if(index<pool.capacity)st[k][index]=values[i];});
-      st.count=pool.count;st.capacity=pool.capacity;st.freeTop=pool.freeTop;st.top[cell]=pool.top;
-      for(const e of this.events.events.slice(eventLength))this.events.byId.delete(e.id);
-      this.events.events.length=eventLength;this.events.nextId=nextId;
-      throw error;
-    }
 
     this._refreshSurface(cell);
     this._touchPeriod(period);
@@ -192,6 +188,16 @@ export class GeologyState {
       bulkVolume * (1 - record.porosity);
     this.budgets.gold.depositedFine += record.goldFine;
     this.budgets.gold.depositedCoarse += record.goldCoarse;
+
+    } catch (error) {
+      fields.forEach((k,i)=>{st[k]=arrays[i];if(index<pool.capacity)st[k][index]=values[i];});
+      st.count=pool.count;st.capacity=pool.capacity;st.freeTop=pool.freeTop;st.top[cell]=pool.top;
+      for(const e of this.events.events.slice(eventLength))this.events.byId.delete(e.id);
+      this.events.events.length=eventLength;this.events.nextId=nextId;
+      this.surface[cell]=savedSurface;this.currentPeriod=savedPeriod;
+      nextBudgets.forEach(([group,key],i)=>{group[key]=savedBudgets[i];});
+      throw error;
+    }
 
     return record;
   }
@@ -312,12 +318,19 @@ export class GeologyState {
       };
     }
 
-    this.bedrockTop[cell] = after;
     const bulkVolume = removedThickness * this.cellArea;
     const solidVolume = bulkVolume;
     const density = MATERIAL_PROPERTIES[LITHO.BEDROCK].grainDensity;
     const mass = solidVolume * density;
 
+    if (!Number.isFinite(after)) throw new RangeError("altitude non finie");
+    for (const [key,value] of Object.entries({erodedBulkVolume:bulkVolume,erodedSolidVolume:solidVolume,erodedMass:mass})) {
+      requireStock(value,key); requireStock(this.budgets.bedrock[key]+value,key);
+    }
+    const savedSurface=this.surface[cell], savedPeriod=this.currentPeriod;
+    const savedBudget={...this.budgets.bedrock}, eventLength=this.events.length, nextId=this.events.nextId;
+    try {
+    this.bedrockTop[cell] = after;
     const event = this.events.add({
       type: EVENT_TYPE.BEDROCK_EROSION,
       period,
@@ -349,6 +362,13 @@ export class GeologyState {
       erosionEventId: event.id,
       bedrockTop: this.bedrockTop[cell],
     };
+    } catch(error) {
+      this.bedrockTop[cell]=before;this.surface[cell]=savedSurface;this.currentPeriod=savedPeriod;
+      Object.assign(this.budgets.bedrock,savedBudget);
+      for(const e of this.events.events.slice(eventLength))this.events.byId.delete(e.id);
+      this.events.events.length=eventLength;this.events.nextId=nextId;
+      throw error;
+    }
   }
 
   extractMaterial(cell, { volume, sampleArea, period, reason, tool, conditions } = {}) {
@@ -488,6 +508,7 @@ export class GeologyState {
 
   validate() {
     const issues = [];
+    issues.push(...this.events.validate(this.cellCount).issues);
     try { requireGrid(this.size,this.cellMeters); }
     catch(error) { issues.push({type:"grid",message:error.message}); }
     const strataValidation = this.strata.validate();
