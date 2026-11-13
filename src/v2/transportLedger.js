@@ -1,4 +1,4 @@
-import { checkNumericTotals } from "./numericValidation.js";
+import { requireMaterial, checkNumericTotals } from "./numericValidation.js";
 import {
   GRAIN_CLASS,
   MATERIAL,
@@ -259,6 +259,7 @@ function validatePacket(packet) {
   validateUint8(packet.origin, "origin");
   validateUint8(packet.process, "process");
   validateUint8(packet.litho, "litho");
+  requireMaterial(packet.process, packet.litho);
   validateUint8(packet.grainClass, "grainClass");
   validateUint8(packet.mechanism, "mechanism");
   validateUint8(packet.transportMode, "transportMode");

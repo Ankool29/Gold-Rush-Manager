@@ -1,3 +1,4 @@
+import { requireStock } from "./numericValidation.js";
 import {
   GRAIN_CLASS,
   EVENT_TYPE,
@@ -304,7 +305,7 @@ function capacityAtCell({ hydrology, cell, grainClass, config }) {
   const properties =
     TRANSPORT_PROPERTIES[grainClass] ?? TRANSPORT_PROPERTIES[GRAIN_CLASS.MIXED];
   const receiver = hydrology.down[cell];
-  const discharge = hydrology.discharge[cell] ?? 0;
+  const discharge = requireStock(hydrology.discharge[cell], "débit");
   if (receiver < 0 || !(discharge > 0)) {
     return {
       cell,
@@ -337,13 +338,15 @@ function capacityAtCell({ hydrology, cell, grainClass, config }) {
   const energy =
     Math.pow(dischargeRatio, config.dischargeExponent) *
     Math.pow(slopeRatio, config.slopeExponent);
-  const capacity = Number.isFinite(energy) && energy > 0
+  requireStock(energy, "énergie de transport");
+  const capacity = energy > 0
     ? properties.capacityScale *
       config.referenceThickness *
       hydrology.cellArea *
       energy
     : 0;
 
+  requireStock(capacity, "capacité de transport");
   return {
     cell,
     grainClass,

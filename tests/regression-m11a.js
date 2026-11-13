@@ -4,7 +4,7 @@ import {
   LITHO, MATERIAL, MATERIAL_PROPERTIES, PROCESS, SedimentLedger,
   SedimentationState, StrataStore, ErosionState, GoldSourceLedger,
   concentrateGoldInTraps, computeConservationBalance, HydrologyState, GeomorphologyState,
-  SedimentTransportLedger, computeHydrology, validateHydrology,
+  SedimentTransportLedger, computeHydrology, validateHydrology, computeTransportCapacity,
 } from "../src/v2/index.js";
 import { ProspectionService } from "../src/prospection/index.js";
 
@@ -437,7 +437,9 @@ test("C1-nul — aucun débit ni échantillon sans retrait représentable", [], 
   // Stopping at the existing physical threshold must expose the unmet request.
   assert.equal(g.erode(0, 5e-7).unmetThickness, 5e-7);
   assert.equal(g.extractMaterial(0, { volume: 5e-7, sampleArea: 1 }).unmetVolume, 5e-7);
-  const historical = world(); deposit(historical, 0, 1, 2);
+  const historical = world(); deposit(historical, 1, 1, 2);
+  // Historical corrupt state is injected explicitly; new deposits reject it.
+  historical.strata.thickness[historical.strata.top[0]]=0;
   const historicalBefore = stock(historical);
   const noMaterial = historical.erode(0, 1);
   assert.equal(noMaterial.removedGoldFine, 0);
@@ -686,10 +688,11 @@ test("C2-entrées — rejets atomiques et valeurs finies", [], () => {
     assert.throws(() => ledger.release(0, v), RangeError);
     assert.deepEqual(ledger.snapshot(), before);
   }
-  // Do not alter source initialization: release rejects a support that became
-  // zero through underflow, before any new state is committed.
+  // Initialization now rejects underflow (N4). Still exercise release against
+  // a deliberately corrupted historical source, without weakening its guard.
   const invalid = new GoldSourceLedger({ cellArea: 0.5 });
-  invalid.addSource({ cell: 0, thickness: Number.MIN_VALUE, goldFine: 1 });
+  invalid.addSource({ cell: 0, thickness: 1, goldFine: 1 });
+  invalid.sources.get(0).initialVolume=0;
   const invalidBefore = invalid.snapshot();
   assert.throws(() => invalid.release(0, 1), RangeError);
   assert.deepEqual(invalid.snapshot(), invalidBefore);
@@ -1105,12 +1108,15 @@ test('N1-stocks — non-finis et négatifs strictement signalés',[],()=>{
 });
 test('N1-agrégats — éléments finis et sommes infinies',[],()=>{
   for(const field of ['goldFine','goldCoarse']) {
-    const g=world();for(let i=0;i<2;i++)g.addDeposit(0,{period:0,process:PROCESS.CHANNEL,
-      litho:LITHO.GRAVEL,thickness:1,porosity:0,[field]:Number.MAX_VALUE});
+    const g=world();for(let i=0;i<2;i++) {
+      const r=g.addDeposit(0,{period:0,process:PROCESS.CHANNEL,litho:LITHO.GRAVEL,thickness:1,porosity:0});
+      // Deliberately corrupt storage: public mutation now rejects this overflow.
+      g.strata[field][g.strata.top[0]]=Number.MAX_VALUE;
+    }
     assert.equal(g.strata.column(0).every(r=>Number.isFinite(r[field])),true);
     assert.equal(g.strata.validate().ok,false);assert.equal(g.validate().ok,false);
   }
-  const g=world();deposit(g,Number.MAX_VALUE,0,0);assert.equal(g.validate().ok,false);
+  const g=world();deposit(g,1,0,0);g.strata.thickness[g.strata.top[0]]=Number.MAX_VALUE;assert.equal(g.validate().ok,false);
   const massOverflow=world(),density=MATERIAL_PROPERTIES[LITHO.GRAVEL].grainDensity;
   for(let i=0;i<2;i++)massOverflow.addDeposit(0,{period:0,process:PROCESS.CHANNEL,litho:LITHO.GRAVEL,
     thickness:Number.MAX_VALUE/(16*density)*0.75,porosity:0});
@@ -1287,11 +1293,99 @@ test('N1-reprise — cinq métriques subnormales inchangées',[],async()=>{
   assert.deepEqual(captureCheckpoint(restored),captureCheckpoint(c));
 });
 
+// M11G-3: public operations reject before writing; old invalid states above
+// remain explicit fault-injection fixtures for the N1/N2 validators.
+function refusesUnchanged(state,operation) {
+  const before=structuredClone(state);assert.throws(operation,RangeError);
+  assert.deepEqual(structuredClone(state),before);
+}
+test('N4-additions — MAX + MAX, deux classes atomiques',[],()=>{
+  for(const field of ['goldFine','goldCoarse']) {
+    const g=world(),r=g.addDeposit(0,{period:0,process:PROCESS.CHANNEL,litho:LITHO.GRAVEL,
+      thickness:1,porosity:0,[field]:Number.MAX_VALUE});
+    refusesUnchanged(g,()=>g.adjustGold(0,r.eventId,field==='goldFine'?Number.MAX_VALUE:1,
+      field==='goldCoarse'?Number.MAX_VALUE:1));
+    refusesUnchanged(g,()=>g.addDeposit(0,{period:0,process:PROCESS.CHANNEL,litho:LITHO.GRAVEL,
+      thickness:1,porosity:0,[field]:Number.MAX_VALUE}));
+    const sediment=new SedimentLedger();sediment.push(numericRecord({[field]:Number.MAX_VALUE}));
+    refusesUnchanged(sediment,()=>sediment.addGold(0,{goldFine:1,goldCoarse:1,[field]:Number.MAX_VALUE}));
+  }
+});
+test('N4-sources — concentration, stocks et support sans mutation',[],()=>{
+  const sources=new GoldSourceLedger({cellArea:16});
+  refusesUnchanged(sources,()=>sources.addSource({cell:0,thickness:1,concentrationFine:Number.MAX_VALUE}));
+  refusesUnchanged(sources,()=>sources.addSource({cell:0,thickness:Number.MAX_VALUE,goldFine:1}));
+  sources.addSource({cell:0,thickness:1,goldFine:Number.MAX_VALUE});
+  refusesUnchanged(sources,()=>sources.addSource({cell:0,thickness:1,goldFine:Number.MAX_VALUE}));
+  const tiny=new GoldSourceLedger({cellArea:0.5});
+  refusesUnchanged(tiny,()=>tiny.addSource({cell:0,thickness:Number.MIN_VALUE,goldFine:1}));
+});
+test('N4-capacité — produits débordants refusés',[],()=>{
+  const h={size:2,cellCount:4,cellMeters:4,cellArea:16,down:Int32Array.from([1,-1,-1,-1]),
+    filled:Float64Array.from([4,0,0,0]),discharge:Float64Array.from([16,0,0,0]),network:{channelThreshold:1}};
+  refusesUnchanged(h,()=>computeTransportCapacity({hydrology:h,cell:0,grainClass:GRAIN_CLASS.GRAVEL,
+    options:{referenceDischarge:16,referenceSlope:1,referenceThickness:Number.MAX_VALUE}}));
+});
+test('N6-grille — dimensions, surfaces et cellules invalides',[],()=>{
+  for(const Type of [GeologyState,StrataStore])for(const options of [
+    {size:0},{size:-1},{size:1.5},{size:NaN},{size:Infinity},{size:Number.MAX_SAFE_INTEGER},
+    {size:1,cellMeters:0},{size:1,cellMeters:Number.MIN_VALUE},{size:1,cellMeters:1e200}]) {
+    assert.throws(()=>new Type(options),RangeError);
+  }
+  const g=world(),gold=new GoldCycleState({geology:g});
+  for(const cell of [-1,1,0.5,NaN,Infinity,2**32]) {
+    refusesUnchanged(g,()=>g.addDeposit(cell,{}));
+    refusesUnchanged(gold,()=>gold.addSource({cell,goldFine:1,thickness:1}));
+  }
+});
+test('N6-strates — marqueurs, identifiants et sous-normaux',[],()=>{
+  const g=world();
+  const input={period:0,process:PROCESS.CHANNEL,litho:LITHO.GRAVEL,thickness:1,porosity:0,goldFine:0,goldCoarse:0};
+  for(const extra of [{thickness:0,goldFine:1},{thickness:0,goldCoarse:Number.MIN_VALUE},
+    {process:99},{litho:99},{process:PROCESS.UNCONFORMITY},{litho:LITHO.NONE},{thickness:Number.MAX_VALUE}])
+    refusesUnchanged(g,()=>g.addDeposit(0,{...input,...extra}));
+  g.recordUnconformity(0);assert.equal(g.strata.peek(0).thickness,0);
+  refusesUnchanged(g,()=>g.adjustGold(0,g.strata.peek(0).eventId,1,0));
+  g.addDeposit(0,{...input,thickness:Number.MIN_VALUE,goldFine:Number.MIN_VALUE,goldCoarse:Number.MIN_VALUE});
+  const r=g.strata.peek(0);assert.equal(r.thickness,Number.MIN_VALUE);assert.equal(r.goldFine,Number.MIN_VALUE);
+  const before=stock(g);assert.equal(g.validate().ok,true);assert.deepEqual(stock(g),before);
+  const sediment=new SedimentLedger();
+  for(const extra of [{process:99},{litho:99},{bulkVolume:0,goldFine:1},{solidVolume:2}])
+    refusesUnchanged(sediment,()=>sediment.push(numericRecord(extra)));
+  const transport=new SedimentTransportLedger();
+  transport.push(packetRecord({initial:{bulkVolume:1,solidVolume:1,mass:1,goldFine:Number.MIN_VALUE},
+    remaining:{bulkVolume:0,solidVolume:0,mass:0,goldFine:Number.MIN_VALUE},
+    deposited:{bulkVolume:1,solidVolume:1,mass:1,goldFine:0}}));
+  assert.equal(transport.validate().ok,true,'reliquat C4 accessible sans volume inventé');
+});
+test('N6-checkpoint — ancien identifiant métier inconnu refusé',[],async()=>{
+  const c=c5Context();const g=c.state.geology;
+  g.addDeposit(0,{period:0,process:PROCESS.CHANNEL,litho:LITHO.GRAVEL,thickness:1,porosity:0,goldFine:0});
+  const saved=captureCheckpoint(c);
+  // Keep geometry/budgets consistent by corrupting only an enum in the detached graph.
+  const process=capturedArray(saved,'StrataStore','process');
+  let offset=0;for(const chunk of saved.chunks){if(process.offset>=offset && process.offset<offset+chunk.length){chunk[process.offset-offset]=99;break;}offset+=chunk.length;}
+  const holder={current:c},before=physicalUnits(c),bytes=await serializeCheckpoint(saved);
+  await assert.rejects(()=>restoreCheckpointInto(holder,bytes));
+  assert.equal(holder.current,c);assert.deepEqual(physicalUnits(c),before);
+});
+test('N4-dépôt — erreur locale et réutilisation du pool',[],()=>{
+  for(const reuse of [false,true,'grow'])for(const after of [false,true]) {
+    const g=new GeologyState({size:1,cellMeters:4,bedrockTop:[1000],
+      strata:new StrataStore({size:1,cellMeters:4,initialCapacity:1})});
+    if(reuse){deposit(g,1,0,0);if(reuse!=='grow')g.strata.pop(0);g.recomputeAllSurfaces();}
+    const before=structuredClone(g),add=g.events.add;
+    g.events.add=function(...args){if(after)add.apply(this,args);throw Error('injected');};
+    assert.throws(()=>deposit(g,1,1,2),/injected/);delete g.events.add;
+    assert.deepEqual(structuredClone(g),before);
+  }
+});
+
 let known = 0, passed = 0, errors = 0, unexpectedPasses = 0;
 const selected = cases.filter(({ name }) => !filter || name.toLowerCase().includes(filter));
 if (!selected.length) throw new Error("aucun scénario sélectionné");
 for (const { name, expectedFailures, run } of selected) {
-  const mustPass = name.startsWith("C1-") || name.startsWith("C2-") || name.startsWith("C3-") || name.startsWith("C5-") || /^N[12]-/.test(name) || expectedConformant.has(name.split(" — ")[0]);
+  const mustPass = name.startsWith("C1-") || name.startsWith("C2-") || name.startsWith("C3-") || name.startsWith("C5-") || /^N[1246]-/.test(name) || expectedConformant.has(name.split(" — ")[0]);
   try {
     await run();
     passed++;

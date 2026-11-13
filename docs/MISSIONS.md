@@ -1202,3 +1202,40 @@ checkpoints M4, M10A, M11A et historiques. Les validations complètes restent au
 frontières de calcul/validation/checkpoint, hors des transferts élémentaires.
 Base imposée : `ef5a54dc94b58332288a5cf377bedde9ea19661b`. N3–N7 restent hors
 correction, format checkpoint V1 et algorithmes physiques inchangés.
+
+## GEO-02R / M11G-3 — Sécurisation locale N4/N6
+
+Base : fb7bd1fc5244a8902f44052678996d52a85babac. Plan : prévalidation locale
+constante des sommes et produits, géométries et identifiants métier ; aucun scan
+complet par transfert, aucune transaction générale N3/N7. Préserver les marqueurs
+sans matière et les reliquats C4, le format V1 et les tolérances. Tests stricts N4/N6,
+N1/N2 et toutes les suites C1–C5, checkpoints, M10A, M11A et historiques.
+Aucun commit/push avant validation humaine.
+
+Résultat M11G-3 : prévalidation locale des sommes/produits et géométries, calcul
+avant écriture pour les deux classes d'or, sources et compteurs du dépôt ; rollback
+du pool/journal du dépôt (croissance/réutilisation incluses). Aucun nouveau champ
+persistant, aucun scan complet ajouté aux transferts élémentaires. Les dépôts
+conservent le parcours de colonne nécessaire à leur surface. N3/N5/N7 hors refonte.
+Tests : N4 4/4, N6 3/3, N1 6/6, N2 5/5 ; C1 8/8, C2 7/7, C3 9/9, C4 15/15,
+C5 13/13 ; M11A 57 scénarios, checkpoints 17/17, M10A 4/4, historiques 93/93.
+Les fixtures invalides C1/C2/N1/C4/checkpoint utilisent une corruption explicite
+après création valide : assertions conservées, refus précoce testé séparément.
+Mesure indicative Node (100 000 appels) : adjustGold ~57,8 ms, addGold ~15,8 ms,
+addSource ~71,9 ms ; tas retenu après GC ~86/23/11 Ko, bruit runtime inclus.
+Pas de comparaison isolée avant/après, ni de mesure Android/pic mémoire. Coût
+local constant pour les ajouts ; rollback du dépôt stocke une ligne et des
+références de tableaux, pas une copie profonde des stocks/historiques.
+Format V1 inchangé ; anciens états incohérents refusables, sans réparation.
+Aucun commit/push ; arrêt pour validation humaine après restauration du rapport.
+
+
+### Validation et publication M11G-3
+
+Validation humaine acquise sur la base du rapport. Publication d’un commit unique
+autorisée après contrôle des 14 fichiers de mission, des refus sans mutation,
+des marqueurs/sous-normaux/reliquats C4, du rollback local (croissance et réutilisation)
+et relance de N1/N2/N4/N6, C1–C5, checkpoints, M10A, M11A strict et historiques.
+Base imposée : `fb7bd1fc5244a8902f44052678996d52a85babac`. Aucun scan complet
+ajouté par transfert élémentaire ; N3/N5/N7 restent hors refonte. Tolérances,
+legacy, gameplay, interface et format checkpoint V1 inchangés.

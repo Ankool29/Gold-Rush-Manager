@@ -64,6 +64,9 @@ export class GoldCycleState {
   }
 
   addSource(source) {
+    if (!source || !Number.isInteger(source.cell) || source.cell < 0 || source.cell >= this.geology.cellCount) {
+      throw new RangeError("cellule de source hors grille");
+    }
     const added = this.sources.addSource(source);
     return added;
   }
@@ -383,6 +386,10 @@ export class GoldCycleState {
           }))
         );
       }
+    }
+    for(const [cell,source] of this.sources.sources) {
+      if(!Number.isInteger(cell)||cell<0||cell>=this.geology.cellCount||source.cell!==cell)
+        issues.push({type:"sourceCell",cell});
     }
     const sourceValidation = this.sources.validate();
     if (!sourceValidation.ok) {

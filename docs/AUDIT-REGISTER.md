@@ -243,3 +243,15 @@ charges d'événements et options hors hydrologie ne deviennent pas implicitemen
 validées. Tolérances générales, C1–C5, legacy et format checkpoint V1 préservés.
 Les anciens checkpoints numériquement invalides peuvent désormais être refusés,
 sans réparation. Voir `V2-M4-CHECKPOINT-V1.md`.
+
+## M11G-3 — Sécurisation locale N4/N6
+
+N4 : résultats des ajouts d'or, ajouts de sources/concentrations et capacités
+validés avant écriture ; préconditions locales des dépôts et rollback pool/journal.
+N6 : géométries représentables, indices sources M6, identifiants métier connus,
+marqueurs sans matière et nouvelles entrées sédimentaires cohérentes.
+Correction ciblée validée par l’utilisateur pour publication : N4 strict 4 scénarios et N6
+strict 3 scénarios dans M11A. Aucune tolérance modifiée, reliquats C4 préservés.
+N1/N2 et C1–C5 restent couverts. C6 n'est pas clôturée globalement ; N3, N5 et N7
+restent ouverts. Les contrôles ne constituent pas une sécurisation exhaustive de
+toutes les opérations du moteur ni une transaction générale par période.

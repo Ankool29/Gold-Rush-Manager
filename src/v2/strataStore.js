@@ -1,5 +1,5 @@
-import { checkNumericTotals } from "./numericValidation.js";
-import { MATERIAL_PROPERTIES, TOLERANCE } from "./constants.js";
+import { checkNumericTotals, requireStock, requireGrid } from "./numericValidation.js";
+import { MATERIAL_PROPERTIES, TOLERANCE, PROCESS, LITHO } from "./constants.js";
 
 const DEFAULT_INITIAL_CAPACITY = 1024;
 const UINT32_MAX = 0xffffffff;
@@ -7,6 +7,7 @@ const UINT8_MAX = 0xff;
 
 export class StrataStore {
   constructor({ size, cellMeters = 1, initialCapacity = DEFAULT_INITIAL_CAPACITY } = {}) {
+    requireGrid(size, cellMeters);
     if (!Number.isInteger(size) || size <= 0) {
       throw new RangeError("size doit être un entier positif");
     }
@@ -134,6 +135,11 @@ export class StrataStore {
       if (this.eventId[index] !== eventId) continue;
       const nextFine = this.goldFine[index] + deltaFine;
       const nextCoarse = this.goldCoarse[index] + deltaCoarse;
+      requireStock(nextFine, "stock fin résultant");
+      requireStock(nextCoarse, "stock grossier résultant");
+      if (this.thickness[index] === 0 && (nextFine > 0 || nextCoarse > 0)) {
+        throw new RangeError("or positif sans épaisseur");
+      }
       if (nextFine < -TOLERANCE.gold || nextCoarse < -TOLERANCE.gold) {
         throw new RangeError("retrait d'or supérieur au stock de la strate");
       }
@@ -389,6 +395,8 @@ export class StrataStore {
     const issues = [];
     let mass = 0;
     this.forEachStratum((index, cell) => {
+      try { this._validateStratum(this._record(index)); }
+      catch(error) { issues.push({type:"stratumContract",index,cell,message:error.message}); }
       for (const key of ["thickness", "porosity", "goldFine", "goldCoarse"]) {
         const value = this[key][index];
         if (!Number.isFinite(value) || value < 0 || (key === "porosity" && value > 1)) {
@@ -492,6 +500,21 @@ export class StrataStore {
     validateFinite(stratum.porosity, "porosity", 0, 1);
     validateFinite(stratum.goldFine, "goldFine", 0, Infinity);
     validateFinite(stratum.goldCoarse, "goldCoarse", 0, Infinity);
+    if (!Object.values(PROCESS).includes(stratum.process) || !Object.values(LITHO).includes(stratum.litho)) {
+      throw new RangeError("processus ou lithologie inconnus");
+    }
+    if (stratum.thickness > 0 && (stratum.process === PROCESS.UNCONFORMITY || stratum.litho === LITHO.NONE)) {
+      throw new RangeError("marqueur sans matière attendu");
+    }
+    if (stratum.thickness === 0 && (stratum.goldFine > 0 || stratum.goldCoarse > 0)) {
+      throw new RangeError("strate sans épaisseur avec or positif");
+    }
+    const bulk = stratum.thickness * this.cellArea;
+    if (stratum.thickness > 0 && !(bulk > 0)) throw new RangeError("volume non représentable");
+    requireStock(bulk, "volume apparent");
+    const solid = bulk * (1 - Math.fround(stratum.porosity));
+    requireStock(solid, "volume solide");
+    requireStock(solid * (MATERIAL_PROPERTIES[stratum.litho]?.grainDensity ?? 0), "masse");
   }
 }
 

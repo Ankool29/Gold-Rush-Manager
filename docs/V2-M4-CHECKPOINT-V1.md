@@ -232,3 +232,35 @@ les débordements écrits avant validation (N4), les charges événementielles (
 et les contrats sémantiques/dimensions hors hydrologie (N6) restent hors correction.
 Un validateur plus strict détecte ces stocks invalides mais n'annule pas lui-même
 la mutation qui les a produits. Les anciennes omissions C5 ne sont pas reconstruites.
+
+## M11G-3 — Préconditions N4/N6 (V1 inchangé)
+
+Les opérations locales vérifient leurs résultats avant écriture : sommes d'or,
+concentrations et supports de sources, capacité/énergie de transport, volumes,
+masses et compteurs d'un nouveau dépôt. NaN/Infinity sont refusés explicitement.
+Un sous-débordement produisant une surface ou un support exactement nul est refusé,
+sans seuil minimal positif. Les sous-normaux représentables restent admis.
+
+Les dimensions de grille doivent produire un nombre de cellules compatible avec
+l'indexation Int32 et une surface finie positive. Les cellules des sources sont
+bornées par la grille au niveau M6 ; le ledger autonome ne connaît que le domaine
+uint32. Les processus et lithologies doivent appartenir aux énumérations du modèle
+(LITHO.NONE=255 est une valeur connue, pas une lithologie physique).
+Les discordances et NONE ne portent pas d'épaisseur positive ; aucune strate
+nulle ne peut recevoir de l'or positif. Une strate exactement vide sans or reste
+lisible. Les combinaisons processus/lithologie ne font pas l'objet d'une nouvelle
+matrice de compatibilité ; la porosité conserve son contrat [0,1].
+
+Les nouvelles entrées sédimentaires doivent avoir un support si elles contiennent
+de la matière, avec solide <= apparent. Cela ne s'applique pas automatiquement aux
+reliquats internes C4, qui restent accessibles même sans support résiduel.
+
+Le dépôt géologique prévalide ses budgets et sa surface puis dispose d'un rollback
+local du pool et du journal si l'insertion échoue, sans copie de l'historique.
+Les erreurs JavaScript récupérables sont couvertes, pas une interruption brutale
+ou un épuisement mémoire empêchant le rollback. N3/N7 restent hors refonte.
+Le format, le modèle et le décodeur V1 ne changent pas. Les validateurs rejettent
+maintenant certains anciens états dont les strates ou cellules sources violent
+ces préconditions ; aucune réparation/relecture des opérations n'est effectuée.
+Les tests historiques invalides sont construits par injection mémoire explicite
+pour continuer à vérifier leur refus sans autoriser leur création publique.

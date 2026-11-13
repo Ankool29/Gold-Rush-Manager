@@ -1,4 +1,4 @@
-import { checkNumericTotals } from "./numericValidation.js";
+import { checkNumericTotals, requireStock, requireGrid } from "./numericValidation.js";
 import { StrataStore } from "./strataStore.js";
 import { EventLog } from "./events.js";
 import {
@@ -20,6 +20,7 @@ export class GeologyState {
     events,
     currentPeriod = 0,
   } = {}) {
+    requireGrid(size, cellMeters);
     if (!Number.isInteger(size) || size <= 0) {
       throw new RangeError("size doit être un entier positif");
     }
@@ -41,6 +42,7 @@ export class GeologyState {
         throw new RangeError("bedrockTop doit avoir size * size éléments");
       }
       this.bedrockTop = Float64Array.from(bedrockTop);
+      if (!this.bedrockTop.every(Number.isFinite)) throw new RangeError("altitude non finie");
     }
 
     this.strata = strata ?? new StrataStore({ size, cellMeters });
@@ -124,33 +126,61 @@ export class GeologyState {
 
     const period = deposit.period ?? this.currentPeriod;
     const eventId = deposit.eventId ?? this.events.nextId;
-    const record = this.strata.push(cell, {
-      eventId,
-      period,
-      process: deposit.process,
-      litho: deposit.litho,
-      thickness: deposit.thickness,
-      porosity: deposit.porosity ?? 0,
-      goldFine: deposit.goldFine ?? 0,
-      goldCoarse: deposit.goldCoarse ?? 0,
-    });
+    this.strata._validateStratum({eventId,period,process:deposit.process,litho:deposit.litho,
+      thickness:deposit.thickness,porosity:deposit.porosity??0,
+      goldFine:deposit.goldFine??0,goldCoarse:deposit.goldCoarse??0});
+    // Preflight only this deposit and its counters before any pool/event write.
+    const bulk = requireStock(deposit.thickness * this.cellArea, "volume apparent");
+    const solid = requireStock(bulk * (1 - Math.fround(deposit.porosity ?? 0)), "volume solide");
+    const nextBudgets = [
+      [this.budgets.sediment, "depositedBulkVolume", bulk],
+      [this.budgets.sediment, "depositedSolidVolume", solid],
+      [this.budgets.gold, "depositedFine", deposit.goldFine ?? 0],
+      [this.budgets.gold, "depositedCoarse", deposit.goldCoarse ?? 0],
+    ];
+    for (const [group, key, amount] of nextBudgets) requireStock(group[key] + amount, key);
+    if (!Number.isFinite(this.computeSurface(cell) + deposit.thickness)) throw new RangeError("surface résultante non finie");
+    const st = this.strata, fields = ["eventId","period","process","litho","thickness","porosity","goldFine","goldCoarse","next"];
+    const pool = {count:st.count,capacity:st.capacity,freeTop:st.freeTop,top:st.top[cell]};
+    const index = st.freeTop >= 0 ? st.freeTop : st.count;
+    const arrays = fields.map(k=>st[k]), values = arrays.map(a=>a[index]);
+    const eventLength = this.events.length, nextId = this.events.nextId;
+    let record;
+    try {
+      record = this.strata.push(cell, {
+        eventId,
+        period,
+        process: deposit.process,
+        litho: deposit.litho,
+        thickness: deposit.thickness,
+        porosity: deposit.porosity ?? 0,
+        goldFine: deposit.goldFine ?? 0,
+        goldCoarse: deposit.goldCoarse ?? 0,
+      });
 
-    if (deposit.eventId == null || !this.events.get(deposit.eventId)) {
-      this.events.add(
-        {
-          ...(deposit.eventData ?? {}),
-          type: EVENT_TYPE.DEPOSIT,
-          period,
-          cell,
-          process: record.process,
-          litho: record.litho,
-          thickness: record.thickness,
-          porosity: record.porosity,
-          goldFine: record.goldFine,
-          goldCoarse: record.goldCoarse,
-        },
-        eventId
-      );
+      if (deposit.eventId == null || !this.events.get(deposit.eventId)) {
+        this.events.add(
+          {
+            ...(deposit.eventData ?? {}),
+            type: EVENT_TYPE.DEPOSIT,
+            period,
+            cell,
+            process: record.process,
+            litho: record.litho,
+            thickness: record.thickness,
+            porosity: record.porosity,
+            goldFine: record.goldFine,
+            goldCoarse: record.goldCoarse,
+          },
+          eventId
+        );
+      }
+    } catch (error) {
+      fields.forEach((k,i)=>{st[k]=arrays[i];if(index<pool.capacity)st[k][index]=values[i];});
+      st.count=pool.count;st.capacity=pool.capacity;st.freeTop=pool.freeTop;st.top[cell]=pool.top;
+      for(const e of this.events.events.slice(eventLength))this.events.byId.delete(e.id);
+      this.events.events.length=eventLength;this.events.nextId=nextId;
+      throw error;
     }
 
     this._refreshSurface(cell);
@@ -458,6 +488,8 @@ export class GeologyState {
 
   validate() {
     const issues = [];
+    try { requireGrid(this.size,this.cellMeters); }
+    catch(error) { issues.push({type:"grid",message:error.message}); }
     const strataValidation = this.strata.validate();
     issues.push(...strataValidation.issues);
     for (const [group, budget] of Object.entries(this.budgets)) {

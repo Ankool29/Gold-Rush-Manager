@@ -208,7 +208,8 @@ test('capture détachée, CAS et ancienne sauvegarde audit',async()=>{
 test('fragment nul ou incohérent',async()=>{
   const c=fixture();c.state.sediment.push(record(c,{bulkVolume:0,solidVolume:0,mass:0,goldFine:0,goldCoarse:0}));
   advanceCheckpoint(c);advanceCheckpoint(c);const restored=await restoreCheckpoint(await bytes(c));equivalent(c,restored);
-  const bad=fixture();bad.state.sediment.push(record(bad,{bulkVolume:0,solidVolume:0,mass:0,goldFine:0.00005,goldCoarse:0}));
+  const bad=fixture();bad.state.sediment.push(record(bad,{bulkVolume:1,solidVolume:0,mass:0,goldFine:0.00005,goldCoarse:0}));
+  bad.state.sediment.bulkVolume[bad.state.sediment.length-1]=0; // injected historical corruption
   assert.throws(()=>captureCheckpoint(bad),e=>e.code==='InvalidNumericState');
 });
 test('dépôt impossible : remaining actif et checkpoint valide',async()=>{

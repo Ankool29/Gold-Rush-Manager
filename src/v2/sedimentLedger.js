@@ -1,4 +1,4 @@
-import { checkNumericTotals } from "./numericValidation.js";
+import { requireMaterial, checkNumericTotals, requireStock } from "./numericValidation.js";
 import {
   EROSION_MECHANISM,
   GRAIN_CLASS,
@@ -70,8 +70,10 @@ export class SedimentLedger {
     }
     validateFinite(goldFine, "goldFine", 0, Infinity);
     validateFinite(goldCoarse, "goldCoarse", 0, Infinity);
-    this.goldFine[index] += goldFine;
-    this.goldCoarse[index] += goldCoarse;
+    const fine = requireStock(this.goldFine[index] + goldFine, "or fin résultant");
+    const coarse = requireStock(this.goldCoarse[index] + goldCoarse, "or grossier résultant");
+    this.goldFine[index] = fine;
+    this.goldCoarse[index] = coarse;
     return this.record(index);
   }
 
@@ -294,6 +296,7 @@ function validateRecord(record) {
   validateUint8(record.origin, "origin");
   validateUint8(record.process, "process");
   validateUint8(record.litho, "litho");
+  requireMaterial(record.process, record.litho);
   validateUint8(record.grainClass, "grainClass");
   validateUint8(record.mechanism, "mechanism");
   validateFinite(record.bulkVolume, "bulkVolume", 0, Infinity);
@@ -301,6 +304,10 @@ function validateRecord(record) {
   validateFinite(record.mass, "mass", 0, Infinity);
   validateFinite(record.goldFine, "goldFine", 0, Infinity);
   validateFinite(record.goldCoarse, "goldCoarse", 0, Infinity);
+  if (record.solidVolume > record.bulkVolume || (record.bulkVolume === 0 &&
+      [record.solidVolume,record.mass,record.goldFine,record.goldCoarse].some(v=>v>0))) {
+    throw new RangeError("sédiment source sans support ou solide excessif");
+  }
   if (record.origin !== MATERIAL.SEDIMENT && record.origin !== MATERIAL.BEDROCK) {
     throw new RangeError("origin doit être sédiment ou roche mère");
   }

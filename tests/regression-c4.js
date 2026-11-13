@@ -144,7 +144,10 @@ test('ingestion interrompue avant/après append : curseur et absence de doublon'
 });
 test('entrées incohérentes refusées et curseur conservé',()=>{
  for(const values of [{bulkVolume:0,solidVolume:0,mass:0,goldFine:1},{bulkVolume:1e-10,solidVolume:2e-10}]){
- const c=fixture();add(c,values);assert.throws(()=>c.state.sedimentation._ingestSediment(),/incohérent/);
+ const c=fixture();add(c);
+ // Corrupt storage explicitly: new source entries are now refused at push.
+ for(const [key,value]of Object.entries(values))c.state.sediment[key][0]=value;
+ assert.throws(()=>c.state.sedimentation._ingestSediment(),/incohérent/);
  assert.equal(c.state.sedimentation.processedCount,0);assert.equal(c.state.sedimentation.transport.length,0);}
  const transport=new SedimentTransportLedger();assert.throws(()=>transport.push({sourceEventId:0,sourcePeriod:0,sourceCell:0,
  origin:MATERIAL.SEDIMENT,process:PROCESS.CHANNEL,litho:LITHO.GRAVEL,grainClass:GRAIN_CLASS.GRAVEL,

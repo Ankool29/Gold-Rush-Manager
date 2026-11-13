@@ -1,4 +1,4 @@
-import { checkNumericTotals } from "./numericValidation.js";
+import { checkNumericTotals, requireStock } from "./numericValidation.js";
 import {
   EVENT_TYPE,
   GEOMORPHIC_STATUS,
@@ -47,6 +47,10 @@ export class GoldSourceLedger {
       validateNonNegative(concentrationCoarse, "concentrationCoarse");
       goldCoarse += concentrationCoarse * this.cellArea * thickness;
     }
+    requireStock(goldFine, "or fin calculé");
+    requireStock(goldCoarse, "or grossier calculé");
+    const support = requireStock(this.cellArea * thickness, "volume support");
+    if (!(support > 0)) throw new RangeError("volume support non représentable");
     if (goldFine <= TOLERANCE.gold && goldCoarse <= TOLERANCE.gold) {
       return null;
     }
@@ -66,13 +70,17 @@ export class GoldSourceLedger {
         erodedVolume: 0,
         erodedVolumeCompensation: 0,
       };
-      this.sources.set(cell, source);
+
     }
-    source.initialFine += goldFine;
-    source.initialCoarse += goldCoarse;
-    source.remainingFine += goldFine;
-    source.remainingCoarse += goldCoarse;
-    source.initialVolume += volume;
+    const next = {
+      initialFine: requireStock(source.initialFine + goldFine, "initialFine"),
+      initialCoarse: requireStock(source.initialCoarse + goldCoarse, "initialCoarse"),
+      remainingFine: requireStock(source.remainingFine + goldFine, "remainingFine"),
+      remainingCoarse: requireStock(source.remainingCoarse + goldCoarse, "remainingCoarse"),
+      initialVolume: requireStock(source.initialVolume + volume, "initialVolume"),
+    };
+    Object.assign(source, next);
+    this.sources.set(cell, source);
     return cloneSource(source);
   }
 
@@ -590,7 +598,7 @@ function validateGeology(geology) {
 }
 
 function validateCell(cell) {
-  if (!Number.isInteger(cell) || cell < 0) {
+  if (!Number.isInteger(cell) || cell < 0 || cell > UINT32_MAX) {
     throw new RangeError(`cellule invalide: ${cell}`);
   }
 }
