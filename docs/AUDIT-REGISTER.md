@@ -289,3 +289,23 @@ ou entrées. Comparaisons intégrales des états, bilans binaires cinq métrique
 reprise après erreur ; corruptions re-signées refusées sans remplacement vivant.
 C6 ne devient pas une garantie exhaustive : correction ciblée validée par
 l’utilisateur, écritures mémoire externes et autres API hors frontières testées exclues.
+
+## M11H-1 — F1, travail en cours non validé
+
+Validation ciblée `ErosionState.validateSedimentFlows()` réutilisée par M3 et
+le checkpoint : apparent, solide, masse totale historique, masse du substratum,
+or fin/grossier. Références et sommes explicitement finies et non négatives.
+Aucun paquet M4 ajouté aux flux M3. Le contrôle checkpoint réutilise les totaux
+du validateur sédimentaire déjà exécuté.
+
+Les trois corruptions 2700→2800 kg, 1987,5→2087,5 kg et 0,75→0,375 m³ sont
+refusées aux quatre frontières, y compris après SHA recalculé ; holder vivant
+et cinq stocks inchangés. La masse historique est un instantané antérieur
+à l'inscription au ledger, pas une seconde dérivation physique indépendante
+du calcul des matériaux M3. Une corruption conjointe des références reste hors
+de cette preuve. F2/F3 ne sont pas corrigées.
+
+Non livrable en l'état : les fixtures d'apport sédimentaire externe doivent encore
+être remplacées par une production physique cohérente, sans exemption.
+M11A 67/67, historiques 93/93 et M10A 4/4 ; checkpoints 16/20 (3 nouveaux cas
+F1 réussis, 4 fixtures historiques refusées), C4 9/15. Pas de clôture F1.

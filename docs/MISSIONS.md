@@ -1287,3 +1287,20 @@ restauration. Relance requise : N1–N7, C1–C5, checkpoints M4, M10A, M11A str
 et historiques ; contrôle du diff et restauration du rapport généré.
 Base imposée : `ee7bd2210b6c2ace60200fc827500121623f04cf`. Contrat C5, tolérances,
 formules physiques, legacy, interface et format checkpoint V1 préservés.
+
+## GEO-02R / M11H-1 — Cohérence des flux M3 aux checkpoints
+
+Base : 4c42dd1b263891c18aec40be428616a1ebca9d3f. Plan : extraire une validation
+ciblée des flux cumulatifs, réutilisée par M3 et le checkpoint aux quatre frontières.
+Comparer volumes, masse historique, masse du substratum et deux classes d'or ;
+contrôler les références finies sans recompter les paquets M4. Tester corruption
+et restauration atomique, puis toutes les régressions et mesurer le surcoût Node.
+Protégés : F2/F3, physique, tolérances, legacy, interface et format V1.
+Aucun commit ni push avant validation humaine.
+
+État intermédiaire M11H-1 : validation extraite et raccordée ; 3 tests F1 ajoutés
+au harnais checkpoint, chacun aux 4 frontières, capture/corruption re-signée/
+restauration atomique/continuation. F1 détectée, mais adaptation des fixtures
+externes non achevée : checkpoints 16/20, C4 9/15. M11A strict 67/67,
+M10A 4/4, historiques 93/93. Cette version n'est pas prête pour validation
+ni publication. Aucun changement de tolérance, de physique ou de format V1.

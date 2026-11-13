@@ -146,7 +146,9 @@ function assertCheckpoint(c) {
       ledger.cell[d.sedimentIndex] === d.cell && ledger.period[d.sedimentIndex] === d.period &&
       ledger.origin[d.sedimentIndex] === 1, 'BrokenProvenance', 'contribution M6 sans sédiment primaire correspondant');
   }
-  requireState(ledger.validate().ok, 'InvalidNumericState', 'registre sédimentaire invalide');
+  const sedimentValidation = ledger.validate();
+  requireState(sedimentValidation.ok, 'InvalidNumericState', 'registre sédimentaire invalide');
+  requireState(e.validateSedimentFlows(sedimentValidation.totals).ok, 'ConservationMismatch', 'flux M3 incohérents');
   let packetIndex = 0;
   for (let i = 0; i < n; i++) {
     const r = ledger.record(i);

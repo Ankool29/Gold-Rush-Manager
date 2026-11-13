@@ -82,6 +82,36 @@ function memoryStore() {
     readCandidate:async(key)=>objects.get(key)?.slice(),
     compareAndSwapHead:async(expected,next)=>{if(head!==expected)return false;head=next;return true;}};
 }
+function f1Fixture(strata=false) {
+  const geology=new GeologyState({size:2,cellMeters:4,bedrockTop:[1000,990,980,970]});
+  if(strata)geology.addDeposit(0,{period:0,process:PROCESS.CHANNEL,litho:LITHO.GRAVEL,
+    thickness:1,porosity:.25,goldFine:1,goldCoarse:2});
+  const hydrology=new HydrologyState({geology,boundary:'closed',channelThreshold:1});
+  const erosion=new ErosionState({geology,hydrologyState:hydrology,erosionOptions:{baseDepth:1,
+    maxDepthPerPeriod:1/16,maxBedrockDepthPerPeriod:1/16,lateralFraction:0,referenceDischarge:16}});
+  const sediment=erosion.sediment,sedimentation=new SedimentationState({erosionState:erosion});
+  const gold=new GoldCycleState({geology,erosionState:erosion,sedimentationState:sedimentation});
+  erosion.erodePeriod({period:0});
+  return createCheckpointContext({geology,hydrology,erosion,sediment,sedimentation,gold},{phase:'afterM3',period:0});
+}
+for(const [strata,field,expected,value] of [[false,'mass',2700,2800],[true,'mass',1987.5,2087.5],
+  [true,'solidVolume',.75,.375]]) test(`F1 ${strata?'strate':'substratum'} ${field} quatre frontières`,async()=>{
+  for(const phase of ['afterM3','afterM6','afterIngestion','afterM4']) {
+    const c=f1Fixture(strata);while(c.phase!==phase)advanceCheckpoint(c);
+    const ledger=c.state.sediment;assert.equal(ledger[field][0],expected);
+    const capture=captureCheckpoint(c),before=physical(c),holder={current:c};
+    ledger[field][0]=value;assert.equal(c.state.erosion.validateSedimentFlows().ok,false);
+    assert.throws(()=>captureCheckpoint(c),e=>e.code==='ConservationMismatch');ledger[field][0]=expected;
+    const owner=capture.metadata.nodes.find(n=>n.type==='SedimentLedger');
+    const node=capture.metadata.nodes[owner.props.find(([k])=>k===field)[1].ref];
+    let at=0;for(const chunk of capture.chunks){if(node.offset>=at && node.offset+8<=at+chunk.length){
+      new DataView(chunk.buffer,chunk.byteOffset,chunk.byteLength).setFloat64(node.offset-at,value,true);break;}at+=chunk.length;}
+    const corrupt=await serializeCheckpoint(capture);
+    await assert.rejects(()=>restoreCheckpointInto(holder,corrupt),e=>e.code==='ConservationMismatch');
+    assert.equal(holder.current,c);assert.deepEqual(physical(c),before);
+    const restored=await restoreCheckpoint(await bytes(c));cycle(c,4);cycle(restored,4);equivalent(c,restored);
+  }
+});
 for(const phase of ['afterM3','afterM6','afterIngestion','afterM4']) test(`continuation ${phase}`,async()=>{
   const c=fixture();while(c.phase!==phase)advanceCheckpoint(c);
   const restored=await restoreCheckpoint(await bytes(c));equivalent(c,restored);

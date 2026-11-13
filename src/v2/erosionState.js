@@ -154,6 +154,49 @@ export class ErosionState {
     };
   }
 
+  // Cumulative production ledger, including already ingested entries. Transport
+  // stocks are deliberately excluded: they represent the same material again.
+  validateSedimentFlows(totals = this.sediment.totals()) {
+    const issues = [], b = this.geology.budgets;
+    const finite = (value, name) => {
+      if (!Number.isFinite(value) || value < 0) issues.push({type:"sedimentFlowReference",name,value});
+      return value;
+    };
+    const sum = (values, name) => finite(values.reduce((s,v)=>s+finite(v,name),0),name);
+    let lastPeriod = -1;
+    const masses = [];
+    for (const record of this.history) {
+      if (!Number.isInteger(record.period) || record.period < lastPeriod || record.period > this.currentPeriod) {
+        issues.push({type:"sedimentFlowHistory",period:record.period});
+      }
+      lastPeriod = record.period;
+      masses.push(record.removedMass);
+    }
+    const expected = {
+      bulkVolume:sum([b.sediment.erodedBulkVolume,b.bedrock.erodedBulkVolume],"bulkVolume"),
+      solidVolume:sum([b.sediment.erodedSolidVolume,b.bedrock.erodedSolidVolume],"solidVolume"),
+      mass:sum(masses,"removedMass"),
+      goldFine:sum([b.gold.erodedFine,b.gold.sourceReleasedFine],"goldFine"),
+      goldCoarse:sum([b.gold.erodedCoarse,b.gold.sourceReleasedCoarse],"goldCoarse"),
+    };
+    const compare = (name,value,reference,tolerance) => {
+      finite(value,name);finite(reference,name);
+      if (!Number.isFinite(value-reference) || Math.abs(value-reference)>tolerance)
+        issues.push({type:name,value,expected:reference});
+    };
+    for (const [key,name,tolerance] of [
+      ["bulkVolume","sedimentLedgerBulkVolume",TOLERANCE.volume],
+      ["solidVolume","sedimentLedgerSolidVolume",TOLERANCE.volume],
+      ["mass","sedimentLedgerMass",TOLERANCE.mass],
+      ["goldFine","sedimentLedgerGoldFine",TOLERANCE.gold],
+      ["goldCoarse","sedimentLedgerGoldCoarse",TOLERANCE.gold]]) {
+      compare(name,totals[key],expected[key],tolerance);
+    }
+    compare("sedimentLedgerBedrockMass",totals.byOrigin.find(r=>r.key===MATERIAL.BEDROCK)?.mass??0,
+      b.bedrock.erodedMass,TOLERANCE.mass);
+    return {ok:issues.length===0,issues,totals,expected};
+  }
+
   validate() {
     const issues = [];
     const geologyValidation = this.geology.validate();
@@ -177,56 +220,9 @@ export class ErosionState {
       );
     }
 
-    const totals = this.sediment.totals();
-    const expectedBulkVolume =
-      this.geology.budgets.sediment.erodedBulkVolume +
-      this.geology.budgets.bedrock.erodedBulkVolume;
-    if (
-      Math.abs(totals.bulkVolume - expectedBulkVolume) > TOLERANCE.volume
-    ) {
-      issues.push({
-        type: "sedimentLedgerBulkVolume",
-        value: totals.bulkVolume,
-        expected: expectedBulkVolume,
-      });
-    }
-
-    const expectedGoldFine =
-      this.geology.budgets.gold.erodedFine +
-      this.geology.budgets.gold.sourceReleasedFine;
-    if (Math.abs(totals.goldFine - expectedGoldFine) > TOLERANCE.gold) {
-      issues.push({
-        type: "sedimentLedgerGoldFine",
-        value: totals.goldFine,
-        expected: expectedGoldFine,
-      });
-    }
-
-    const expectedGoldCoarse =
-      this.geology.budgets.gold.erodedCoarse +
-      this.geology.budgets.gold.sourceReleasedCoarse;
-    if (Math.abs(totals.goldCoarse - expectedGoldCoarse) > TOLERANCE.gold) {
-      issues.push({
-        type: "sedimentLedgerGoldCoarse",
-        value: totals.goldCoarse,
-        expected: expectedGoldCoarse,
-      });
-    }
-
-    const bedrockTotals = totals.byOrigin.find(
-      (entry) => entry.key === MATERIAL.BEDROCK
-    );
-    const expectedBedrockMass = this.geology.budgets.bedrock.erodedMass;
-    if (
-      Math.abs((bedrockTotals?.mass ?? 0) - expectedBedrockMass) >
-      TOLERANCE.mass
-    ) {
-      issues.push({
-        type: "sedimentLedgerBedrockMass",
-        value: bedrockTotals?.mass ?? 0,
-        expected: expectedBedrockMass,
-      });
-    }
+    const flows = this.validateSedimentFlows(sedimentValidation.totals);
+    issues.push(...flows.issues);
+    const totals = flows.totals;
 
     return {
       ok: issues.length === 0,
