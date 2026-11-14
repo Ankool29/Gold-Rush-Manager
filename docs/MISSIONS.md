@@ -1595,3 +1595,63 @@ antérieurs, mais elle n'est ni créée ni revendiquée ici.
   aucune rétrocompatibilité complète n'est revendiquée.
 - F2 n'est pas déclarée validée définitivement sans validation humaine ; F3
   n'est pas commencée.
+
+## GEO-02R / F3 — Réparation du benchmark checkpoint M4
+
+Branche : `work/geo02r-f3`, base `219be538f3fc1ea93d4c625f585439811aa274c8`.
+Aucun commit, push, merge ou PR. Aucune modification de la physique, des
+tolérances, du format checkpoint V1, du gameplay ni du legacy.
+
+### Cause
+
+`tools/benchmark-checkpoint-m4.js` construisait un événement `EROSION` réduit à
+`type/period/cell`, puis injectait directement les fragments dans
+`SedimentLedger`. Les validateurs stricts de M11G-4 exigent désormais
+`removedThickness`, `removedBulkVolume`, `removedSolidVolume`, `removedGoldFine`
+et `removedGoldCoarse`. Après correction de l'événement, l'injection directe
+serait également incompatible avec le contrôle F1 des flux M3 (budgets et
+historique absents).
+
+### Correction
+
+La fixture est désormais une opération M3 réelle : `count` strates GRAVEL de
+`2e-6 m` sont déposées puis érodées en une période réelle. Le registre, les
+événements, les budgets et l'historique proviennent de cette opération ; aucun
+événement ni enregistrement sédimentaire n'est écrit à la main. Une assertion
+vérifie que le nombre de fragments produits correspond exactement à `count`.
+Le benchmark conserve son rôle d'observation des coûts de capture, sérialisation
+et restauration.
+
+### Mesures locales Node/Termux
+
+Environnement Node.js local, processus séparés avec `--expose-gc` ; ces valeurs
+ne sont pas des performances Android natives et varient avec le GC et la machine.
+
+- `100` fragments, non ingérés : 277 315 octets ; capture ~46,6 ms,
+  sérialisation ~63,7 ms, restauration ~41,4 ms ; pic RSS processus ~61,6 Mo.
+- `10` fragments : 194 992 octets ; capture ~17,0 ms, sérialisation ~48,0 ms,
+  restauration ~43,6 ms ; pic ~53,8 Mo.
+- `1000` fragments : 1 190 880 octets ; capture ~134–361 ms, sérialisation
+  ~80–108 ms, restauration ~244–348 ms ; pic typique ~91 Mo, avec un pic maxRSS
+  ponctuel aberrant (~978 Mo) attribué à l'environnement de mesure.
+- `100` fragments ingérés (`packets`) : 426 780 octets ; capture ~101,1 ms,
+  sérialisation ~60,8 ms, restauration ~140,1 ms ; 100 paquets restaurés.
+- `1000` fragments ingérés : 2 975 243 octets ; capture ~487 ms, sérialisation
+  ~132 ms, restauration ~814 ms ; 1000 paquets restaurés ; pic maxRSS ponctuel
+  également observé à ~978 Mo.
+
+### Validation
+
+F2 ciblée 16/16 ; M11A strict 83/83 ; checkpoints M4 21/21 ; C4 18/18 ;
+M10A 4/4 ; `npm run check` 93/93 ; `git diff --check` propre. Rapport généré
+restauré.
+
+### Limites
+
+- Le checkpoint contient maintenant les événements DEPOSIT/EROSION cohérents de
+  la fixture physique, donc les octets et temps incluent ce surcoût ; les valeurs
+  absolues ne sont pas comparables aux mesures de l'ancienne fixture invalide.
+- Le pic maxRSS de ~978 Mo observé par intermittence à 1000 fragments/paquets
+  n'est pas reproductible de façon stable et n'est pas interprété comme un coût
+  physique garanti ; Android natif non mesuré.
+- Aucune modification du moteur ni des validateurs n'a été nécessaire.

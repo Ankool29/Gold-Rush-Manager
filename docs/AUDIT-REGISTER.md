@@ -394,3 +394,17 @@ sans contributions est désormais refusé, faute de pouvoir distinguer un ancien
 
 Validation M11I-2 : F2 16/16, M11A strict 83/83, checkpoints M4 21/21, C4 18/18,
 M10A 4/4, historiques 93/93. Validation humaine requise ; F3 non commencée.
+
+## F3 — Benchmark checkpoint M4 hors schéma événementiel
+
+| ID | Priorité | Constat | Correction | Statut |
+|---|---|---|---|---|
+| F3 | P3 | Le benchmark construisait un événement `EROSION` sans `removedThickness`, volumes, masse ni classes d'or, puis injectait les fragments directement dans le registre. Échec `champ événement absent/invalide: removedThickness` et incompatibilité F1 après correction de l'événement. | Fixture M3 physique : dépôt de `count` strates GRAVEL puis érosion réelle, avec assertion du nombre de fragments. Aucun événement ni crédit écrit à la main. | Corrigé F3 ; tests et benchmarks locaux conformes, validation humaine requise. |
+
+Le benchmark reste une observation locale Node/Termux des coûts de capture,
+sérialisation et restauration, pas une mesure Android native. À 100 fragments
+non ingérés : 277 315 octets, capture ~46,6 ms, sérialisation ~63,7 ms,
+restauration ~41,4 ms. Les séries 10/1000 et les modes `packets` sont détaillées
+dans `docs/MISSIONS.md`. Le pic maxRSS ponctuel à ~978 Mo pour 1000 éléments
+n'est pas stable et reste une limite de mesure. Aucune physique, tolérance,
+format V1 ou gameplay modifié ; F1/F2 non rouverts.
