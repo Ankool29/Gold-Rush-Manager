@@ -328,3 +328,24 @@ numériques non physiquement produisibles restent explicitement synthétiques et
 ne construisent aucun checkpoint. Les tests d'intégration checkpoint utilisent
 des états physiquement cohérents. Les anomalies C1–C6 et F1 ne sont pas closes
 par cette mission ; validation humaine et audit scientifique requis.
+
+## M11H-4 — Régressions C4 permanentes
+
+Scénarios indépendants validés pendant l'audit M11H-3, ajoutés à
+`tests/regression-c4.js` sans modification de `src/` ni des validateurs :
+
+- fragments issus de strates réelles de `Number.MIN_VALUE`, `10^-320` et
+  `10^-11 m` ;
+- routage M4, capture, restauration et continuation sur deux périodes ;
+- dépôt partiel physique de `0,9236324676318529 m³` avec reliquat
+  `0,07636753236814708 m³` ;
+- conservation binaire exacte des cinq métriques, y compris la décomposition
+  de chaque paquet `remaining + deposited + exported = initial` ;
+- accessibilité des reliquats subnormaux après restauration.
+
+Les valeurs du dépôt partiel sont dérivées d'une géométrie réelle
+(`area=16`, topologie fermée, `referenceThickness=0,001`,
+`maxTravelSteps=1`) et contrôlées par `1 - capacité` ; elles ne sont pas
+posées indépendamment de la fixture. Aucune histoire M3 ni aucun budget
+aurifère n'est fabriqué. C4 strict : 18/18 ; checkpoints M4 : 21/21 ;
+M11A : 67/67 ; M10A : 4/4 ; historiques : 93/93.

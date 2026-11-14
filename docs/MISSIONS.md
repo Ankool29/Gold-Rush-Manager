@@ -1377,3 +1377,56 @@ F2/F3 restent hors périmètre.
   donnée de validation n'est recalculée depuis le matériau contrôlé.
 - Rapports générés restaurés ; aucun fichier temporaire livré. Arrêt pour
   validation humaine ; F1 n'est pas encore validée scientifiquement.
+
+## GEO-02R / M11H-4 — Pérennisation des régressions C4
+
+Base : `5116d72cab68a298a724ac41a2bf9ffc790cfdb6`, branche `work/m11h-1`.
+Aucun commit, push, merge ou PR. Aucun fichier `src/`, validateur, formule
+physique, tolérance, format checkpoint V1, gameplay ou legacy modifié.
+Objectif : transformer en tests permanents les scénarios indépendants validés
+pendant l'audit M11H-3.
+
+### Tests ajoutés à `tests/regression-c4.js`
+
+- **Fragments réels** : une fixture physique produit par M3 trois fragments
+  issus de strates réelles d'épaisseur `Number.MIN_VALUE`, `10^-320` et
+  `10^-11 m`, enterrées entre des donneurs érodés. Les volumes, masses, ors et
+  propriétés sont relus depuis les enregistrements M3, sans historique fabriqué.
+- **Routage, checkpoint et continuation** : les fragments sont routés par M4,
+  puis capturés/restaurés. La continuation est vérifiée sur deux périodes
+  supplémentaires, avec conservation binaire exacte des cinq métriques à chaque
+  étape.
+- **Dépôt partiel physique** : une strate GRAVEL réelle de volume `1 m³` est
+  déposée puis érodée. Avec `referenceThickness=0,001` et `maxTravelSteps=1`,
+  le dépôt M4 vaut exactement `0,9236324676318529 m³` et le reliquat
+  `0,07636753236814708 m³`. Le test vérifie aussi que la fraction déposée est
+  `1 - capacité` calculée depuis la géométrie et les options, au lieu de
+  seulement forcer la constante.
+- **Oracle binaire** : `inventory()`/`assertInventory()` recomptent les cinq
+  métriques avec des unités binaires exactes depuis les strates, le transport,
+  les sédiments non traités et les sources ; aucune référence n'est lue dans les
+  budgets ou l'historique M3.
+- **Reliquats subnormaux** : après restauration, les paquets issus des strates
+  `Number.MIN_VALUE` et `10^-320` restent accessibles avec leur reliquat exact ;
+  le fragment `10^-11 m` est déposé. La conservation par paquet est contrôlée
+  métrique par métrique.
+- **Deux périodes** : capture/restauration et continuation sont répétées après
+  chaque période, sans rejeu ni double traitement.
+
+### Validation
+
+- C4 : **18/18** (16 scénarios existants + 2 nouveaux scénarios permanents).
+- Checkpoints M4 : 21/21. M11A strict : 67/67. M10A : 4/4.
+- `npm run check` : 93/93. `git diff --check` : propre.
+- Rapport `audit/audit-report.json` restauré après génération.
+
+### Limites
+
+- Les valeurs exactes du dépôt partiel dépendent de la géométrie `area=16`,
+  de la topologie fermée et des options M4 indiquées ; elles sont vérifiées par
+  la capacité calculée, pas imposées indépendamment de la fixture.
+- Les reliquats subnormaux sont vérifiés au niveau du registre de transport
+  après restauration ; aucune nouvelle sémantique de dépôt subnormal n'est
+  introduite.
+- F1 n'est pas validée scientifiquement par cette mission ; elle pérennise
+  uniquement des régressions C4. Aucun commit ni push.

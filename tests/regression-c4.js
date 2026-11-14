@@ -113,6 +113,64 @@ function openBoundary(c){
  h.options.boundary='open';
  h.recompute({period:c.period,boundary:'open',force:true});
 }
+const M11H3_OPTIONS={referenceThickness:0.001,maxTravelSteps:1};
+const M11H3_THICKNESSES=[Number.MIN_VALUE,1e-320,1e-11];
+function multiThinFixture({area=16,boundary='closed'}={}){
+ const cover=0.1,geology=new GeologyState({size:2,cellMeters:Math.sqrt(area),
+  bedrockTop:[1000,999,998,997]});
+ for(const thickness of M11H3_THICKNESSES){
+  geology.addDeposit(0,{period:0,process:PROCESS.CHANNEL,litho:LITHO.GRAVEL,
+   thickness:cover,porosity:0,goldFine:0,goldCoarse:0});
+  geology.addDeposit(0,{period:0,process:PROCESS.CHANNEL,litho:LITHO.GRAVEL,
+   thickness,porosity:0,goldFine:Number.MIN_VALUE,goldCoarse:2*Number.MIN_VALUE});
+ }
+ geology.addDeposit(0,{period:0,process:PROCESS.CHANNEL,litho:LITHO.GRAVEL,
+  thickness:cover,porosity:0,goldFine:0,goldCoarse:0});
+ const hydrology=new HydrologyState({geology,boundary,channelThreshold:1});
+ const erosion=new ErosionState({geology,hydrologyState:hydrology,erosionOptions:{baseDepth:1,
+  maxDepthPerPeriod:4*cover,maxBedrockDepthPerPeriod:0,lateralFraction:0,
+  referenceDischarge:16}});
+ const sediment=erosion.sediment,sedimentation=new SedimentationState({erosionState:erosion});
+ const gold=new GoldCycleState({geology,erosionState:erosion,sedimentationState:sedimentation});
+ erosion.erodePeriod({period:0});
+ const records=Array.from({length:sediment.length},(_,i)=>sediment.record(i));
+ const targets=M11H3_THICKNESSES.map(thickness=>{
+  const target={thickness,bulkVolume:thickness*area,goldFine:Number.MIN_VALUE,
+   goldCoarse:2*Number.MIN_VALUE,subnormal:thickness<=1e-320};
+  assert.ok(records.some(r=>r.bulkVolume===target.bulkVolume&&
+   r.goldFine===target.goldFine&&r.goldCoarse===target.goldCoarse),
+   `fragment M3 issu de la strate ${thickness}`);
+  return target;
+ });
+ return {context:createCheckpointContext({geology,hydrology,erosion,sediment,
+  sedimentation,gold},{phase:'afterM3',period:0}),targets};
+}
+function routePeriod(c,options=M11H3_OPTIONS){
+ advanceCheckpoint(c);
+ advanceCheckpoint(c,options);
+ advanceCheckpoint(c);
+}
+function continuePeriod(c,options=M11H3_OPTIONS){
+ advanceCheckpoint(c,{baseDepth:0});
+ routePeriod(c,options);
+}
+function assertTargetsAccessible(c,targets){
+ const packets=c.state.sedimentation.transport.packets;
+ for(const target of targets){
+  const packet=packets.find(p=>p.initial.bulkVolume===target.bulkVolume);
+  assert.ok(packet,`paquet ${target.bulkVolume} accessible`);
+  for(const k of METRICS)assert.equal(
+   units(packet.remaining[k])+units(packet.deposited[k])+units(packet.exported[k]),
+   units(packet.initial[k]),`${target.bulkVolume}/${k}`);
+  if(target.subnormal){
+   assert.equal(packet.remaining.bulkVolume,target.bulkVolume,
+    `reliquat subnormal ${target.bulkVolume} conservé`);
+   assert.ok(packet.remaining.bulkVolume>0);
+  }else{
+   assert.ok(packet.deposited.bulkVolume>0,'fragment fin déposé');
+  }
+ }
+}
 function inventory(c){const s=c.state,out=Object.fromEntries(METRICS.map(k=>[k,0n]));
  const append=r=>{for(const k of METRICS)out[k]+=units(r[k]);};
  for(let cell=0;cell<s.geology.cellCount;cell++)for(const r of s.geology.strata.column(cell)){
@@ -308,6 +366,61 @@ test('chaîne réelle M3 → M6 → M4 avec fragment mince',async()=>{
 test('déterminisme des transactions et des reliquats',async()=>{
  const a=fixture(),b=fixture();for(let i=0;i<100;i++){add(a);add(b);}finish(a);finish(b);
  assert.deepEqual(captureCheckpoint(a),captureCheckpoint(b));
+});
+test('C4 fragments réels MIN/1e-320/1e-11 : routage, checkpoint et deux périodes',async()=>{
+ const {context:initial,targets}=multiThinFixture({area:16});
+ let c=initial;const before=inventory(c);
+ assertInventory(c,before);
+ routePeriod(c);
+ assertInventory(c,before);assertTargetsAccessible(c,targets);
+ let restored=await roundtrip(c);
+ assertInventory(restored,before);
+ assert.deepEqual(captureCheckpoint(restored),captureCheckpoint(c));
+ assertTargetsAccessible(restored,targets);
+ c=restored;
+ for(let period=1;period<=2;period++){
+  continuePeriod(c);
+  assertInventory(c,before);assertTargetsAccessible(c,targets);
+  restored=await roundtrip(c);
+  assertInventory(restored,before);
+  assert.deepEqual(captureCheckpoint(restored),captureCheckpoint(c));
+  assertTargetsAccessible(restored,targets);
+  c=restored;
+ }
+});
+test('C4 dépôt partiel physique 0,9236324676318529 / 0,07636753236814708',async()=>{
+ const c=fixture({area:16});
+ add(c,{bulkVolume:1,solidVolume:1,mass:2650,goldFine:1,goldCoarse:2});
+ const before=inventory(c);
+ advanceCheckpoint(c);
+ advanceCheckpoint(c,M11H3_OPTIONS);
+ const capacity=computeTransportCapacity({hydrology:c.state.sedimentation.prepared.before.hydrology,
+  cell:0,grainClass:GRAIN_CLASS.GRAVEL,options:M11H3_OPTIONS}).capacity;
+ advanceCheckpoint(c);
+ const packet=c.state.sedimentation.transport.get(0);
+ assert.equal(packet.initial.bulkVolume,1);
+ assert.equal(packet.deposited.bulkVolume,0.9236324676318529);
+ assert.equal(packet.remaining.bulkVolume,0.07636753236814708);
+ assert.equal(packet.deposited.bulkVolume,1-capacity,
+  'fraction déposée dérivée de la capacité de la géométrie');
+ assert.equal(packet.status,TRANSPORT_STATUS.IN_TRANSIT);
+ assertInventory(c,before);
+ let restored=await roundtrip(c);
+ let restoredPacket=restored.state.sedimentation.transport.get(0);
+ assert.equal(restoredPacket.deposited.bulkVolume,0.9236324676318529);
+ assert.equal(restoredPacket.remaining.bulkVolume,0.07636753236814708);
+ assertInventory(restored,before);
+ let current=restored;
+ for(let period=1;period<=2;period++){
+  continuePeriod(current);
+  assertInventory(current,before);
+  const p=current.state.sedimentation.transport.get(0);
+  assert.ok(p.remaining.bulkVolume>0,'reliquat accessible après continuation');
+  restored=await roundtrip(current);
+  assertInventory(restored,before);
+  assert.deepEqual(captureCheckpoint(restored),captureCheckpoint(current));
+  current=restored;
+ }
 });
 let failures=0;
 for(const{name,run}of cases){try{await run();console.log(`PASS C4 ${name}`);}catch(e){failures++;console.error(`FAIL C4 ${name}`,e.stack);}}
