@@ -1034,17 +1034,17 @@ test('C5-checkpoints — détails, continuation et erreur',[],async()=>{
       assert.equal(represented,sedimentGold);
     }
   }
-  // Additive compatibility: historical events without details remain readable;
-  // continuing must not replay them or invent their missing provenance.
+  // M11I-2: V1 cannot distinguish a genuine pre-C5 event from a modern event
+  // whose provenance was removed. The normal validation/checkpoint path now
+  // refuses missing contributions instead of inventing a legacy mode.
   const legacy=c5Context();advanceCheckpoint(legacy);
   for(const e of legacy.state.geology.events.events)
     if(e.type===EVENT_TYPE.GOLD_RELEASE)delete e.contributions;
-  const old=captureCheckpoint(legacy);
-  const compatible=await restoreCheckpoint(await serializeCheckpoint(old));
-  const oldIds=compatible.state.geology.events.all().filter(e=>e.type===EVENT_TYPE.GOLD_RELEASE).map(e=>e.id);
-  for(let i=0;i<4;i++)advanceCheckpoint(compatible);
-  for(const id of oldIds)assert.equal(compatible.state.geology.events.get(id).contributions,undefined);
-  assert.equal(compatible.state.geology.events.all().filter(e=>oldIds.includes(e.id)).length,oldIds.length);
+  const legacyValidation=legacy.state.gold.validate();
+  assert.equal(legacyValidation.ok,false);
+  assert.ok(legacyValidation.releaseTrace.issues.some(i=>i.reason==='missingContributions'));
+  assert.throws(()=>captureCheckpoint(legacy),e=>
+    ['ConservationMismatch','InvalidNumericState'].includes(e.code));
   const c=c5Context(),saved=await serializeCheckpoint(captureCheckpoint(c));
   c.state.geology.events.add=()=>{throw new Error('injected');};
   assert.throws(()=>advanceCheckpoint(c),/injected/);assert.throws(()=>captureCheckpoint(c));

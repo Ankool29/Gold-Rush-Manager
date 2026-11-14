@@ -112,6 +112,13 @@ function corruptCapture(c, variant) {
     const ref=nodes.length;nodes.push(copy);array.props.push([String(array.length++),{ref}]);
     map.entries.push([{number:offset},{ref}]);access(prop(log,'nextId').number,id+1);
   }
+  if(variant==='no-contributions'){
+    event.props=event.props.filter(([k])=>k!=='contributions');
+  }
+  if(variant==='empty-contributions'){
+    const ref=nodes.length;nodes.push({type:'Array',length:0,props:[]});
+    prop(event,'contributions').ref=ref;
+  }
   if(variant==='missing'){
     array.props=array.props.filter(([,v])=>v.ref!==eventRef).map(([,v],i)=>[String(i),v]);array.length--;
     map.entries=map.entries.filter(([,v])=>v.ref!==eventRef);
@@ -180,16 +187,74 @@ export function registerF2Tests(test) {
     for(let i=0;i<12;i++){advanceCheckpoint(c);advanceCheckpoint(restored);oracle(c);oracle(restored);}
     assert.deepEqual(captureCheckpoint(c),captureCheckpoint(restored));
   });
-  test('F2-ancien — validation réduite explicite sans contribution inventée',[],async()=>{
-    const c=fixture();advanceCheckpoint(c);const event=releases(c)[0];delete event.contributions;
-    const result=c.state.gold.validateReleaseTrace();assert.equal(result.ok,true);assert.equal(result.complete,false);
-    assert.deepEqual(result.reducedEventIds,[event.id]);
-    const restored=await restoreCheckpoint(await saved(c));assert.equal(releases(restored)[0].contributions,undefined);
-    for(let i=0;i<4;i++)advanceCheckpoint(restored);
-    assert.equal(releases(restored)[0].contributions,undefined);assert.ok(releases(restored)[1].contributions.length>0);
-    restored.state.geology.events.events.push({...releases(restored)[0],id:restored.state.geology.events.nextId++});
-    const orphan=restored.state.geology.events.events.at(-1);restored.state.geology.events.byId.set(orphan.id,orphan);
-    assert.equal(restored.state.gold.validateReleaseTrace().ok,false);
+  test('F2-sans-contributions — refus explicite, aucun mode legacy implicite',[],async()=>{
+    for(const phase of ['afterM6','afterIngestion','afterM4','afterM3']){
+      const c=fixture();advanceCheckpoint(c);while(c.phase!==phase)advanceCheckpoint(c);
+      const before=await saved(c);
+      const live=await restoreCheckpoint(before);
+      const event=releases(live)[0];delete event.contributions;
+      const result=live.state.gold.validateReleaseTrace();
+      assert.equal(result.ok,false);assert.equal(result.complete,false);
+      assert.deepEqual(result.reducedEventIds,[event.id]);
+      assert.ok(result.issues.some(i=>i.reason==='missingContributions'));
+      assert.throws(()=>captureCheckpoint(live),e=>['ConservationMismatch','InvalidNumericState'].includes(e.code));
+      const holder={current:c},bytes=await serializeCheckpoint(corruptCapture(c,'no-contributions'));
+      const detached=await deserializeCheckpoint(bytes);
+      assert.equal(detached.state.gold.validateReleaseTrace().ok,false);
+      await assert.rejects(()=>restoreCheckpointInto(holder,bytes),e=>
+        ['ConservationMismatch','InvalidNumericState'].includes(e.code));
+      assert.equal(holder.current,c);
+      assert.deepEqual(await saved(c),before);
+      assert.ok(c.state.gold.validate().ok);
+    }
+  });
+  test('F2-contributions-vides — refus explicite',[],async()=>{
+    for(const phase of ['afterM6','afterM3']){
+      const c=fixture();advanceCheckpoint(c);while(c.phase!==phase)advanceCheckpoint(c);
+      const before=await saved(c);
+      const live=await restoreCheckpoint(before);
+      releases(live)[0].contributions=[];
+      assert.equal(live.state.gold.validateReleaseTrace().ok,false);
+      assert.throws(()=>captureCheckpoint(live),e=>['ConservationMismatch','InvalidNumericState'].includes(e.code));
+      const holder={current:c},bytes=await serializeCheckpoint(corruptCapture(c,'empty-contributions'));
+      const detached=await deserializeCheckpoint(bytes);
+      assert.equal(detached.state.gold.validateReleaseTrace().ok,false);
+      await assert.rejects(()=>restoreCheckpointInto(holder,bytes),e=>
+        ['ConservationMismatch','InvalidNumericState'].includes(e.code));
+      assert.equal(holder.current,c);
+      assert.deepEqual(await saved(c),before);
+    }
+  });
+  test('F2-réaffectation — contributions supprimées puis or redistribué même cellule',[],()=>{
+    const c=fixture(),s=c.state;
+    s.erosion.erodePeriod({period:1});
+    s.gold.releaseSources({period:1});
+    const context=createCheckpointContext(s,{phase:'afterM6',period:1});
+    const event=releases(context)[0];
+    assert.equal(event.contributions.length,2);
+    const indices=[];
+    for(let i=0;i<s.sediment.length;i++)if(s.sediment.origin[i]===MATERIAL.BEDROCK&&
+      (s.sediment.goldFine[i]>0||s.sediment.goldCoarse[i]>0))indices.push(i);
+    assert.equal(indices.length,2);
+    assert.equal(new Set(indices.map(i=>s.sediment.cell[i])).size,1);
+    delete event.contributions;
+    const fine=indices.reduce((n,i)=>n+s.sediment.goldFine[i],0);
+    const coarse=indices.reduce((n,i)=>n+s.sediment.goldCoarse[i],0);
+    s.sediment.goldFine[indices[0]]=fine;s.sediment.goldCoarse[indices[0]]=coarse;
+    s.sediment.goldFine[indices[1]]=0;s.sediment.goldCoarse[indices[1]]=0;
+    const result=s.gold.validateReleaseTrace();
+    assert.equal(result.ok,false);
+    assert.ok(result.issues.some(i=>i.reason==='missingContributions'));
+    assert.throws(()=>captureCheckpoint(context),e=>['ConservationMismatch','InvalidNumericState'].includes(e.code));
+  });
+  test('F2-sans-transfert — appels vides et quantités subnormales valides',[],()=>{
+    const c=fixture();advanceCheckpoint(c);const events=releases(c).length;
+    const empty=c.state.gold.releaseSources({period:0});
+    assert.deepEqual([empty.primaryFine,empty.primaryCoarse],[0,0]);
+    assert.equal(releases(c).length,events);assert.ok(c.state.gold.validate().ok);
+    const z=fixture({sources:[{cell:0,thickness:1,goldFine:Number.MIN_VALUE,goldCoarse:1}]});
+    advanceCheckpoint(z);assert.ok(z.state.gold.validate().ok);
+    assert.ok(releases(z)[0].contributions.length>0);
   });
   test('F2-arrondis — budgets par crédit et cumuls par appel distincts',[],async()=>{
     const c=fixture({sources:[{cell:0,thickness:1/16,goldFine:1e16,goldCoarse:0}]});

@@ -1474,16 +1474,16 @@ F1 reste clôturée dans son périmètre ; F3 n'est pas traitée.
 ### Compatibilité historique et limites
 
 `validateReleaseTrace()` et `validate().releaseTrace` exposent `ok`, `complete`,
-`reducedEventIds` et `issues`. Un événement historique dont `contributions` est
-absent conserve les contrôles de propriétaire, plage, cellules et résumés
-physiques, mais entraîne `complete:false`. Aucun détail n'est inventé ; un
-champ présent mais vide/invalide n'est pas assimilé à un ancien événement.
+`reducedEventIds` et `issues`. La politique M11I-1 d'acceptation réduite d'un
+événement sans `contributions` est remplacée par M11I-2 : un tel événement est
+désormais refusé (`missingContributions`). Un champ présent mais vide/invalide
+reste refusé et n'est pas assimilé à un ancien événement.
 
 Un appel positif sans événement est désormais refusé, y compris une éventuelle
 omission pré-C5 : V1 ne permet pas de la distinguer d'une suppression récente.
-V1 ne permet pas non plus de dater la suppression du champ `contributions` ; un
-événement devenu sans détails ne peut donc bénéficier que d'une validation
-réduite explicite. Le format binaire et les anciens champs ne changent pas.
+V1 ne permet pas non plus de dater la suppression du champ `contributions` ;
+M11I-2 refuse donc cette validation réduite sur le chemin normal. Le format
+binaire et les anciens champs ne changent pas.
 
 La cohérence est croisée entre références persistées, pas authentifiée contre
 une falsification coordonnée. M3 initialise l'or primaire à zéro, M6 le crédite
@@ -1532,3 +1532,66 @@ réalisées ; des checkpoints fréquents sur un historique long resteront coûte
 
 Livraison : six fichiers de mission (deux sources, deux tests, deux documents).
 Correction F2 soumise à validation humaine ; aucune fusion ni publication.
+
+## GEO-02R / M11I-2 — Fermeture du contournement `complete:false`
+
+Base : `6276ff5de3b26f5c2d1e6177443cad8b8af192d9`, branche `work/m11i-1`.
+Aucun commit, push, merge ou PR. Aucun transfert physique, tolérance générale,
+format checkpoint V1, gameplay ni legacy modifié. F3 reste hors périmètre.
+
+### Politique de validation
+
+- Tout événement `GOLD_RELEASE` présent doit porter des `contributions`
+  vérifiables. Le champ absent produit désormais l'issue
+  `missingContributions` : `validateReleaseTrace().ok` et
+  `GoldCycleState.validate().ok` sont faux, et capture/restauration refusent.
+- `complete:false` et `reducedEventIds` restent exposés comme diagnostic, mais
+  ne constituent plus un mode d'acceptation. Aucun marqueur legacy n'est créé.
+- Un champ `contributions` présent mais vide ou invalide reste refusé par les
+  contrôles existants (`payload`/structure).
+- Les appels M6 sans transfert restent légitimes : aucun événement n'est exigé.
+- Les compensations C2 signées, les quantités nulles/subnormales, les classes
+  d'or séparées et les appels multi-sources restent couverts sans modification.
+
+### Régressions ajoutées
+
+- `F2-sans-contributions` : suppression sur un événement moderne, aux quatre
+  frontières, validation live et capture re-signée avec SHA recalculé ; refus
+  sans mutation du holder.
+- `F2-contributions-vides` : tableau vide refusé en validation et en restauration.
+- `F2-réaffectation` : suppression des contributions puis redistribution de l'or
+  entre deux crédits primaires de même cellule ; validation et capture refusées.
+- `F2-sans-transfert` : appels M6 vides acceptés, quantités subnormales valides.
+- Les cinq corruptions initiales F2 et les scénarios appels/périodes/sources/C2
+  restent exécutés sans affaiblissement d'assertion.
+
+### Compatibilité historique
+
+V1 ne contient aucun marqueur permettant de distinguer un événement réellement
+antérieur à C5 d'un événement moderne dont les contributions ont été supprimées.
+La politique normale refuse donc tout `GOLD_RELEASE` sans contributions,
+y compris dans un checkpoint ancien. Les fixtures qui simulaient une
+compatibilité par suppression (`F2-ancien`, bloc legacy de `C5-checkpoints`)
+ont été requalifiées en tests de refus ; aucun état historique réel n'est
+présent dans le dépôt pour démontrer une rétrocompatibilité. Une migration
+legacy explicite serait nécessaire pour lire d'éventuels checkpoints externes
+antérieurs, mais elle n'est ni créée ni revendiquée ici.
+
+### Validation
+
+- F2 : **16/16** (13 existants + 3 nouvelles régressions ; `F2-sans-contributions`
+  remplace l'ancienne attente d'acceptation réduite).
+- M11A strict : **83/83**. Checkpoints M4 : **21/21**. C4 : **18/18**.
+  M10A : **4/4**. `npm run check` : **93/93**.
+- `git diff --check` : propre. Rapport généré restauré.
+
+### Limites
+
+- La suppression coordonnée de toutes les références persistées reste
+  indiscernable d'un historique cohérent ; la validation croise les références,
+  elle ne les authentifie pas.
+- Le rapprochement des stocks source conserve sa tolérance numérique bornée.
+- Les checkpoints V1 historiques sans contributions sont désormais refusés ;
+  aucune rétrocompatibilité complète n'est revendiquée.
+- F2 n'est pas déclarée validée définitivement sans validation humaine ; F3
+  n'est pas commencée.

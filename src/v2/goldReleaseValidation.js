@@ -19,8 +19,9 @@ function binary(value, view) {
 
 // V1 retains the production ledger and every M6 call. This cross-check detects
 // corruption of one reference, not coordinated falsification of all references.
-// Legacy events without contributions keep their history/range/summary checks;
-// missing events for positive calls are refused even for pre-C5 checkpoints.
+// A GOLD_RELEASE without contributions is refused: V1 cannot distinguish a
+// genuine pre-C5 event from a modern event whose provenance was removed, so no
+// implicit legacy mode is available on the normal validation/checkpoint path.
 export function validateGoldReleaseTrace(gold) {
   const issues = [], reducedEventIds = [];
   const fail = (reason, detail = {}) => issues.push({ type: 'goldReleaseTrace', reason, ...detail });
@@ -82,8 +83,10 @@ export function validateGoldReleaseTrace(gold) {
       try { validateEvent(event, { log, cellCount: gold.geology.cellCount, legacy: true }); }
       catch (error) { fail('payload', { id: event.id, message: error.message }); }
       reduced = event.contributions === undefined;
-      if (reduced) reducedEventIds.push(event.id);
-      else if (Array.isArray(event.contributions)) for (const d of event.contributions) {
+      if (reduced) {
+        reducedEventIds.push(event.id);
+        fail('missingContributions', { id: event.id });
+      } else if (Array.isArray(event.contributions)) for (const d of event.contributions) {
         if (!d || !uint(d.sedimentIndex) || d.sedimentIndex < record.fromIndex ||
             d.sedimentIndex >= record.toIndex) {
           fail('contributionRange', { id: event.id }); continue;

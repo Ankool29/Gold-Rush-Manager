@@ -355,16 +355,17 @@ M11A : 67/67 ; M10A : 4/4 ; historiques : 93/93.
 
 | ID | Priorité | Constat | Correction | Statut |
 |---|---|---|---|---|
-| F2 | P2 | Un second GOLD_RELEASE sous un nouvel identifiant, une suppression ou une altération peuvent passer capture/restauration V1 ; SHA recalculé accepté. Exemple : débit fin/grossier de 1/2 g, journal à 2/4 g, stocks inchangés. | Validation croisée des propriétaires M6, plages, unicité des index, crédits primaires et classes d'or, résumés/budgets/stocks. | Implémentée M11I-1 ; tests locaux conformes, validation humaine requise. |
+| F2 | P2 | Un second GOLD_RELEASE sous un nouvel identifiant, une suppression ou une altération peuvent passer capture/restauration V1 ; SHA recalculé accepté. Exemple : débit fin/grossier de 1/2 g, journal à 2/4 g, stocks inchangés. Contournement complémentaire : suppression de `contributions` acceptée en mode `complete:false`, permettant une réaffectation entre crédits primaires. | Validation croisée des propriétaires M6, plages, unicité des index, crédits primaires et classes d'or, résumés/budgets/stocks. M11I-2 exige les contributions sur le chemin normal et refuse les événements sans contributions. | Corrigé M11I-2 ; tests locaux conformes, validation humaine requise. |
 
 Validation ciblée dans `src/v2/goldReleaseValidation.js`, appelée par
 `GoldCycleState.validateReleaseTrace()` et `validate()` ; les checkpoints utilisent
 ce dernier appel existant. Aucun changement de physique, de tolérance générale
 ou de format V1. Pas de scan ajouté aux transferts élémentaires.
 
-Les événements sans contributions sont acceptés uniquement avec un résultat
-explicitement réduit (`complete:false`, liste `reducedEventIds`), sans fabriquer
-leurs détails. Les événements manquants pour un appel positif sont refusés.
+Depuis M11I-2, les événements sans contributions sont refusés sur le chemin
+normal de validation et de checkpoint. `complete:false` et `reducedEventIds`
+restent des diagnostics, pas une acceptation. Les événements manquants pour un
+appel positif restent refusés.
 Les références entièrement falsifiées ensemble restent indiscernables d'un autre
 historique cohérent ; les résumés Number ne constituent pas une preuve exacte
 indépendante des stocks. Voir le contrat et la borne d'arrondi dans M11I-1,
@@ -375,3 +376,21 @@ restauration avec SHA valide), M11A strict 80/80, checkpoints 21/21, C4 18/18,
 M10A 4/4, historiques 93/93. Les refus préservent l'état vivant complet. Premier
 passage historique 88/93 : faux refus de concentration corrigés dans le nouveau
 validateur, sans modifier les assertions. Aucune clôture automatique de F2.
+
+
+## M11I-2 — Fermeture du contournement `complete:false`
+
+Le mode réduit implicitement accordé aux événements sans `contributions` est
+supprimé du chemin normal. La validation produit `missingContributions`, rend
+`GoldCycleState.validate()` faux, et capture/restauration refusent l'état, y
+compris avec SHA recalculé. Aucun marqueur legacy fictif n'est introduit.
+
+Régressions ajoutées : suppression aux quatre frontières, contributions vides,
+réaffectation d'or entre deux crédits primaires de même cellule, appels M6 vides
+et quantités subnormales valides. Les cinq corruptions initiales restent
+couvertes. La compatibilité historique V1 n'est pas démontrée : un checkpoint
+sans contributions est désormais refusé, faute de pouvoir distinguer un ancien
+événement d'une suppression récente.
+
+Validation M11I-2 : F2 16/16, M11A strict 83/83, checkpoints M4 21/21, C4 18/18,
+M10A 4/4, historiques 93/93. Validation humaine requise ; F3 non commencée.
