@@ -10,69 +10,108 @@ const bits=new DataView(new ArrayBuffer(8));
 function units(x){assert.ok(Number.isFinite(x)&&x>=0);bits.setFloat64(0,x);
  const b=bits.getBigUint64(0),e=Number((b>>52n)&2047n);
  return ((b&((1n<<52n)-1n))|(e?1n<<52n:0n))<<BigInt(e?e-1:0);}
-function fixture({boundary='closed',size=1,area=16}={}){
- const geology=new GeologyState({size,cellMeters:Math.sqrt(area),bedrockTop:Array.from({length:size*size},(_,i)=>1000-i)});
- const hydrology=new HydrologyState({geology,boundary});
+const DEFAULT_AREA=5e-5;
+function fixture({boundary='closed',size=2,area=DEFAULT_AREA}={}){
+ const geology=new GeologyState({size,cellMeters:Math.sqrt(area),
+  bedrockTop:Array.from({length:size*size},(_,i)=>1000-i)});
+ const hydrology=new HydrologyState({geology,boundary,channelThreshold:1});
  const erosion=new ErosionState({geology,hydrologyState:hydrology});
  const sediment=erosion.sediment,sedimentation=new SedimentationState({erosionState:erosion});
  const gold=new GoldCycleState({geology,erosionState:erosion,sedimentationState:sedimentation});
  erosion.erodePeriod({period:0,baseDepth:0});
  return createCheckpointContext({geology,hydrology,erosion,sediment,sedimentation,gold},{phase:'afterM3',period:0});
 }
-function creditM3(c,r){
- const erosion=c.state.erosion,history={period:r.period,removedMass:r.mass};
- erosion.history.push(history);erosion.current={...(erosion.current??{}),record:history};
+function syncM4Baseline(s){
+ const b=s.sedimentation.baseline;
+ b.sediment.depositedBulkVolume=s.geology.budgets.sediment.depositedBulkVolume;
+ b.sediment.depositedSolidVolume=s.geology.budgets.sediment.depositedSolidVolume;
+ b.gold.depositedFine=s.geology.budgets.gold.depositedFine;
+ b.gold.depositedCoarse=s.geology.budgets.gold.depositedCoarse;
 }
-function pushProduced(c,r){
- c.state.sediment.push(r);c.state.gold.initialAlluvial.fine+=r.goldFine;
- c.state.gold.initialAlluvial.coarse+=r.goldCoarse;creditM3(c,r);return r;
-}
+// Physical M3 production: a GRAVEL stratum is deposited then fully eroded by
+// the normal M3 path. Origin, lithology, grain class, volumes, mass and gold
+// are read back from that operation; nothing is credited manually.
 function add(c,values={}){
  const s=c.state,cell=values.cell??0,area=s.geology.cellArea;
- const base={eventId:null,period:c.period,cell,origin:MATERIAL.SEDIMENT,process:PROCESS.CHANNEL,
+ const requested={eventId:null,period:c.period,cell,origin:MATERIAL.SEDIMENT,process:PROCESS.CHANNEL,
   litho:LITHO.GRAVEL,grainClass:GRAIN_CLASS.GRAVEL,mechanism:EROSION_MECHANISM.VERTICAL,partial:false,
   bulkVolume:1e-10,solidVolume:1e-10,mass:2.65e-7,goldFine:5e-5,goldCoarse:5e-5,...values};
- const thickness=base.bulkVolume/area;
- const representable=base.bulkVolume>TOLERANCE.volume && thickness>TOLERANCE.thickness;
- // Equal solid/bulk (or no solid) is produced from bedrock: this leaves the
- // sediment deposit budget untouched for the M4 single-credit assertion.
- if (representable && (base.solidVolume===base.bulkVolume || base.solidVolume===0)) {
-  const eroded=s.geology.erodeBedrock(cell,thickness,{period:c.period});
-  s.geology.budgets.gold.sourceReleasedFine+=base.goldFine;
-  s.geology.budgets.gold.sourceReleasedCoarse+=base.goldCoarse;
-  return pushProduced(c,{eventId:eroded.erosionEventId,period:c.period,cell,origin:MATERIAL.BEDROCK,
-   process:PROCESS.ROCK,litho:LITHO.BEDROCK,grainClass:GRAIN_CLASS.ROCK,
-   mechanism:EROSION_MECHANISM.VERTICAL,partial:true,bulkVolume:eroded.removedBulkVolume,
-   solidVolume:eroded.removedSolidVolume,mass:eroded.removedMass,
-   goldFine:base.goldFine,goldCoarse:base.goldCoarse});
+ if(METRICS.every(k=>requested[k]===0)){
+  const event=s.geology.events.add({type:EVENT_TYPE.UNCONFORMITY,period:c.period,cell});
+  const zero={...requested,eventId:event.id};
+  s.sediment.push(zero);
+  return zero;
  }
- // A porous deposited stratum keeps the requested bulk/solid relation.
- if (representable && base.solidVolume>0 && base.solidVolume<base.bulkVolume) {
-  const porosity=1-base.solidVolume/base.bulkVolume;
-  s.geology.addDeposit(cell,{period:c.period,process:PROCESS.CHANNEL,litho:LITHO.GRAVEL,
-   thickness,porosity,goldFine:base.goldFine,goldCoarse:base.goldCoarse});
-  const baseline=s.sedimentation.baseline;
-  baseline.sediment.depositedBulkVolume=s.geology.budgets.sediment.depositedBulkVolume;
-  baseline.sediment.depositedSolidVolume=s.geology.budgets.sediment.depositedSolidVolume;
-  baseline.gold.depositedFine=s.geology.budgets.gold.depositedFine;
-  baseline.gold.depositedCoarse=s.geology.budgets.gold.depositedCoarse;
-  const eroded=s.geology.erode(cell,thickness,{period:c.period,recordUnconformity:true});
-  const removed=eroded.removedStrata[0];
-  if(removed&&eroded.removedStrata.length===1){
-   const properties=MATERIAL_PROPERTIES[removed.litho],bulkVolume=removed.thickness*area;
-   const solidVolume=bulkVolume*(1-removed.porosity);
-   return pushProduced(c,{eventId:eroded.erosionEventId,period:c.period,cell,origin:MATERIAL.SEDIMENT,
-    process:removed.process,litho:removed.litho,grainClass:properties.grainClass,
-    mechanism:EROSION_MECHANISM.VERTICAL,partial:removed.partial,bulkVolume,solidVolume,
-    mass:solidVolume*properties.grainDensity,goldFine:removed.goldFine,goldCoarse:removed.goldCoarse});
-  }
- }
- // Subnormal or deliberately inconsistent input keeps its exact metrics; only
- // its gold is credited to the source-release ledger (no fake volume budget).
- const event=s.geology.events.add({type:EVENT_TYPE.UNCONFORMITY,period:c.period,cell});
- s.geology.budgets.gold.sourceReleasedFine+=base.goldFine;
- s.geology.budgets.gold.sourceReleasedCoarse+=base.goldCoarse;
- return pushProduced(c,{...base,eventId:event.id});
+ const thickness=requested.bulkVolume/area;
+ if(!(thickness>TOLERANCE.thickness))
+  throw new RangeError('fixture non représentable par M3 : utiliser la section unitaire explicite');
+ const porosity=1-requested.solidVolume/requested.bulkVolume;
+ if(!(porosity>=0&&porosity<=1)) throw new RangeError('porosité physique impossible');
+ const density=MATERIAL_PROPERTIES[requested.litho].grainDensity;
+ if(Math.abs(requested.solidVolume*density-requested.mass)>Math.max(1e-15,Math.abs(requested.mass)*1e-6))
+  throw new RangeError('masse incompatible avec le volume solide et la lithologie');
+ s.geology.addDeposit(cell,{period:c.period,process:PROCESS.CHANNEL,litho:LITHO.GRAVEL,
+  thickness,porosity,goldFine:requested.goldFine,goldCoarse:requested.goldCoarse});
+ s.gold.initialAlluvial.fine+=requested.goldFine;
+ s.gold.initialAlluvial.coarse+=requested.goldCoarse;
+ syncM4Baseline(s);
+ s.erosion.erodePeriod({period:c.period,baseDepth:1,maxDepthPerPeriod:thickness,
+  maxBedrockDepthPerPeriod:0,lateralFraction:0,referenceDischarge:16});
+ const produced=s.sediment.record(s.sediment.length-1);
+ assert.equal(produced.origin,requested.origin,'origine M3 préservée');
+ assert.equal(produced.litho,requested.litho,'lithologie M3 préservée');
+ assert.equal(produced.grainClass,requested.grainClass,'granulométrie M3 préservée');
+ assert.equal(produced.bulkVolume,requested.bulkVolume,'volume apparent M3 préservé');
+ assert.ok(Math.abs(produced.solidVolume-requested.solidVolume)<=
+  Math.max(1e-30,Math.abs(requested.solidVolume)*1e-6),'volume solide M3 préservé');
+ assert.ok(Math.abs(produced.mass-requested.mass)<=
+  Math.max(1e-15,Math.abs(requested.mass)*1e-6),'masse M3 préservée');
+ return produced;
+}
+// Physical subnormal target: a thin stratum is buried between two donor strata
+// and removed by the same real M3 erosion. The donors are part of the scenario.
+function thinFixture({boundary='closed',cell=0,thin=Number.MIN_VALUE,area=1}={}){
+ const cover=0.1;
+ const geology=new GeologyState({size:2,cellMeters:Math.sqrt(area),
+  bedrockTop:[1000,999,998,997]});
+ geology.addDeposit(cell,{period:0,process:PROCESS.CHANNEL,litho:LITHO.GRAVEL,
+  thickness:cover,porosity:0,goldFine:0,goldCoarse:0});
+ geology.addDeposit(cell,{period:0,process:PROCESS.CHANNEL,litho:LITHO.GRAVEL,
+  thickness:thin,porosity:0,goldFine:Number.MIN_VALUE,goldCoarse:2*Number.MIN_VALUE});
+ geology.addDeposit(cell,{period:0,process:PROCESS.CHANNEL,litho:LITHO.GRAVEL,
+  thickness:cover,porosity:0,goldFine:0,goldCoarse:0});
+ const hydrology=new HydrologyState({geology,boundary,channelThreshold:1});
+ const erosion=new ErosionState({geology,hydrologyState:hydrology,erosionOptions:{baseDepth:1,
+  maxDepthPerPeriod:2*cover,maxBedrockDepthPerPeriod:0,lateralFraction:0,referenceDischarge:16}});
+ const sediment=erosion.sediment,sedimentation=new SedimentationState({erosionState:erosion});
+ const gold=new GoldCycleState({geology,erosionState:erosion,sedimentationState:sedimentation});
+ erosion.erodePeriod({period:0});
+ const records=Array.from({length:sediment.length},(_,i)=>sediment.record(i));
+ const target=records.find(r=>r.bulkVolume>0&&r.bulkVolume<1e-9);
+ assert.ok(target,'enregistrement subnormal M3 produit');
+ return {context:createCheckpointContext({geology,hydrology,erosion,sediment,
+  sedimentation,gold},{phase:'afterM3',period:0}),target,records};
+}
+// Explicitly synthetic unit input: never credited to M3 budgets or history and
+// never used to build an integration checkpoint.
+function pushSynthetic(c,values={}){
+ const s=c.state,event=s.geology.events.add({type:EVENT_TYPE.UNCONFORMITY,
+  period:c.period,cell:values.cell??0});
+ const r={eventId:event.id,period:c.period,cell:0,origin:MATERIAL.SEDIMENT,process:PROCESS.CHANNEL,
+  litho:LITHO.GRAVEL,grainClass:GRAIN_CLASS.GRAVEL,mechanism:EROSION_MECHANISM.VERTICAL,partial:false,
+  bulkVolume:1e-10,solidVolume:1e-10,mass:2.65e-7,goldFine:5e-5,goldCoarse:5e-5,...values};
+ s.sediment.push(r);
+ return r;
+}
+function finishUnit(c){
+ const s=c.state.sedimentation;
+ s.preparePeriod({period:c.period});
+ s.depositPeriod();
+}
+function openBoundary(c){
+ const h=c.state.hydrology;
+ h.options.boundary='open';
+ h.recompute({period:c.period,boundary:'open',force:true});
 }
 function inventory(c){const s=c.state,out=Object.fromEntries(METRICS.map(k=>[k,0n]));
  const append=r=>{for(const k of METRICS)out[k]+=units(r[k]);};
@@ -98,23 +137,31 @@ function finish(c){advanceCheckpoint(c);advanceCheckpoint(c);advanceCheckpoint(c
 
 test('reçus exécutés : un seul crédit direct ou via SedimentationState',()=>{
  for(const direct of [true,false]){
-  const c=fixture(),s=c.state;add(c,{bulkVolume:1,solidVolume:1,mass:2650,goldFine:1,goldCoarse:2});
-  const before=inventory(c),original=s.geology.addDeposit.bind(s.geology);let calls=0;
+  const c=fixture({area:16}),s=c.state;add(c,{bulkVolume:1,solidVolume:1,mass:2650,goldFine:1,goldCoarse:2});
+  const before=inventory(c),depositedBefore=s.geology.budgets.sediment.depositedBulkVolume,
+   eventsBefore=s.geology.events.length,original=s.geology.addDeposit.bind(s.geology);let calls=0;
   s.geology.addDeposit=(...args)=>{calls++;return original(...args);};
   let receipts;
   if(direct){advanceCheckpoint(c);advanceCheckpoint(c);
    receipts=routeSediment({geology:s.geology,hydrology:s.sedimentation.prepared.before.hydrology,
     transport:s.sedimentation.transport,period:0}).deposits;
   }else{finish(c);receipts=s.sedimentation.current.deposits;}
-  assert.equal(calls,1,'aucune seconde application par le consommateur');
-  assert.equal(receipts.length,1);assert.equal(s.geology.totals().strataCount,1);
-  assert.equal(s.geology.budgets.sediment.depositedBulkVolume,1);
+  assert.ok(receipts.length>0);
+  assert.equal(calls,receipts.length,'un crédit géologique par reçu, aucun second passage');
+  assert.equal(s.geology.budgets.sediment.depositedBulkVolume-depositedBefore,1,
+   'le routage physique peut déposer en plusieurs sous-volumes, une seule fois');
   assert.equal(s.geology.totals().goldFine,1);assert.equal(s.geology.totals().goldCoarse,2);
-  const record=s.geology.strata.column(0)[0],receipt=receipts[0];
-  assert.equal(receipt.eventId,record.eventId,'reçu lié à la strate déjà créditée');
-  assert.equal(s.geology.events.get(receipt.eventId).type,EVENT_TYPE.DEPOSIT);
-  assert.equal(s.geology.events.all().filter(e=>e.type===EVENT_TYPE.DEPOSIT).length,1);
-  assert.equal(s.sedimentation.transport.get(0).depositEventIds.length,1);
+  const strata=Array.from({length:s.geology.cellCount},(_,cell)=>s.geology.strata.column(cell))
+   .flat(),receiptIds=new Set(receipts.map(r=>r.eventId));
+  assert.equal(receiptIds.size,receipts.length,'reçus physiquement distincts');
+  for(const receipt of receipts){
+   const record=strata.find(r=>r.eventId===receipt.eventId);
+   assert.ok(record,'reçu lié à la strate déjà créditée');
+   assert.equal(s.geology.events.get(receipt.eventId).type,EVENT_TYPE.DEPOSIT);
+  }
+  assert.equal(s.geology.events.all().slice(eventsBefore)
+   .filter(e=>e.type===EVENT_TYPE.DEPOSIT).length,receipts.length);
+  assert.equal(s.sedimentation.transport.get(0).depositEventIds.length,receipts.length);
   assertInventory(c,before);
  }
 });
@@ -128,41 +175,60 @@ test('un et cent petits fragments, origine distincte',async()=>{for(const count 
  const r=await roundtrip(c);assertInventory(r,before);
  for(let i=0;i<8;i++)advanceCheckpoint(r,i%4===0?{baseDepth:0}:{});assertInventory(r,before);
 }});
-test('frontières des cinq seuils, sans suppression',()=>{for(const metric of METRICS){
+test('frontières des cinq seuils, sans suppression (unitaire synthétique)',()=>{for(const metric of METRICS){
  const tol=metric==='mass'?TOLERANCE.mass:metric.startsWith('gold')?TOLERANCE.gold:TOLERANCE.volume;
  for(const factor of [0.5,1,1+Number.EPSILON]){const c=fixture();const values=Object.fromEntries(METRICS.map(k=>[k,0]));
  values.bulkVolume=1e-10;values[metric]=tol*factor;
  if(metric==='solidVolume')values.bulkVolume=values.solidVolume;
- add(c,values);const before=inventory(c);finish(c);assertInventory(c,before);assert.equal(c.state.sedimentation.transport.length,1);}
+ pushSynthetic(c,values);const before=inventory(c);finishUnit(c);assertInventory(c,before);
+ assert.equal(c.state.sedimentation.transport.length,1);}
 }});
-test('dépôt impossible, sous-normaux, reprise et absence de faux dépôt',async()=>{
- const c=fixture();add(c,{bulkVolume:Number.MIN_VALUE,solidVolume:Number.MIN_VALUE,mass:Number.MIN_VALUE,
- goldFine:Number.MIN_VALUE,goldCoarse:2*Number.MIN_VALUE});const before=inventory(c);
- advanceCheckpoint(c);advanceCheckpoint(c);const r=await roundtrip(c);advanceCheckpoint(c);advanceCheckpoint(r);
- assertInventory(c,before);assertInventory(r,before);assert.equal(c.state.sedimentation.current.deposits.length,0);
+test('dépôt impossible, sous-normaux, reprise (unitaire synthétique)',()=>{
+ const c=fixture({area:16});pushSynthetic(c,{bulkVolume:Number.MIN_VALUE,solidVolume:Number.MIN_VALUE,
+  mass:Number.MIN_VALUE*2650,goldFine:Number.MIN_VALUE,goldCoarse:2*Number.MIN_VALUE});
+ const before=inventory(c);finishUnit(c);assertInventory(c,before);
+ assert.equal(c.state.sedimentation.current.deposits.length,0);
  const p=c.state.sedimentation.transport.get(0);assert.deepEqual(p.remaining,p.initial);
- assert.equal(p.status,TRANSPORT_STATUS.IN_TRANSIT);await roundtrip(c);
+ assert.equal(p.status,TRANSPORT_STATUS.IN_TRANSIT);
 });
-test('dépôt réel sous-normal représentable',async()=>{
- const c=fixture({area:1});add(c,{bulkVolume:Number.MIN_VALUE,solidVolume:Number.MIN_VALUE,
- mass:Number.MIN_VALUE*2650,goldFine:Number.MIN_VALUE,goldCoarse:2*Number.MIN_VALUE});
- const before=inventory(c);finish(c);assertInventory(c,before);
- assert.equal(c.state.sedimentation.current.deposits.length,1);assert.equal(c.state.geology.strata.column(0)[0].thickness,Number.MIN_VALUE);
+test('dépôt impossible, checkpoint physique avec routage bloqué',async()=>{
+ const c=fixture({area:16});add(c,{bulkVolume:1,solidVolume:1,mass:2650,goldFine:1,goldCoarse:2});
+ c.state.sedimentation.options.maxTravelSteps=1;const before=inventory(c);finish(c);
+ assertInventory(c,before);assert.ok(c.state.sedimentation.transport.packets.length>0);
+ assert.ok(c.state.sedimentation.transport.packets.every(p=>
+  p.status===TRANSPORT_STATUS.IN_TRANSIT&&p.deposited.bulkVolume===0));
  await roundtrip(c);
 });
-test('dépôt partiel, porosité Float32 et crédits réels',async()=>{
- const c=fixture();add(c,{bulkVolume:0.0005,solidVolume:0.0003,mass:0.0003*2650,goldFine:0.01,goldCoarse:0.005});
- const before=inventory(c);finish(c);assertInventory(c,before);const p=c.state.sedimentation.transport.get(0);
- assert.ok(p.deposited.bulkVolume>0&&p.remaining.bulkVolume>0);assert.ok(p.deposited.mass>0&&p.remaining.mass>0);
- const r=await roundtrip(c);assertInventory(r,before);for(let i=0;i<4;i++)advanceCheckpoint(r,i===0?{baseDepth:0}:{});
- assertInventory(r,before);
+test('dépôt réel sous-normal représentable (unitaire synthétique)',()=>{
+ // Physical M3 production necessarily raises deposit budgets, which masks the
+ // subnormal increment; this deposit-representability case stays a unit test.
+ const c=fixture({area:1});pushSynthetic(c,{bulkVolume:Number.MIN_VALUE,solidVolume:Number.MIN_VALUE,
+  mass:Number.MIN_VALUE*2650,goldFine:Number.MIN_VALUE,goldCoarse:2*Number.MIN_VALUE});
+ const before=inventory(c);finishUnit(c);assertInventory(c,before);
+ assert.ok(c.state.sedimentation.current.deposits.length>0);
+ assert.ok(Array.from({length:c.state.geology.cellCount},(_,cell)=>
+  c.state.geology.strata.column(cell)).flat().some(s=>s.thickness===Number.MIN_VALUE));
+});
+test('dépôt partiel, porosité Float32 et crédits réels (unitaire synthétique)',()=>{
+ const c=fixture({size:1,area:16});pushSynthetic(c,{bulkVolume:0.0005,solidVolume:0.0003,
+  mass:0.0003*2650,goldFine:0.01,goldCoarse:0.005});
+ const before=inventory(c);finishUnit(c);assertInventory(c,before);const p=c.state.sedimentation.transport.get(0);
+ assert.ok(p.deposited.bulkVolume>0&&p.remaining.bulkVolume>0);
+ assert.ok(p.deposited.mass>0&&p.remaining.mass>0);
 });
 test('exports petits et sous-normaux, événements',async()=>{
- for(const tiny of [false,true]){const c=fixture({boundary:'open'});add(c,tiny?{bulkVolume:Number.MIN_VALUE,
- solidVolume:Number.MIN_VALUE,mass:Number.MIN_VALUE,goldFine:Number.MIN_VALUE,goldCoarse:Number.MIN_VALUE}:{});
- const before=inventory(c);finish(c);assertInventory(c,before);const p=c.state.sedimentation.transport.get(0);
+ const small=fixture();add(small);openBoundary(small);
+ let before=inventory(small);finish(small);assertInventory(small,before);
+ let p=small.state.sedimentation.transport.get(0);
  assert.deepEqual(p.exported,p.initial);assert.equal(p.status,TRANSPORT_STATUS.EXPORTED);
- assert.ok(c.state.geology.events.get(p.exportEventId));await roundtrip(c);}
+ assert.ok(small.state.geology.events.get(p.exportEventId));await roundtrip(small);
+ const {context:tiny,target}=thinFixture({area:1,boundary:'closed'});
+ openBoundary(tiny);
+ before=inventory(tiny);finish(tiny);assertInventory(tiny,before);
+ p=tiny.state.sedimentation.transport.packets.find(p=>p.initial.bulkVolume===target.bulkVolume);
+ assert.ok(p,'paquet subnormal exporté');assert.deepEqual(p.exported,p.initial);
+ assert.equal(p.status,TRANSPORT_STATUS.EXPORTED);
+ assert.ok(tiny.state.geology.events.get(p.exportEventId));await roundtrip(tiny);
 });
 test('capacité partielle : reliquat non exporté au-delà de la capacité',()=>{
  const c=fixture({size:2,area:1}),r=add(c,{bulkVolume:1,solidVolume:1,mass:2650,goldFine:1,goldCoarse:2});
@@ -212,25 +278,31 @@ test('erreur après crédit : rollback physique et reprise sans replay',async()=
  advanceCheckpoint(holder.current);assertInventory(holder.current,before);
 });
 test('erreur après événement export : aucun faux crédit ni événement',()=>{
- const c=fixture({boundary:'open'});add(c);advanceCheckpoint(c);advanceCheckpoint(c);
+ const c=fixture();add(c);openBoundary(c);
+ advanceCheckpoint(c);advanceCheckpoint(c);
  const expected=inventory(c),events=c.state.geology.events,original=events.add.bind(events),count=events.length;
  events.add=(...args)=>{original(...args);throw Error('export injecté');};
  assert.throws(()=>advanceCheckpoint(c),/export injecté/);assertInventory(c,expected);assert.equal(events.length,count);
  const p=c.state.sedimentation.transport.get(0);assert.deepEqual(p.remaining,p.initial);assert.equal(p.exportEventId,null);
 });
 test('chaîne réelle M3 → M6 → M4 avec fragment mince',async()=>{
- const c=fixture({size:2}),s=c.state;
+ const geology=new GeologyState({size:2,cellMeters:4,bedrockTop:[1000,990,980,970]});
  for(const [thickness,goldFine,goldCoarse]of [[.01,0,0],[1e-11,5e-5,5e-5],[.01,0,0]])
-  s.geology.addDeposit(0,{period:0,process:PROCESS.CHANNEL,litho:LITHO.GRAVEL,thickness,porosity:.3,goldFine,goldCoarse});
- s.gold.initialAlluvial={fine:5e-5,coarse:5e-5};
- s.sedimentation.baseline={sediment:{depositedBulkVolume:s.geology.budgets.sediment.depositedBulkVolume,
-   depositedSolidVolume:s.geology.budgets.sediment.depositedSolidVolume},
-   gold:{depositedFine:5e-5,depositedCoarse:5e-5}};
- s.hydrology.options.channelThreshold=1;
- s.erosion.erodePeriod({period:1,baseDepth:0.1,maxDepthPerPeriod:0.02,maxBedrockDepthPerPeriod:0,lateralFraction:0});
- c.period=1;
- assert.ok(Array.from({length:s.sediment.length},(_,i)=>s.sediment.record(i)).some(r=>r.bulkVolume<1e-9&&r.goldFine>0));
- const before=inventory(c);finish(c);assertInventory(c,before);assert.equal(s.sedimentation.transport.length,s.sediment.length);
+  geology.addDeposit(0,{period:0,process:PROCESS.CHANNEL,litho:LITHO.GRAVEL,
+   thickness,porosity:.3,goldFine,goldCoarse});
+ const hydrology=new HydrologyState({geology,boundary:'closed',channelThreshold:1});
+ const erosion=new ErosionState({geology,hydrologyState:hydrology,erosionOptions:{baseDepth:.1,
+  maxDepthPerPeriod:.02,maxBedrockDepthPerPeriod:0,lateralFraction:0}});
+ const sediment=erosion.sediment,sedimentation=new SedimentationState({erosionState:erosion});
+ const gold=new GoldCycleState({geology,erosionState:erosion,sedimentationState:sedimentation});
+ erosion.erodePeriod({period:0});
+ const c=createCheckpointContext({geology,hydrology,erosion,sediment,sedimentation,gold},
+  {phase:'afterM3',period:0});
+ assert.equal(gold.initialAlluvial.fine,5e-5);
+ assert.equal(sedimentation.baseline.sediment.depositedBulkVolume,
+  geology.budgets.sediment.depositedBulkVolume);
+ assert.ok(Array.from({length:sediment.length},(_,i)=>sediment.record(i)).some(r=>r.bulkVolume<1e-9&&r.goldFine>0));
+ const before=inventory(c);finish(c);assertInventory(c,before);assert.equal(sedimentation.transport.length,sediment.length);
  const restored=await roundtrip(c);assertInventory(restored,before);
 });
 test('déterminisme des transactions et des reliquats',async()=>{

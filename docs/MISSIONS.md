@@ -1304,3 +1304,76 @@ restauration atomique/continuation. F1 détectée, mais adaptation des fixtures
 externes non achevée : checkpoints 16/20, C4 9/15. M11A strict 67/67,
 M10A 4/4, historiques 93/93. Cette version n'est pas prête pour validation
 ni publication. Aucun changement de tolérance, de physique ou de format V1.
+
+## GEO-02R / M11H-1B — Réparation des fixtures F1
+
+Base : `5092fd0e3b11b41b74ab081260ad2940afae6a6a`. Les fixtures
+`tests/checkpoint-m4.js` et `tests/regression-c4.js` ont été adaptées pour
+restituer des budgets, historiques et métriques cohérents avec la validation F1.
+Commit publié pour audit : `bfc92b539ed210db28f75ebf7123025e82ec0fe1`
+(`GEO-02R M11H-1B - Réparation des fixtures F1`). Aucun validateur, aucune
+tolérance et aucun fichier source modifié. Validation : checkpoints 20/20,
+C4 15/15, F1 3/3, M11A 67/67, M10A 4/4, historiques 93/93.
+
+Cet état a été refusé par l'audit M11H-2 : certaines fixtures fabriquaient leurs
+références (masse historique issue du matériau contrôlé, incréments artificiels
+de `sourceReleased`, remplacement de propriétés). Il n'a pas été fusionné.
+
+## GEO-02R / M11H-1C — Fixtures physiques après audit H2
+
+Base : `bfc92b539ed210db28f75ebf7123025e82ec0fe1`, branche `work/m11h-1`.
+Aucun commit, push, merge ou PR. Aucun fichier de `src/`, validateur F1,
+formule physique, tolérance, format checkpoint V1, gameplay ou legacy modifié.
+F2/F3 restent hors périmètre.
+
+### Inventaire et corrections
+
+- **Intégration checkpoint** : `record()` et `creditM3()` fabriquaient
+  l'historique M3 depuis `material.mass`. Ils sont supprimés. Les fixtures
+  utilisent maintenant `ErosionState.erodePeriod()` sur des strates réelles :
+  dépôt GRAVEL puis érosion complète, ou strate mince enterrée entre deux
+  donneurs pour les subnormaux. L'historique, les budgets et le registre
+  proviennent de l'opération M3.
+- **Or primaire** : plus aucun incrément manuel de `sourceReleasedFine` ou
+  `sourceReleasedCoarse`. Le scénario C2 crée une source réelle et effectue deux
+  `GoldCycleState.releaseSources()` sur deux érosions réelles de bedrock
+  (volumes `1e12` puis `1,53` m³, support source `2e12`) ; événements,
+  contributions, budgets, stock restant et compensation sont cohérents.
+- **Propriétés** : les productions physiques conservent origine sédiment,
+  lithologie GRAVEL, granulométrie GRAVEL, volume apparent, volume solide,
+  masse (volume solide × 2650) et or fin/grossier. Aucun remplacement gravier
+  → roche. Aucun critère `TOLERANCE.volume` ne décide de la représentabilité.
+- **H2-01** : régression négative ajoutée. Un fragment `solidVolume = 1e-10 m³`
+  avec `mass = 100 kg` (masse physique attendue `2,65e-7 kg`) et sans production
+  M3 est injecté. L'historique M3 reste inchangé et `captureCheckpoint()` le
+  refuse avec `ConservationMismatch`.
+- **Séparation unitaire/intégration** : les cas subnormaux et les frontières
+  M4 qui ne peuvent pas être produits par M3 sont explicitement marqués
+  « unitaire synthétique » dans `tests/regression-c4.js` et ne créent aucun
+  checkpoint. Les cas d'intégration utilisent uniquement des états physiques.
+- **C4** : production M3 réelle pour les fragments représentables (cellule de
+  `5e-5 m²` pour que `1e-10 m³` reste une strate érodable), recalcul du baseline
+  M4 après production pré-M4, dépôt multi-reçus accepté et vérifié sans second
+  crédit, chaîne M3→M6→M4 reconstruite avec `initialAlluvial` et baseline
+  dérivés de la géologie.
+
+### Couverture et limites
+
+- Checkpoints M4 : **21/21** (20 scénarios existants + régression négative H2-01).
+- C4 : **16/16** (15 existants + un scénario physique de routage bloqué ;
+  quatre scénarios — frontières des seuils, dépôt impossible, dépôt réel
+  sous-normal et dépôt partiel — déplacés en tests unitaires explicites).
+- F1 : 3/3 aux quatre frontières. M11A strict : 67/67. M10A : 4/4.
+  `npm run check` : 93/93. `git diff --check` : propre.
+- Limite subnormale : une production M3 physique comporte des donneurs et
+  incrémente les budgets de dépôt ; l'incrément subnormal peut alors ne plus être
+  représentable dans ces budgets. Les tests « dépôt impossible » et « dépôt réel
+  sous-normal » restent donc unitaires et synthétiques, sans historique M3.
+- Limite de seuils : les valeurs exactes `TOLERANCE.volume/mass/gold` avec
+  volumes incohérents ne sont pas physiquement produisibles ; leur couverture
+  reste unitaire et explicite.
+- Le scénario C2 utilise une géométrie et un support source importants mais
+  finis, uniquement pour provoquer une compensation négative réelle ; aucune
+  donnée de validation n'est recalculée depuis le matériau contrôlé.
+- Rapports générés restaurés ; aucun fichier temporaire livré. Arrêt pour
+  validation humaine ; F1 n'est pas encore validée scientifiquement.

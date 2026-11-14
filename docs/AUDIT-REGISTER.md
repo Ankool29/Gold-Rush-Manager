@@ -309,3 +309,22 @@ Non livrable en l'état : les fixtures d'apport sédimentaire externe doivent en
 être remplacées par une production physique cohérente, sans exemption.
 M11A 67/67, historiques 93/93 et M10A 4/4 ; checkpoints 16/20 (3 nouveaux cas
 F1 réussis, 4 fixtures historiques refusées), C4 9/15. Pas de clôture F1.
+
+## M11H-2 — Audit des fixtures F1 et correction M11H-1C
+
+L'audit indépendant M11H-2 a confirmé les contrôles F1 du moteur mais refusé les
+fixtures du commit `bfc92b5` : références fabriquées depuis les données
+contrôlées, provenance aurifère fictive et propriétés remplacées. La branche
+`work/m11h-1` n'est pas fusionnée.
+
+| ID | Constat | Correction M11H-1C | Tests |
+|---|---|---|---|
+| H2-01 | `removedMass` créé directement depuis `material.mass` pour faire accepter un fragment ; masse non issue d'une opération M3. | Suppression de `creditM3()`/`record()` synthétiques. Les états d'intégration proviennent de `ErosionState.erodePeriod()` sur des strates réelles. Régression négative : `solidVolume=1e-10 m³`, masse injectée `100 kg`, masse physique attendue `2,65e-7 kg`, aucune production M3 ; `captureCheckpoint()` refuse en `ConservationMismatch` sans modifier l'historique. | Checkpoint M4 `H2-01 masse injectée sans production M3 refusée` ; F1 3/3 |
+| H2-02 | Incréments artificiels de `sourceReleasedFine/Coarse` ; provenance aurifère fictive. | Aucun incrément manuel. Le scénario C2 crée une source réelle et appelle deux fois `releaseSources()` sur deux érosions réelles de bedrock ; source, transfert, budgets, contributions et événements sont concordants. | Checkpoint M4 `compensation C2 et continuation des sources` ; C5/M11A 67/67 |
+| H2-03 | Remplacement silencieux de propriétés (gravier → roche, masse recalculée) et critère `TOLERANCE.volume` de représentabilité. | Les fixtures conservent origine, lithologie, granulométrie, volumes, masse et or ; la production M3 est vérifiée propriété par propriété. Aucun critère de tolérance ne décide de la représentabilité. | Checkpoints M4 21/21 ; C4 16/16 |
+
+Séparation retenue : les tests unitaires de transport/reliquats et les seuils
+numériques non physiquement produisibles restent explicitement synthétiques et
+ne construisent aucun checkpoint. Les tests d'intégration checkpoint utilisent
+des états physiquement cohérents. Les anomalies C1–C6 et F1 ne sont pas closes
+par cette mission ; validation humaine et audit scientifique requis.
