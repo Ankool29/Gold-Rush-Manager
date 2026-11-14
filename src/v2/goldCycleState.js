@@ -1,4 +1,5 @@
 import { checkNumericTotals } from "./numericValidation.js";
+import { validateGoldReleaseTrace } from "./goldReleaseValidation.js";
 import {
   EVENT_TYPE,
   GOLD_CYCLE_DEFAULTS,
@@ -371,6 +372,10 @@ export class GoldCycleState {
     };
   }
 
+  validateReleaseTrace() {
+    return validateGoldReleaseTrace(this);
+  }
+
   validate({ samples = null } = {}) {
     const issues = [];
     const geologyValidation = this.geology.validate();
@@ -418,6 +423,8 @@ export class GoldCycleState {
       );
     }
 
+    const releaseTrace = this.validateReleaseTrace();
+    issues.push(...releaseTrace.issues);
     const inventory = this.inventory();
     checkNumericTotals(inventory, issues, "inventory");
     for (const key of ["initialAlluvial", "primary", "reworked", "concentrated"]) {
@@ -464,6 +471,7 @@ export class GoldCycleState {
       issues,
       geology: geologyValidation,
       sources: sourceValidation,
+      releaseTrace,
       inventory,
     };
   }

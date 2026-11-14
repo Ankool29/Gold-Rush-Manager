@@ -349,3 +349,29 @@ Les valeurs du dépôt partiel sont dérivées d'une géométrie réelle
 posées indépendamment de la fixture. Aucune histoire M3 ni aucun budget
 aurifère n'est fabriqué. C4 strict : 18/18 ; checkpoints M4 : 21/21 ;
 M11A : 67/67 ; M10A : 4/4 ; historiques : 93/93.
+
+
+## M11I-1 — F2 : cohérence de la traçabilité GOLD_RELEASE
+
+| ID | Priorité | Constat | Correction | Statut |
+|---|---|---|---|---|
+| F2 | P2 | Un second GOLD_RELEASE sous un nouvel identifiant, une suppression ou une altération peuvent passer capture/restauration V1 ; SHA recalculé accepté. Exemple : débit fin/grossier de 1/2 g, journal à 2/4 g, stocks inchangés. | Validation croisée des propriétaires M6, plages, unicité des index, crédits primaires et classes d'or, résumés/budgets/stocks. | Implémentée M11I-1 ; tests locaux conformes, validation humaine requise. |
+
+Validation ciblée dans `src/v2/goldReleaseValidation.js`, appelée par
+`GoldCycleState.validateReleaseTrace()` et `validate()` ; les checkpoints utilisent
+ce dernier appel existant. Aucun changement de physique, de tolérance générale
+ou de format V1. Pas de scan ajouté aux transferts élémentaires.
+
+Les événements sans contributions sont acceptés uniquement avec un résultat
+explicitement réduit (`complete:false`, liste `reducedEventIds`), sans fabriquer
+leurs détails. Les événements manquants pour un appel positif sont refusés.
+Les références entièrement falsifiées ensemble restent indiscernables d'un autre
+historique cohérent ; les résumés Number ne constituent pas une preuve exacte
+indépendante des stocks. Voir le contrat et la borne d'arrondi dans M11I-1,
+`docs/MISSIONS.md`. F1 reste clôturée dans son périmètre ; F3 hors mission.
+
+Validation M11I-1 : F2 13/13 (20 combinaisons corruption/frontière, capture et
+restauration avec SHA valide), M11A strict 80/80, checkpoints 21/21, C4 18/18,
+M10A 4/4, historiques 93/93. Les refus préservent l'état vivant complet. Premier
+passage historique 88/93 : faux refus de concentration corrigés dans le nouveau
+validateur, sans modifier les assertions. Aucune clôture automatique de F2.

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { registerF2Tests } from './regression-f2.js';
 import {
   EROSION_MECHANISM, EVENT_TYPE, GRAIN_CLASS, GeologyState, GoldCycleState,
   LITHO, MATERIAL, MATERIAL_PROPERTIES, PROCESS, SedimentLedger,
@@ -1496,11 +1497,12 @@ test('N7-concentration — rollback stocks/journal/cumuls/historique',[],()=>{
   }
 });
 
+registerF2Tests(test);
 let known = 0, passed = 0, errors = 0, unexpectedPasses = 0;
 const selected = cases.filter(({ name }) => !filter || name.toLowerCase().includes(filter));
 if (!selected.length) throw new Error("aucun scénario sélectionné");
 for (const { name, expectedFailures, run } of selected) {
-  const mustPass = name.startsWith("C1-") || name.startsWith("C2-") || name.startsWith("C3-") || name.startsWith("C5-") || /^N[1-7]-/.test(name) || expectedConformant.has(name.split(" — ")[0]);
+  const mustPass = name.startsWith("F2-") || name.startsWith("C1-") || name.startsWith("C2-") || name.startsWith("C3-") || name.startsWith("C5-") || /^N[1-7]-/.test(name) || expectedConformant.has(name.split(" — ")[0]);
   try {
     await run();
     passed++;

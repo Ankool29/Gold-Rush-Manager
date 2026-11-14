@@ -1430,3 +1430,105 @@ pendant l'audit M11H-3.
   introduite.
 - F1 n'est pas validée scientifiquement par cette mission ; elle pérennise
   uniquement des régressions C4. Aucun commit ni push.
+
+
+## GEO-02R / M11I-1 — Traçabilité GOLD_RELEASE F2
+
+Base : `f0b1da32fb6bea962c3406b3e399985a5f834e1f`, branche `work/m11i-1`.
+Agent : Codex. Statut : implémentation et validation locale, sans commit ni push.
+
+### Plan et périmètre
+
+Rapprocher journal, historique des appels M6, registre primaire et stocks sources.
+Extraire une validation ciblée réutilisée par `GoldCycleState.validate()` ; le
+checkpoint la reçoit par son appel existant à ce validateur, sans double scan
+supplémentaire ni modification de la sérialisation. Ajouter les régressions au
+harnais M11A existant. Préserver les transferts physiques, les tolérances, les
+compensations C2, le rollback C5, le legacy, le gameplay et le format V1.
+F1 reste clôturée dans son périmètre ; F3 n'est pas traitée.
+
+### Contrat de validation
+
+- Chaque GOLD_RELEASE appartient à un seul appel M6, avec période et plage
+  `[fromIndex,toIndex)` cohérentes. Les appels d'une même période et les plages
+  vides restent légitimes ; les plages traitées ne se chevauchent pas.
+- Un appel positif porte exactement un événement ; un appel sans transfert
+  n'en porte aucun. Un événement orphelin, manquant ou partagé est refusé.
+- Une contribution moderne correspond exactement aux deux crédits d'un
+  enregistrement primaire, à son index et à sa provenance. Un index ne peut
+  apparaître dans plusieurs événements. Aucun seuil d'existence ou d'unicité.
+- Les résumés par appel, le cumul `primary` et les budgets sont recalculés dans
+  leurs ordres respectifs d'addition Number : contributions pour les budgets,
+  résumés d'appels pour `primary`. Ils ne sont pas comparés exactement entre eux
+  lorsque leurs regroupements diffèrent.
+- Les crédits primaires sont sommés exactement en unités binaires par source.
+  Le rapprochement avec les stocks sources utilise la tolérance aurifère
+  existante et une enveloppe arithmétique explicite : une ULP par débit représenté,
+  plus les ULP des trois références initial/remaining/released. Cette borne
+  conservative couvre les soustractions arrondies ; elle n'assouplit jamais les
+  égalités individuelles, la couverture, ni l'unicité des contributions.
+  L'existence d'un crédit et d'un stock `released` positif est vérifiée sans seuil.
+- La concentration peut avancer `currentPeriod` sans changer le dernier appel
+  de libération. Elle ne doit pas être confondue avec une libération manquante.
+
+### Compatibilité historique et limites
+
+`validateReleaseTrace()` et `validate().releaseTrace` exposent `ok`, `complete`,
+`reducedEventIds` et `issues`. Un événement historique dont `contributions` est
+absent conserve les contrôles de propriétaire, plage, cellules et résumés
+physiques, mais entraîne `complete:false`. Aucun détail n'est inventé ; un
+champ présent mais vide/invalide n'est pas assimilé à un ancien événement.
+
+Un appel positif sans événement est désormais refusé, y compris une éventuelle
+omission pré-C5 : V1 ne permet pas de la distinguer d'une suppression récente.
+V1 ne permet pas non plus de dater la suppression du champ `contributions` ; un
+événement devenu sans détails ne peut donc bénéficier que d'une validation
+réduite explicite. Le format binaire et les anciens champs ne changent pas.
+
+La cohérence est croisée entre références persistées, pas authentifiée contre
+une falsification coordonnée. M3 initialise l'or primaire à zéro, M6 le crédite
+une fois et M4 conserve le registre ; cette propriété fonde l'égalité individuelle.
+Les débits sources avant/après chaque transfert ne sont pas tous persistés :
+le rapprochement des stocks reste un bilan numérique borné, pas une reconstruction
+indépendante de chaque opération passée. La compensation volumétrique C2 n'est
+ni ajoutée à l'or ni soumise à une règle universelle de positivité.
+
+### Tests prévus et suivi
+
+Régressions F2 : cinq corruptions aux quatre frontières, capture et restauration
+avec SHA recalculé, refus sans mutation, cinq métriques indépendantes, quantités
+nulles/sous-seuil/subnormales, classes séparées, magnitudes, sources multiples,
+appels vides/répétés, compensation signée, compatibilité historique et rollback.
+Suites requises : M11A strict, checkpoints M4, C4, M10A, `npm run check`,
+`git diff --check` ; rapport généré à restaurer.
+
+Premier passage historique : 88/93, cinq faux refus des scénarios de concentration
+à cause d'une hypothèse trop stricte sur `currentPeriod`. Correction du validateur
+pour respecter la sémantique existante ; aucune fixture ni assertion historique
+modifiée.
+
+### Résultats finaux et coûts
+
+- F2 : 13/13 scénarios stricts enregistrés dans M11A ; les cinq corruptions
+  principales sont chacune exécutées aux quatre frontières (20 captures refusées,
+  20 restaurations refusées avec SHA recalculé). Le décodage des captures corrompues
+  réussit avant le refus sémantique. État vivant intégral et cinq métriques inchangés.
+- M11A strict : 80/80, dont C1 8/8, C2 7/7, C3 9/9, C5 13/13 et N1–N7.
+- Checkpoints M4 : 21/21 ; C4 : 18/18 ; M10A : 4/4 ; historiques : 93/93.
+- Aucun test historique ni fixture existante affaibli ou réparé artificiellement.
+- Cas d'ordre Number : budget fin `1e16`, cumul par appels `1e16+2`, contributions
+  et crédits égaux exactement selon l'oracle binaire ; état accepté et restauré.
+- `git diff --check` propre ; rapport généré restauré. Aucun commit ni push.
+
+Mesures indicatives Node 24.22.1, carte 2×2, production réelle M3/M6, moyenne de
+20 validations ciblées après échauffement : 3/300/3000 fragments et 6/600/6000
+événements donnent respectivement 0,065/1,52/10,29 ms par validation. Croissance
+observée du tas avant GC sur les 20 appels : environ 0,59/2,92/5,39 Mo ; ce n'est
+pas une mesure du pic. Les écarts retenus après GC sont bruités (environ +43 Ko,
++116 Ko, -4 Ko). Aucun état persistant ajouté. Coût de parcours O(événements +
+appels + fragments traités + sources), allocations temporaires linéaires et
+calculs BigInt limités aux validations. Mesures Android et grandes cartes non
+réalisées ; des checkpoints fréquents sur un historique long resteront coûteux.
+
+Livraison : six fichiers de mission (deux sources, deux tests, deux documents).
+Correction F2 soumise à validation humaine ; aucune fusion ni publication.
