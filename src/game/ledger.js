@@ -1,0 +1,211 @@
+import {
+  MATERIAL_METRICS,
+  STOCK_LOCATIONS,
+  TRANSFER_ROUTES,
+  GAME_LEDGER_SNAPSHOT_VERSION,
+} from "./constants.js";
+import { GameError } from "./errors.js";
+
+const METRIC_SET = new Set(MATERIAL_METRICS);
+const LOCATION_SET = new Set(STOCK_LOCATIONS);
+const unitsView = new DataView(new ArrayBuffer(8));
+
+function clone(value) {
+  return JSON.parse(JSON.stringify(value));
+}
+
+function emptyMetrics() {
+  return Object.fromEntries(MATERIAL_METRICS.map((metric) => [metric, 0]));
+}
+
+function binary(value) {
+  unitsView.setFloat64(0, value);
+  const bits = unitsView.getBigUint64(0);
+  const exponent = Number((bits >> 52n) & 2047n);
+  const shift = BigInt(exponent ? exponent - 1 : 0);
+  return ((bits & ((1n << 52n) - 1n)) | (exponent ? 1n << 52n : 0n)) << shift;
+}
+
+function totalUnits(stocks) {
+  const totals = Object.fromEntries(MATERIAL_METRICS.map((metric) => [metric, 0n]));
+  for (const location of STOCK_LOCATIONS) {
+    for (const metric of MATERIAL_METRICS) totals[metric] += binary(stocks[location][metric]);
+  }
+  return totals;
+}
+
+function totalNumbers(stocks) {
+  const totals = emptyMetrics();
+  for (const location of STOCK_LOCATIONS) {
+    for (const metric of MATERIAL_METRICS) totals[metric] += stocks[location][metric];
+  }
+  return totals;
+}
+
+function exactDifference(minuend, subtrahend, amount) {
+  const high = minuend - subtrahend;
+  const virtual = high - minuend;
+  return high === amount &&
+    (minuend - (high - virtual)) + (-subtrahend - virtual) === 0;
+}
+
+function normalizeMetrics(metrics, context) {
+  if (!metrics || typeof metrics !== "object" || Array.isArray(metrics)) {
+    throw new GameError("INVALID_METRICS", `${context}: métriques invalides`);
+  }
+  const normalized = emptyMetrics();
+  for (const [key, value] of Object.entries(metrics)) {
+    if (!METRIC_SET.has(key)) {
+      throw new GameError("INVALID_METRICS", `${context}: métrique inconnue ${key}`);
+    }
+    if (!Number.isFinite(value) || value < 0) {
+      throw new GameError("INVALID_METRICS", `${context}: valeur invalide pour ${key}`);
+    }
+    normalized[key] = value === 0 ? 0 : value;
+  }
+  return normalized;
+}
+
+function normalizeStocks(stocks, context) {
+  if (!stocks || typeof stocks !== "object" || Array.isArray(stocks)) {
+    throw new GameError("INVALID_LEDGER", `${context}: stocks invalides`);
+  }
+  const normalized = Object.fromEntries(
+    STOCK_LOCATIONS.map((location) => [location, emptyMetrics()])
+  );
+  for (const [location, metrics] of Object.entries(stocks)) {
+    if (!LOCATION_SET.has(location)) {
+      throw new GameError("UNKNOWN_STOCK", `${context}: stock inconnu ${location}`);
+    }
+    normalized[location] = normalizeMetrics(metrics, `${context}/${location}`);
+  }
+  return normalized;
+}
+
+function stockIssues(stocks, initialUnits) {
+  const issues = [];
+  for (const location of STOCK_LOCATIONS) {
+    const stock = stocks[location];
+    for (const metric of MATERIAL_METRICS) {
+      const value = stock[metric];
+      if (!Number.isFinite(value) || value < 0) {
+        issues.push({ location, metric, value });
+      }
+    }
+    if (stock.solidVolume > stock.bulkVolume) {
+      issues.push({
+        location,
+        type: "solidAboveBulk",
+        solidVolume: stock.solidVolume,
+        bulkVolume: stock.bulkVolume,
+      });
+    }
+  }
+  const totals = totalUnits(stocks);
+  for (const metric of MATERIAL_METRICS) {
+    if (totals[metric] !== initialUnits[metric]) {
+      issues.push({
+        type: "conservation",
+        metric,
+        value: totals[metric],
+        expected: initialUnits[metric],
+      });
+    }
+  }
+  return issues;
+}
+
+function routeAllowed(from, to) {
+  return TRANSFER_ROUTES.some(([source, destination]) => source === from && destination === to);
+}
+
+export class GameLedger {
+  constructor({ initialStocks = {} } = {}) {
+    this.initialStocks = normalizeStocks(initialStocks, "initialStocks");
+    this.stocks = clone(this.initialStocks);
+    this.initialUnits = totalUnits(this.initialStocks);
+    this.assertValid();
+  }
+
+  static fromSnapshot(snapshot) {
+    if (!snapshot || typeof snapshot !== "object" ||
+        snapshot.version !== GAME_LEDGER_SNAPSHOT_VERSION) {
+      throw new GameError("INVALID_SNAPSHOT", "snapshot de ledger invalide");
+    }
+    const ledger = new GameLedger({ initialStocks: snapshot.initialStocks });
+    ledger.stocks = normalizeStocks(snapshot.stocks, "snapshot.stocks");
+    ledger.assertValid();
+    return ledger;
+  }
+
+  snapshot() {
+    return {
+      version: GAME_LEDGER_SNAPSHOT_VERSION,
+      initialStocks: clone(this.initialStocks),
+      stocks: clone(this.stocks),
+    };
+  }
+
+  totals() {
+    return totalNumbers(this.stocks);
+  }
+
+  initialTotals() {
+    return totalNumbers(this.initialStocks);
+  }
+
+  validate() {
+    const issues = stockIssues(this.stocks, this.initialUnits);
+    return { ok: issues.length === 0, issues };
+  }
+
+  assertValid() {
+    const result = this.validate();
+    if (!result.ok) {
+      throw new GameError("INVALID_LEDGER", "ledger invalide", result.issues);
+    }
+  }
+
+  transfer({ from, to, metrics } = {}) {
+    if (!LOCATION_SET.has(from)) {
+      throw new GameError("UNKNOWN_STOCK", `stock source inconnu: ${from}`);
+    }
+    if (!LOCATION_SET.has(to)) {
+      throw new GameError("UNKNOWN_STOCK", `stock destination inconnu: ${to}`);
+    }
+    if (from === to) {
+      throw new GameError("SAME_STOCK", "source et destination identiques");
+    }
+    if (!routeAllowed(from, to)) {
+      throw new GameError("FORBIDDEN_ROUTE", `transfert interdit: ${from} -> ${to}`);
+    }
+    const moved = normalizeMetrics(metrics, "transfert");
+    const positive = MATERIAL_METRICS.some((metric) => moved[metric] > 0);
+    if (!positive) {
+      throw new GameError("EMPTY_TRANSFER", "transfert sans matière");
+    }
+    const candidate = clone(this.stocks);
+    const source = candidate[from], destination = candidate[to];
+    for (const metric of MATERIAL_METRICS) {
+      const amount = moved[metric];
+      if (amount === 0) continue;
+      if (amount > source[metric]) {
+        throw new GameError("INSUFFICIENT_STOCK", `stock insuffisant: ${from}/${metric}`);
+      }
+      const nextSource = source[metric] - amount;
+      const nextDestination = destination[metric] + amount;
+      if (!exactDifference(source[metric], nextSource, amount) ||
+          !exactDifference(nextDestination, destination[metric], amount)) {
+        throw new GameError("NON_EXACT_TRANSFER", `transfert non exact: ${metric}`);
+      }
+      source[metric] = nextSource;
+      destination[metric] = nextDestination;
+    }
+    const issues = stockIssues(candidate, this.initialUnits);
+    if (issues.length) {
+      throw new GameError("INVALID_LEDGER", "transfert produirait un ledger invalide", issues);
+    }
+    this.stocks = candidate;
+    return clone(moved);
+  }
+}

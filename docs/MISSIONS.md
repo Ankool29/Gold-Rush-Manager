@@ -1655,3 +1655,56 @@ restauré.
   n'est pas reproductible de façon stable et n'est pas interprété comme un coût
   physique garanti ; Android natif non mesuré.
 - Aucune modification du moteur ni des validateurs n'a été nécessaire.
+
+## GRM-GAME-01A — Noyau GameSession et GameLedger
+
+Branche : `work/grm-game-01a`, base `b5616f7828c2cdd001ab965fb8870da25f7516f9`.
+Aucun commit, push, merge ou PR. Aucun branchement V2, aucune modification des
+moteurs legacy/V2, aucune interface, aucune économie et aucune simulation de
+machine.
+
+### Périmètre réalisé
+
+- `src/game/constants.js` : métriques, stocks industriels, routes autorisées,
+  commandes futures réservées, versions de snapshot.
+- `src/game/errors.js` : erreurs typées du domaine.
+- `src/game/ledger.js` : `GameLedger` avec stocks extraits uniquement, transferts
+  exacts, conservation binaire, validation et snapshots JSON.
+- `src/game/session.js` : `GameSession` avec graine, ticks fixes, commandes
+  déterministes, snapshots et restauration atomique.
+- `src/game/index.js` : exports publics.
+- `tests/regression-game.js` : 10 scénarios ciblés.
+- `package.json` : script `test:regression:game`, non ajouté à `npm run check`.
+
+Le sol géologique n'est jamais un stock du ledger. Les stocks initiaux sont des
+apports externes déjà extraits, explicitement séparés de V2. Les routes de
+transfert actuelles sont `gravel → transit`, `transit → gravel` et
+`transit → plantFeed`. Les stocks concentrés/résidus/or récupéré/or vendu sont
+modélisés mais aucune opération de lavage, récupération ou vente n'est simulée.
+
+### Commandes et refus
+
+- `transfer` : implémentée, transfert exact des cinq métriques, route et stocks
+  validés, aucun crédit implicite.
+- `advance` / `advanceTicks` : ticks entiers fixes.
+- `extract`, `haul`, `wash`, `sell`, `dispatch`, `process` : refusées avec le
+  code `NOT_IMPLEMENTED`.
+- Toute commande inconnue est refusée avec `UNKNOWN_COMMAND`.
+- Les transferts invalides, non exacts, hors route, avec stock insuffisant ou
+  produisant `solidVolume > bulkVolume` sont refusés sans mutation.
+
+### Validation
+
+- `npm run test:regression:game` : **10/10**.
+- `npm run check` : **93/93**.
+- `git diff --check` : propre.
+- Rapport d'audit généré restauré.
+
+### Limites
+
+- Aucune extraction V2, aucun transport machine, aucun lavage, aucune vente.
+- Les stocks concentrés/résidus/or récupéré/or vendu restent des emplacements
+  réservés tant que les opérations correspondantes ne sont pas validées.
+- Les transferts non représentables exactement en Number sont refusés ; les
+  futurs outils devront fractionner ou arrondir explicitement.
+- Aucune sauvegarde de partie persistante au-delà du snapshot JSON en mémoire.

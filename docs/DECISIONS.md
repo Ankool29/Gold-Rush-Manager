@@ -155,3 +155,16 @@ M8B introduit une prospection physique sur la V2 :
   le pipeline de génération ;
 - V2 et la prospection restent expérimentaux tant que la validation A/B et la
   validation utilisateur ne sont pas faites.
+
+## D-15 — Frontière entre géologie et stocks industriels
+
+- `GeologyState`/V2 reste seul propriétaire des matériaux encore dans le sol.
+- `GameLedger` ne possède que les stocks déjà extraits : gravier, transit,
+  alimentation d'usine, concentrés, résidus, or récupéré et or vendu.
+- Aucun second registre géologique n'est autorisé dans le gameplay.
+- Toute extraction future devra effectuer un transfert contrôlé et traçable
+  depuis V2, avec conservation des cinq métriques.
+- Les stocks initiaux du ledger sont des apports externes déjà extraits, pas une
+  représentation du sous-sol.
+- Les commandes non implémentées sont refusées explicitement ; aucune machine,
+  économie ou interface n'est simulée par anticipation.

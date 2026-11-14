@@ -15,6 +15,7 @@
     "check": "npm test && git diff --check",
     "test:checkpoint:m4": "node tests/checkpoint-m4.js",
     "benchmark:checkpoint:m4": "node --expose-gc tools/benchmark-checkpoint-m4.js",
-    "test:regression:c4": "node tests/regression-c4.js"
+    "test:regression:c4": "node tests/regression-c4.js",
+    "test:regression:game": "node tests/regression-game.js"
   }
 }
