@@ -216,3 +216,21 @@ M8B introduit une prospection physique sur la V2 :
   `goldCoarse`. Les snapshots de lots restent des données internes de sauvegarde.
 - Les lots sont limités aux stocks physiques ; les stocks d'or récupéré/vendu
   conservent leurs exceptions et ne sont pas des lots de gravier.
+
+## D-17 — Agrégats dérivés des lots
+
+- Les lots individuels sont la source de vérité des métriques extraites.
+- Les sommes comptables par emplacement sont calculées en unités binaires
+  exactes (`BigInt`) à partir des lots.
+- Les stocks de `GameLedger` utilisés par `GameLotLedger` sont des vues Number
+  dérivées, reconstruites depuis les lots ; ils ne servent plus de chemin
+  d'entrée exact pour les lots.
+- `totalsExact()` et `initialTotalsExact()` exposent les références exactes ;
+  `totals()` et `initialTotals()` restent des vues d'affichage et de
+  compatibilité.
+- Les entrées et transferts de lots ne sont plus refusés parce qu'une addition
+  Number n'est pas exactement représentable. Une vue Number non finie est
+  refusée explicitement (`NON_FINITE_VIEW`) ; une représentation de vue étendue
+  reste un travail futur documenté.
+- Les snapshots conservent les lots, les totaux exacts d'entrée et la vue
+  agrégée Number ; la restauration vérifie les trois avant remplacement.

@@ -1961,3 +1961,51 @@ comptait l'or extrait comme manquant et la capture échouait en
   budgets reste hors de ce contrôle.
 - Le checkpoint ne fournit pas encore l'idempotence, les lots industriels ni le
   snapshot global d'`ExtractionSession`.
+
+## GRM-GAME-02D3 — Agrégats dérivés des lots
+
+Branche : `work/grm-game-01a`, base `d91eabba913cc2494deaa369f362c409a5700d95`.
+Aucun commit, push, merge ou PR.
+
+### Correction
+
+- `GameLotLedger` ne crédite plus les lots via l'addition Number exacte de
+  `GameLedger.creditExtracted()`. Les lots restent la source des cinq métriques.
+- Les agrégats exacts par emplacement sont calculés en unités binaires BigInt.
+- La vue `GameLedger` interne est reconstruite depuis les lots ; elle conserve
+  son propre contrôle de conservation et son comportement indépendant.
+- `totalsExact()` et `initialTotalsExact()` exposent les totaux exacts ;
+  `totals()` et `initialTotals()` restent des vues Number.
+- Les snapshots stockent les lots, les totaux exacts d'entrée sous forme de
+  chaînes décimales et la vue agrégée. La restauration vérifie la conservation
+  exacte et la concordance de la vue avant remplacement.
+- Les transferts complets et partiels, les provenances, les identifiants et les
+  refus atomiques existants sont préservés.
+- Une vue Number non finie est refusée (`NON_FINITE_VIEW`) sans mutation ; une
+  représentation de vue au-delà de `Number.MAX_VALUE` reste une limite future.
+
+### Tests ajoutés
+
+- Deux extractions V2 réelles dont la somme n'est pas exactement représentable
+  en Number ; les deux lots sont acceptés et la conservation exacte est vérifiée.
+- Deux lots hétérogènes, transferts complets/partiels et agrégats exacts par
+  emplacement.
+- Snapshots/restaurations déterministes avec totaux exacts et vues Number.
+- Vue Number non finie refusée sans mutation.
+- Tests gameplay existants conservés.
+
+### Validation
+
+- Tests gameplay : **31/31**.
+- Tests historiques : **96/96**.
+- `npm run check` : **96/96 + 31/31**.
+- `git diff --check` : propre.
+- Rapport d'audit généré restauré.
+
+### Limites
+
+- Les vues Number non finies (`Infinity`/`NaN`) refusent l'opération ; les
+  totaux exacts BigInt ne sont pas encore exposés par une interface étendue.
+- `GameLotLedger` n'est pas encore intégré à `ExtractionSession` ni à une
+  extraction V2.
+- Aucun lavage, transport machine, vente ou économie n'est implémenté.

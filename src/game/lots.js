@@ -22,6 +22,10 @@ function clone(value) {
   return JSON.parse(JSON.stringify(value));
 }
 
+function emptyMetrics() {
+  return Object.fromEntries(MATERIAL_METRICS.map((metric) => [metric, 0]));
+}
+
 function emptyUnits() {
   return Object.fromEntries(MATERIAL_METRICS.map((metric) => [metric, 0n]));
 }
@@ -29,6 +33,51 @@ function emptyUnits() {
 function addUnits(target, metrics) {
   const units = materialUnits(metrics);
   for (const metric of MATERIAL_METRICS) target[metric] += units[metric];
+}
+
+function lotUnits(lots) {
+  const byLocation = Object.fromEntries(
+    PHYSICAL_STOCK_LOCATIONS.map((location) => [location, emptyUnits()])
+  );
+  const total = emptyUnits();
+  for (const lot of lots.values()) {
+    const units = materialUnits(lot.metrics);
+    for (const metric of MATERIAL_METRICS) {
+      byLocation[lot.location][metric] += units[metric];
+      total[metric] += units[metric];
+    }
+  }
+  return { byLocation, total };
+}
+
+function aggregateView(lots) {
+  const stocks = Object.fromEntries(
+    STOCK_LOCATIONS.map((location) => [location, emptyMetrics()])
+  );
+  for (const lot of lots.values()) {
+    const target = stocks[lot.location];
+    for (const metric of MATERIAL_METRICS) target[metric] += lot.metrics[metric];
+  }
+  for (const location of STOCK_LOCATIONS) {
+    for (const metric of MATERIAL_METRICS) {
+      if (!Number.isFinite(stocks[location][metric])) {
+        throw new GameError("NON_FINITE_VIEW", `vue non finie: ${location}/${metric}`);
+      }
+    }
+  }
+  return stocks;
+}
+
+function buildView(lots) {
+  const stocks = aggregateView(lots);
+  try {
+    return new GameLedger({ initialStocks: stocks });
+  } catch (error) {
+    throw new GameError("INVALID_LOT_VIEW", "vue agrégée invalide", {
+      code: error.code,
+      issues: error.details,
+    });
+  }
 }
 
 function validateId(id) {
@@ -97,11 +146,28 @@ function publicLot(lot) {
   };
 }
 
+function parseInitialUnits(value) {
+  if (value == null) return null;
+  if (typeof value !== "object" || Array.isArray(value)) {
+    throw new GameError("INVALID_SNAPSHOT", "totaux exacts invalides");
+  }
+  const result = emptyUnits();
+  for (const metric of MATERIAL_METRICS) {
+    const raw = value[metric];
+    if (typeof raw !== "string" || !/^(0|[1-9][0-9]*)$/.test(raw)) {
+      throw new GameError("INVALID_SNAPSHOT", `total exact invalide: ${metric}`);
+    }
+    result[metric] = BigInt(raw);
+  }
+  return result;
+}
+
 export class GameLotLedger {
   constructor({ lots = [] } = {}) {
-    this.ledger = new GameLedger();
     this.lots = new Map();
     this.nextLotId = 1;
+    this.initialUnits = emptyUnits();
+    this.ledger = buildView(this.lots);
     for (const lot of lots) this.registerLot(lot);
     this.assertValid();
   }
@@ -114,17 +180,36 @@ export class GameLotLedger {
         !Array.isArray(snapshot.lots)) {
       throw new GameError("INVALID_SNAPSHOT", "snapshot de lots invalide");
     }
-    const ledger = GameLedger.fromSnapshot(snapshot.ledger);
     const lots = new Map();
     for (const raw of snapshot.lots) {
       const lot = normalizeLot(raw);
       if (lots.has(lot.id)) throw new GameError("DUPLICATE_LOT_ID", `lot dupliqué: ${lot.id}`);
       lots.set(lot.id, lot);
     }
+    const exact = lotUnits(lots);
+    const storedInitial = parseInitialUnits(snapshot.initialUnits);
+    const initialUnits = storedInitial ?? exact.total;
+    for (const metric of MATERIAL_METRICS) {
+      if (initialUnits[metric] !== exact.total[metric]) {
+        throw new GameError("INVALID_LOT_LEDGER", "conservation des entrées invalide");
+      }
+    }
+    if (!snapshot.ledger) throw new GameError("INVALID_SNAPSHOT", "ledger agrégé absent");
+    const storedLedger = GameLedger.fromSnapshot(snapshot.ledger);
+    let ledger;
+    try {
+      ledger = buildView(lots);
+    } catch (error) {
+      throw new GameError("INVALID_LOT_LEDGER", "vue agrégée invalide", error.details);
+    }
+    if (JSON.stringify(storedLedger.stocks) !== JSON.stringify(ledger.stocks)) {
+      throw new GameError("INVALID_LOT_LEDGER", "vue agrégée incohérente");
+    }
     const result = Object.create(GameLotLedger.prototype);
-    result.ledger = ledger;
     result.lots = lots;
+    result.ledger = ledger;
     result.nextLotId = snapshot.nextLotId;
+    result.initialUnits = initialUnits;
     result.assertValid();
     return result;
   }
@@ -135,6 +220,9 @@ export class GameLotLedger {
       version: GAME_LOT_SNAPSHOT_VERSION,
       nextLotId: this.nextLotId,
       ledger: this.ledger.snapshot(),
+      initialUnits: Object.fromEntries(
+        MATERIAL_METRICS.map((metric) => [metric, this.initialUnits[metric].toString()])
+      ),
       lots: Array.from(this.lots.values(), (lot) => ({
         id: lot.id,
         location: lot.location,
@@ -152,6 +240,14 @@ export class GameLotLedger {
     return this.ledger.initialTotals();
   }
 
+  totalsExact() {
+    return lotUnits(this.lots);
+  }
+
+  initialTotalsExact() {
+    return { ...this.initialUnits };
+  }
+
   getPublicLot(id) {
     const lot = this.lots.get(id);
     return lot ? publicLot(lot) : null;
@@ -163,17 +259,18 @@ export class GameLotLedger {
     const id = normalized.id ?? this._allocateId();
     if (this.lots.has(id)) throw new GameError("DUPLICATE_LOT_ID", `lot dupliqué: ${id}`);
     const lot = { ...normalized, id };
-    const ledgerSnapshot = this.ledger.snapshot();
+    const candidateLots = new Map(this.lots);
+    candidateLots.set(id, lot);
+    const candidateInitial = { ...this.initialUnits };
+    addUnits(candidateInitial, lot.metrics);
+    let ledger;
     try {
-      this.ledger.creditExtracted({ location: lot.location, metrics: lot.metrics });
-      this.lots.set(id, lot);
-      this.assertValid();
+      ledger = buildView(candidateLots);
     } catch (error) {
-      this.lots.delete(id);
-      this.ledger = GameLedger.fromSnapshot(ledgerSnapshot);
       this.nextLotId = nextLotIdBefore;
       throw error;
     }
+    this._commit(candidateLots, candidateInitial, ledger);
     return publicLot(lot);
   }
 
@@ -209,26 +306,23 @@ export class GameLotLedger {
     const remainder = Object.fromEntries(
       MATERIAL_METRICS.map((metric) => [metric, lot.metrics[metric] - moved[metric]])
     );
+    const candidateLots = new Map(this.lots);
+    candidateLots.set(lot.id, { ...lot, metrics: remainder });
     const newLot = {
       id: targetId,
       location: to,
       metrics: moved,
       provenance: { ...clone(lot.provenance), parentLotId: lot.id },
     };
-    const ledgerSnapshot = this.ledger.snapshot();
-    const oldMetrics = lot.metrics;
+    candidateLots.set(targetId, newLot);
+    let ledger;
     try {
-      this.ledger.applyLotMovement({ from: lot.location, to, metrics: moved });
-      lot.metrics = remainder;
-      this.lots.set(targetId, newLot);
-      this.assertValid();
+      ledger = buildView(candidateLots);
     } catch (error) {
-      this.ledger = GameLedger.fromSnapshot(ledgerSnapshot);
-      lot.metrics = oldMetrics;
-      this.lots.delete(targetId);
       this.nextLotId = nextLotIdBefore;
       throw error;
     }
+    this._commit(candidateLots, this.initialUnits, ledger);
     return {
       parentLotId: lot.id,
       lot: publicLot(newLot),
@@ -240,17 +334,32 @@ export class GameLotLedger {
 
   _transferFull(lot, to) {
     const from = lot.location;
-    const ledgerSnapshot = this.ledger.snapshot();
+    const candidateLots = new Map(this.lots);
+    candidateLots.set(lot.id, { ...lot, location: to });
+    const ledger = buildView(candidateLots);
+    this._commit(candidateLots, this.initialUnits, ledger);
+    return { lot: publicLot(candidateLots.get(lot.id)), from, to, split: false };
+  }
+
+  _commit(lots, initialUnits, ledger) {
+    const previous = {
+      lots: this.lots,
+      initialUnits: this.initialUnits,
+      ledger: this.ledger,
+      nextLotId: this.nextLotId,
+    };
+    this.lots = lots;
+    this.initialUnits = initialUnits;
+    this.ledger = ledger;
     try {
-      this.ledger.applyLotMovement({ from, to, metrics: lot.metrics });
-      lot.location = to;
       this.assertValid();
     } catch (error) {
-      this.ledger = GameLedger.fromSnapshot(ledgerSnapshot);
-      lot.location = from;
+      this.lots = previous.lots;
+      this.initialUnits = previous.initialUnits;
+      this.ledger = previous.ledger;
+      this.nextLotId = previous.nextLotId;
       throw error;
     }
-    return { lot: publicLot(lot), from, to, split: false };
   }
 
   _allocateId() {
@@ -263,14 +372,13 @@ export class GameLotLedger {
 
   validate() {
     const issues = [];
-    const ledgerValidation = this.ledger.validate();
-    if (!ledgerValidation.ok) {
-      issues.push({ type: "ledger", issues: ledgerValidation.issues });
+    const exact = lotUnits(this.lots);
+    for (const metric of MATERIAL_METRICS) {
+      if (exact.total[metric] !== this.initialUnits[metric]) {
+        issues.push({ type: "entryConservation", metric,
+          value: exact.total[metric], expected: this.initialUnits[metric] });
+      }
     }
-    const byLocation = Object.fromEntries(
-      PHYSICAL_STOCK_LOCATIONS.map((location) => [location, emptyUnits()])
-    );
-    const total = emptyUnits();
     const seen = new Set();
     for (const lot of this.lots.values()) {
       if (seen.has(lot.id)) issues.push({ type: "duplicateLotId", id: lot.id });
@@ -281,31 +389,21 @@ export class GameLotLedger {
         normalizeProvenance(lot.provenance);
       } catch (error) {
         issues.push({ type: "lot", id: lot.id, code: error.code, message: error.message });
-        continue;
-      }
-      addUnits(byLocation[lot.location], lot.metrics);
-      addUnits(total, lot.metrics);
-    }
-    for (const location of STOCK_LOCATIONS) {
-      const stocks = materialUnits(this.ledger.stocks[location]);
-      const expected = PHYSICAL_SET.has(location)
-        ? byLocation[location]
-        : emptyUnits();
-      for (const metric of MATERIAL_METRICS) {
-        if (stocks[metric] !== expected[metric]) {
-          issues.push({ type: "stockMismatch", location, metric,
-            value: stocks[metric], expected: expected[metric] });
-        }
       }
     }
-    const initial = emptyUnits();
-    for (const location of STOCK_LOCATIONS) {
-      addUnits(initial, this.ledger.initialStocks[location]);
+    let expected;
+    try {
+      expected = buildView(this.lots);
+    } catch (error) {
+      issues.push({ type: "view", code: error.code, message: error.message });
     }
-    for (const metric of MATERIAL_METRICS) {
-      if (initial[metric] !== total[metric]) {
-        issues.push({ type: "entryConservation", metric,
-          value: initial[metric], expected: total[metric] });
+    if (expected) {
+      if (JSON.stringify(expected.stocks) !== JSON.stringify(this.ledger.stocks)) {
+        issues.push({ type: "viewMismatch" });
+      }
+      const ledgerValidation = this.ledger.validate();
+      if (!ledgerValidation.ok) {
+        issues.push({ type: "ledger", issues: ledgerValidation.issues });
       }
     }
     return { ok: issues.length === 0, issues };

@@ -10,6 +10,8 @@ import {
   STOCK_LOCATIONS,
   FUTURE_COMMANDS,
 } from "../src/game/index.js";
+import { GeologyState, HydrologyState, ErosionState, SedimentationState, GoldCycleState,
+  PROCESS, LITHO } from "../src/v2/index.js";
 
 const cases = [];
 const test = (name, run) => cases.push({ name, run });
@@ -665,6 +667,102 @@ test("GameLotLedger — résultats publics sans or", () => {
   assertNoPublicGold(transferred);
   assert.equal(ledger.snapshot().lots[0].metrics.goldFine, 5);
   assert.equal(ledger.snapshot().lots[0].metrics.goldCoarse, 2);
+});
+
+
+
+test("GameLotLedger — deux extractions V2 réelles non exactement additionnables", () => {
+  const geology = new GeologyState({ size: 2, cellMeters: 4, bedrockTop: [1000, 990, 980, 970] });
+  geology.addDeposit(0, { period: 0, process: PROCESS.CHANNEL, litho: LITHO.GRAVEL,
+    thickness: 1, porosity: 0.3, goldFine: 2, goldCoarse: 0 });
+  geology.addDeposit(1, { period: 0, process: PROCESS.CHANNEL, litho: LITHO.SAND,
+    thickness: 1, porosity: 0.25, goldFine: 0, goldCoarse: 3 });
+  const hydrology = new HydrologyState({ geology, boundary: "closed", channelThreshold: 1 });
+  const erosion = new ErosionState({ geology, hydrologyState: hydrology });
+  const sedimentation = new SedimentationState({ erosionState: erosion });
+  const gold = new GoldCycleState({ geology, erosionState: erosion, sedimentationState: sedimentation });
+  erosion.erodePeriod({ period: 0, baseDepth: 0 });
+  const ledger = new GameLotLedger();
+  const results = [];
+  const extracted = [];
+  for (const [cell, volume, sampleArea] of [[0, 0.01, 0.1], [1, 0.02, 0.2]]) {
+    const result = geology.extractMaterial(cell, { volume, sampleArea, period: 0 });
+    extracted.push(metricUnits({
+      bulkVolume: result.removedBulkVolume,
+      solidVolume: result.removedSolidVolume,
+      mass: result.removedMass,
+      goldFine: result.removedGoldFine,
+      goldCoarse: result.removedGoldCoarse,
+    }));
+    const strata = result.removedStrata.map((s) => ({
+      eventId: s.eventId, period: s.period, process: s.process, litho: s.litho,
+      thickness: s.thickness, partial: s.partial,
+    }));
+    const publicLot = ledger.registerLot({
+      location: STOCK.GRAVEL,
+      metrics: metrics({
+        bulkVolume: result.removedBulkVolume,
+        solidVolume: result.removedSolidVolume,
+        mass: result.removedMass,
+        goldFine: result.removedGoldFine,
+        goldCoarse: result.removedGoldCoarse,
+      }),
+      provenance: { cell, stratum: strata[0].eventId, strata,
+        eventId: result.sampleEventId, period: result.period },
+    });
+    assertNoPublicGold(publicLot);
+    results.push(publicLot);
+  }
+  assert.equal(results.length, 2);
+  assert.equal(ledger.snapshot().lots.length, 2);
+  assert.equal(new Set(results.map((lot) => lot.id)).size, 2);
+  const expected = Object.fromEntries(MATERIAL_METRICS.map((metric) => [
+    metric, extracted.reduce((sum, unitsValue) => sum + unitsValue[metric], 0n),
+  ]));
+  assert.deepEqual(ledger.totalsExact().total, expected);
+  assert.deepEqual(ledger.initialTotalsExact(), expected);
+  assert.ok(geology.validate().ok, JSON.stringify(geology.validate().issues));
+  assert.ok(ledger.validate().ok, JSON.stringify(ledger.validate().issues));
+});
+
+test("GameLotLedger — agrégats exacts après transferts et snapshots", () => {
+  const ledger = new GameLotLedger();
+  ledger.registerLot(makeLot("A", {
+    values: { bulkVolume: 2, solidVolume: 2, mass: 5300, goldFine: 10, goldCoarse: 2 },
+  }));
+  ledger.registerLot(makeLot("B", {
+    values: { bulkVolume: 0.5, solidVolume: 0.5, mass: 1325, goldFine: 0, goldCoarse: 2 },
+    provenance: { cell: 1, stratum: 2 },
+  }));
+  const exact = ledger.totalsExact().total;
+  ledger.transferLot({ id: "A", to: STOCK.TRANSIT,
+    metrics: metrics({ bulkVolume: 1, solidVolume: 1, mass: 2650, goldFine: 5, goldCoarse: 1 }) });
+  ledger.transferLot({ id: "B", to: STOCK.TRANSIT });
+  assert.deepEqual(ledger.totalsExact().total, exact);
+  assert.deepEqual(ledger.initialTotalsExact(), exact);
+  assert.deepEqual(ledger.totalsExact().byLocation[STOCK.GRAVEL], metricUnits({
+    bulkVolume: 1, solidVolume: 1, mass: 2650, goldFine: 5, goldCoarse: 1,
+  }));
+  assert.deepEqual(ledger.totalsExact().byLocation[STOCK.TRANSIT], metricUnits({
+    bulkVolume: 1.5, solidVolume: 1.5, mass: 3975, goldFine: 5, goldCoarse: 3,
+  }));
+  assert.ok(ledger.validate().ok, JSON.stringify(ledger.validate().issues));
+  const snapshot = JSON.parse(JSON.stringify(ledger.snapshot()));
+  const restored = GameLotLedger.fromSnapshot(snapshot);
+  assert.deepEqual(restored.snapshot(), snapshot);
+  assert.deepEqual(restored.totalsExact(), ledger.totalsExact());
+});
+
+test("GameLotLedger — vue Number non finie refusée sans mutation", () => {
+  const ledger = new GameLotLedger();
+  const huge = metrics({ bulkVolume: Number.MAX_VALUE, solidVolume: Number.MAX_VALUE, mass: Number.MAX_VALUE });
+  ledger.registerLot({ id: "H1", location: STOCK.GRAVEL, metrics: huge,
+    provenance: { cell: 0, stratum: 0 } });
+  const before = ledger.snapshot();
+  expectError("NON_FINITE_VIEW", () => ledger.registerLot({ id: "H2", location: STOCK.GRAVEL,
+    metrics: huge, provenance: { cell: 1, stratum: 0 } }));
+  assert.deepEqual(ledger.snapshot(), before);
+  assert.deepEqual(ledger.totalsExact().total, metricUnits(huge));
 });
 
 
