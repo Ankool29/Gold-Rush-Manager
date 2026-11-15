@@ -106,7 +106,7 @@ test("GameLedger — transactions invalides refusées sans mutation", () => {
     ["INVALID_METRICS", () => ledger.transfer({ from: STOCK.GRAVEL, to: STOCK.TRANSIT, metrics: { silver: 1 } })],
     ["INVALID_METRICS", () => ledger.transfer({ from: STOCK.GRAVEL, to: STOCK.TRANSIT, metrics: metrics({ bulkVolume: -1 }) })],
     ["EMPTY_TRANSFER", () => ledger.transfer({ from: STOCK.GRAVEL, to: STOCK.TRANSIT, metrics: metrics() })],
-    ["INVALID_LEDGER", () => ledger.transfer({
+    ["INVALID_COMPOSITION", () => ledger.transfer({
       from: STOCK.GRAVEL, to: STOCK.TRANSIT,
       metrics: metrics({ bulkVolume: 0.5, solidVolume: 0.6 }),
     })],
@@ -120,12 +120,13 @@ test("GameLedger — transactions invalides refusées sans mutation", () => {
 test("GameLedger — transfert non exact refusé", () => {
   const ledger = new GameLedger({
     initialStocks: {
-      [STOCK.GRAVEL]: metrics({ bulkVolume: 1e20, solidVolume: 1, mass: 2650 }),
+      [STOCK.GRAVEL]: metrics({ bulkVolume: 1e20, solidVolume: 1e20, mass: 1e20 }),
     },
   });
   const before = ledger.snapshot();
   expectError("NON_EXACT_TRANSFER", () => ledger.transfer({
-    from: STOCK.GRAVEL, to: STOCK.TRANSIT, metrics: metrics({ bulkVolume: 1 }),
+    from: STOCK.GRAVEL, to: STOCK.TRANSIT,
+    metrics: metrics({ bulkVolume: 1e4, solidVolume: 1e4, mass: 1e4 }),
   }));
   assert.deepEqual(ledger.snapshot(), before);
 });
@@ -229,6 +230,121 @@ test("GameSession — conservation après restauration et reprise", () => {
   assert.deepEqual(restored.snapshot(), a.snapshot());
 });
 
+
+test("GameLedger — composition de transport protégée", () => {
+  const ledger = ledgerWithGravel();
+  const before = ledger.snapshot();
+  expectError("INVALID_COMPOSITION", () => ledger.transfer({
+    from: STOCK.GRAVEL, to: STOCK.TRANSIT,
+    metrics: metrics({ goldFine: 2.5, goldCoarse: 5 }),
+  }));
+  expectError("INVALID_COMPOSITION", () => ledger.transfer({
+    from: STOCK.GRAVEL, to: STOCK.TRANSIT,
+    metrics: metrics({ bulkVolume: 0.5, solidVolume: 0.375, mass: 750 }),
+  }));
+  expectError("INVALID_COMPOSITION", () => ledger.transfer({
+    from: STOCK.GRAVEL, to: STOCK.TRANSIT,
+    metrics: metrics({ bulkVolume: 0.5, solidVolume: 0.375, mass: 800, goldFine: 2.5, goldCoarse: 5 }),
+  }));
+  assert.deepEqual(ledger.snapshot(), before);
+});
+
+test("GameLedger — stocks physiquement incohérents refusés", () => {
+  expectError("INVALID_LEDGER", () => new GameLedger({
+    initialStocks: { [STOCK.GRAVEL]: metrics({ bulkVolume: 1, solidVolume: 0, mass: 0 }) },
+  }));
+  expectError("INVALID_LEDGER", () => new GameLedger({
+    initialStocks: { [STOCK.GRAVEL]: metrics({ bulkVolume: 1, solidVolume: 1, mass: 1, goldFine: 2 }) },
+  }));
+  expectError("INVALID_LEDGER", () => new GameLedger({
+    initialStocks: { [STOCK.GRAVEL]: metrics({ bulkVolume: 0, solidVolume: 0, mass: 1 }) },
+  }));
+  expectError("INVALID_LEDGER", () => new GameLedger({
+    initialStocks: { [STOCK.RECOVERED_GOLD]: metrics({ bulkVolume: 1, goldFine: 1 }) },
+  }));
+});
+
+test("GameLedger — exceptions légitimes des stocks d'or", () => {
+  const ledger = new GameLedger({
+    initialStocks: {
+      [STOCK.RECOVERED_GOLD]: metrics({ goldFine: 1, goldCoarse: 2 }),
+      [STOCK.SOLD_GOLD]: metrics({ goldFine: 0.5 }),
+    },
+  });
+  assert.deepEqual(ledger.totals().goldFine, 1.5);
+  assert.deepEqual(ledger.totals().goldCoarse, 2);
+  const snapshot = JSON.parse(JSON.stringify(ledger.snapshot()));
+  const restored = GameLedger.fromSnapshot(snapshot);
+  assert.deepEqual(restored.snapshot(), snapshot);
+});
+
+test("GameLedger — agrégats non finis refusés", () => {
+  const huge = metrics({ bulkVolume: Number.MAX_VALUE, solidVolume: Number.MAX_VALUE, mass: Number.MAX_VALUE });
+  let error = null;
+  try {
+    new GameLedger({ initialStocks: { [STOCK.GRAVEL]: huge, [STOCK.TRANSIT]: huge } });
+  } catch (caught) { error = caught; }
+  assert.ok(error instanceof GameError);
+  assert.equal(error.code, "INVALID_LEDGER");
+  assert.ok(error.details.some((issue) => issue.type === "nonFiniteTotals"));
+  const snapshot = ledgerWithGravel().snapshot();
+  snapshot.initialStocks[STOCK.GRAVEL] = huge;
+  snapshot.initialStocks[STOCK.TRANSIT] = huge;
+  snapshot.stocks = JSON.parse(JSON.stringify(snapshot.initialStocks));
+  expectError("INVALID_LEDGER", () => GameLedger.fromSnapshot(snapshot));
+});
+
+test("GameLedger — valeurs subnormales et snapshot", () => {
+  const tiny = Number.MIN_VALUE;
+  const ledger = new GameLedger({
+    initialStocks: {
+      [STOCK.GRAVEL]: metrics({ bulkVolume: 2 * tiny, solidVolume: 2 * tiny, mass: 2 * tiny }),
+      [STOCK.RECOVERED_GOLD]: metrics({ goldFine: tiny, goldCoarse: 2 * tiny }),
+    },
+  });
+  const before = stockUnits(ledger.stocks);
+  ledger.transfer({
+    from: STOCK.GRAVEL, to: STOCK.TRANSIT,
+    metrics: metrics({ bulkVolume: tiny, solidVolume: tiny, mass: tiny }),
+  });
+  assert.deepEqual(stockUnits(ledger.stocks), before);
+  const snapshot = JSON.parse(JSON.stringify(ledger.snapshot()));
+  assert.deepEqual(GameLedger.fromSnapshot(snapshot).snapshot(), snapshot);
+});
+
+test("GameSession — limites des ticks", () => {
+  const session = new GameSession({ seed: "game-06", ledger: ledgerWithGravel() });
+  session.advanceTicks(Number.MAX_SAFE_INTEGER);
+  assert.equal(session.tick, Number.MAX_SAFE_INTEGER);
+  const before = session.snapshot();
+  expectError("INVALID_TICKS", () => session.advanceTicks(1));
+  assert.deepEqual(session.snapshot(), before);
+  expectError("INVALID_TICKS", () => new GameSession({
+    seed: "game-06", tick: Number.MAX_SAFE_INTEGER + 1, ledger: ledgerWithGravel(),
+  }));
+  const invalid = JSON.parse(JSON.stringify(before));
+  invalid.tick = Number.MAX_SAFE_INTEGER + 1;
+  expectError("INVALID_TICKS", () => session.restore(invalid));
+  assert.deepEqual(session.snapshot(), before);
+});
+
+test("GameSession — restauration invalide de composition et agrégats", () => {
+  const session = new GameSession({ seed: "game-07", ledger: ledgerWithGravel() });
+  const before = session.snapshot();
+  const invalidComposition = JSON.parse(JSON.stringify(before));
+  invalidComposition.ledger.stocks[STOCK.GRAVEL].solidVolume = 3;
+  expectError("INVALID_LEDGER", () => session.restore(invalidComposition));
+  assert.deepEqual(session.snapshot(), before);
+  const huge = metrics({ bulkVolume: Number.MAX_VALUE, solidVolume: Number.MAX_VALUE, mass: Number.MAX_VALUE });
+  const invalidTotals = JSON.parse(JSON.stringify(before));
+  invalidTotals.ledger.initialStocks[STOCK.GRAVEL] = huge;
+  invalidTotals.ledger.stocks[STOCK.GRAVEL] = huge;
+  invalidTotals.ledger.initialStocks[STOCK.TRANSIT] = huge;
+  invalidTotals.ledger.stocks[STOCK.TRANSIT] = huge;
+  expectError("INVALID_LEDGER", () => session.restore(invalidTotals));
+  assert.deepEqual(session.snapshot(), before);
+});
+
 let failures = 0;
 for (const { name, run } of cases) {
   try {
@@ -239,5 +355,5 @@ for (const { name, run } of cases) {
     console.error(`FAIL jeu ${name}`, error.stack);
   }
 }
-console.log(`${cases.length - failures}/${cases.length} tests GRM-GAME-01A conformes`);
+console.log(`${cases.length - failures}/${cases.length} tests gameplay conformes`);
 process.exitCode = failures ? 1 : 0;

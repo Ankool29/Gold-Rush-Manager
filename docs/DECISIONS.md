@@ -168,3 +168,23 @@ M8B introduit une prospection physique sur la V2 :
   représentation du sous-sol.
 - Les commandes non implémentées sont refusées explicitement ; aucune machine,
   économie ou interface n'est simulée par anticipation.
+
+### D-15.1 — Règles physiques des stocks et transports
+
+- Les stocks physiques — gravier, transit, alimentation d'usine, concentrés,
+  résidus — ne peuvent être non vides que si volume apparent, volume solide et
+  masse sont strictement positifs, avec `solidVolume <= bulkVolume`.
+- L'or fin et grossier total d'un stock physique ne peut dépasser sa masse.
+  Le lien masse/volume solide n'est pas fixé dans le ledger : aucune densité
+  lithologique n'y est inventée.
+- Les stocks `recoveredGold` et `soldGold` sont des exceptions légitimes :
+  ils portent uniquement de l'or fin/grossier, sans volume apparent, volume
+  solide ni masse physique.
+- Les transferts de transport sont conservatifs et sans séparation : le
+  matériau déplacé doit être exactement proportionnel au stock source pour les
+  cinq métriques, contrôlé en unités binaires. Aucun enrichissement ni appauvrissement
+  aurifère n'est autorisé pendant le transport.
+- Les routes actuelles sont uniquement des routes de transport physique. Le
+  lavage, la concentration et la vente restent des opérations futures distinctes.
+- Un ledger est invalide si `totals()` ou `initialTotals()` produisent `NaN` ou
+  `Infinity`, même lorsque chaque stock individuel est fini.

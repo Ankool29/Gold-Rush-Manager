@@ -18,6 +18,19 @@ export const STOCK = Object.freeze({
 
 export const STOCK_LOCATIONS = Object.freeze(Object.values(STOCK));
 
+export const PHYSICAL_STOCK_LOCATIONS = Object.freeze([
+  STOCK.GRAVEL,
+  STOCK.TRANSIT,
+  STOCK.PLANT_FEED,
+  STOCK.CONCENTRATE,
+  STOCK.TAILINGS,
+]);
+
+export const GOLD_STOCK_LOCATIONS = Object.freeze([
+  STOCK.RECOVERED_GOLD,
+  STOCK.SOLD_GOLD,
+]);
+
 export const TRANSFER_ROUTES = Object.freeze([
   Object.freeze([STOCK.GRAVEL, STOCK.TRANSIT]),
   Object.freeze([STOCK.TRANSIT, STOCK.GRAVEL]),

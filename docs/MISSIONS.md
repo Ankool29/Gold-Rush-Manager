@@ -1708,3 +1708,57 @@ modélisés mais aucune opération de lavage, récupération ou vente n'est simu
 - Les transferts non représentables exactement en Number sont refusés ; les
   futurs outils devront fractionner ou arrondir explicitement.
 - Aucune sauvegarde de partie persistante au-delà du snapshot JSON en mémoire.
+
+## GRM-GAME-01B — Correction après audit Codex
+
+Branche : `work/grm-game-01a`, base `9d1a2c3f0b56ff722418007068fca073385cf82f`.
+Aucun commit, push, merge ou PR. Aucune extraction V2, aucun lavage, aucune
+vente, aucune machine, aucune UI, aucune économie.
+
+### Corrections
+
+- Les stocks physiques (`gravel`, `transit`, `plantFeed`, `concentrate`,
+  `tailings`) sont validés : lorsqu'ils sont non vides, volume apparent,
+  volume solide et masse doivent être positifs, `solidVolume <= bulkVolume`, et
+  l'or total ne peut dépasser la masse.
+- `recoveredGold` et `soldGold` restent des stocks d'or légitimes sans volume
+  apparent, volume solide ni masse physique.
+- Les transferts de transport sont sans séparation ni enrichissement : les cinq
+  métriques déplacées doivent être exactement proportionnelles au stock source,
+  vérifié en unités binaires, puis transférées exactement.
+- Les routes restent `gravel → transit`, `transit → gravel` et
+  `transit → plantFeed`. Les opérations de lavage/concentration/vente restent
+  non implémentées.
+- `GameLedger.validate()` refuse désormais les agrégats `totals()` ou
+  `initialTotals()` non finis, même si chaque stock individuel est fini.
+- `GameSession` refuse les ticks au-delà de `Number.MAX_SAFE_INTEGER` sans
+  mutation de l'état.
+- `tests/regression-game.js` est intégré à `npm run check`.
+
+### Tests ajoutés
+
+- Transport d'or sans gravier refusé.
+- Composition de transport artificiellement modifiée refusée.
+- Stocks physiques incohérents refusés.
+- Exceptions légitimes `recoveredGold`/`soldGold` préservées.
+- Agrégats dépassant `Number.MAX_VALUE` refusés.
+- Valeurs subnormales valides et snapshots.
+- Limites des ticks et restauration invalide atomique.
+- Refus atomiques de composition et d'agrégats.
+
+### Validation
+
+- `npm run test:regression:game` : **17/17**.
+- `npm run check` : **93/93 historiques + 17/17 gameplay**.
+- `git diff --check` : propre.
+- Rapport d'audit généré restauré.
+
+### Limites
+
+- Aucune densité lithologique n'est vérifiée dans le ledger ; seule la
+  cohérence générique volume/masse/or est contrôlée.
+- Les stocks sont supposés homogènes pour un transfert partiel : la
+  composition transférée doit être exactement proportionnelle au stock source.
+- Les stocks d'or récupéré/vendu ne sont pas transférables dans cette mission ;
+  leurs routes de vente/lavage restent à définir avec les opérations futures.
+- Aucune extraction, machine, laverie, vente ou économie n'est implémentée.

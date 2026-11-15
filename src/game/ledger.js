@@ -1,6 +1,8 @@
 import {
   MATERIAL_METRICS,
   STOCK_LOCATIONS,
+  PHYSICAL_STOCK_LOCATIONS,
+  GOLD_STOCK_LOCATIONS,
   TRANSFER_ROUTES,
   GAME_LEDGER_SNAPSHOT_VERSION,
 } from "./constants.js";
@@ -8,6 +10,8 @@ import { GameError } from "./errors.js";
 
 const METRIC_SET = new Set(MATERIAL_METRICS);
 const LOCATION_SET = new Set(STOCK_LOCATIONS);
+const PHYSICAL_SET = new Set(PHYSICAL_STOCK_LOCATIONS);
+const GOLD_SET = new Set(GOLD_STOCK_LOCATIONS);
 const unitsView = new DataView(new ArrayBuffer(8));
 
 function clone(value) {
@@ -24,6 +28,12 @@ function binary(value) {
   const exponent = Number((bits >> 52n) & 2047n);
   const shift = BigInt(exponent ? exponent - 1 : 0);
   return ((bits & ((1n << 52n) - 1n)) | (exponent ? 1n << 52n : 0n)) << shift;
+}
+
+function stockUnits(stock) {
+  return Object.fromEntries(
+    MATERIAL_METRICS.map((metric) => [metric, binary(stock[metric])])
+  );
 }
 
 function totalUnits(stocks) {
@@ -82,7 +92,17 @@ function normalizeStocks(stocks, context) {
   return normalized;
 }
 
-function stockIssues(stocks, initialUnits) {
+function aggregateIssues(totals, scope) {
+  const issues = [];
+  for (const metric of MATERIAL_METRICS) {
+    if (!Number.isFinite(totals[metric]) || totals[metric] < 0) {
+      issues.push({ type: "nonFiniteTotals", scope, metric, value: totals[metric] });
+    }
+  }
+  return issues;
+}
+
+function stockIssues(stocks, initialStocks, initialUnits) {
   const issues = [];
   for (const location of STOCK_LOCATIONS) {
     const stock = stocks[location];
@@ -92,6 +112,10 @@ function stockIssues(stocks, initialUnits) {
         issues.push({ location, metric, value });
       }
     }
+    const goldTotal = stock.goldFine + stock.goldCoarse;
+    if (!Number.isFinite(goldTotal)) {
+      issues.push({ location, type: "nonFiniteGold", value: goldTotal });
+    }
     if (stock.solidVolume > stock.bulkVolume) {
       issues.push({
         location,
@@ -99,6 +123,22 @@ function stockIssues(stocks, initialUnits) {
         solidVolume: stock.solidVolume,
         bulkVolume: stock.bulkVolume,
       });
+    }
+    if (PHYSICAL_SET.has(location)) {
+      const positive = stock.bulkVolume > 0 || stock.solidVolume > 0 ||
+        stock.mass > 0 || goldTotal > 0;
+      if (positive) {
+        if (!(stock.bulkVolume > 0)) issues.push({ location, type: "physicalBulk" });
+        if (!(stock.solidVolume > 0)) issues.push({ location, type: "physicalSolid" });
+        if (!(stock.mass > 0)) issues.push({ location, type: "physicalMass" });
+        if (goldTotal > stock.mass) {
+          issues.push({ location, type: "goldAboveMass", goldTotal, mass: stock.mass });
+        }
+      }
+    } else if (GOLD_SET.has(location)) {
+      if (stock.bulkVolume !== 0 || stock.solidVolume !== 0 || stock.mass !== 0) {
+        issues.push({ location, type: "goldStockCarriesPhysicalMaterial" });
+      }
     }
   }
   const totals = totalUnits(stocks);
@@ -112,6 +152,8 @@ function stockIssues(stocks, initialUnits) {
       });
     }
   }
+  issues.push(...aggregateIssues(totalNumbers(stocks), "totals"));
+  issues.push(...aggregateIssues(totalNumbers(initialStocks), "initialTotals"));
   return issues;
 }
 
@@ -155,7 +197,7 @@ export class GameLedger {
   }
 
   validate() {
-    const issues = stockIssues(this.stocks, this.initialUnits);
+    const issues = stockIssues(this.stocks, this.initialStocks, this.initialUnits);
     return { ok: issues.length === 0, issues };
   }
 
@@ -179,29 +221,47 @@ export class GameLedger {
     if (!routeAllowed(from, to)) {
       throw new GameError("FORBIDDEN_ROUTE", `transfert interdit: ${from} -> ${to}`);
     }
+    if (!PHYSICAL_SET.has(from) || !PHYSICAL_SET.has(to)) {
+      throw new GameError("UNSUPPORTED_TRANSFER", "transport physique uniquement");
+    }
     const moved = normalizeMetrics(metrics, "transfert");
     const positive = MATERIAL_METRICS.some((metric) => moved[metric] > 0);
     if (!positive) {
       throw new GameError("EMPTY_TRANSFER", "transfert sans matière");
     }
+    const source = this.stocks[from];
+    for (const metric of MATERIAL_METRICS) {
+      if (moved[metric] > source[metric]) {
+        throw new GameError("INSUFFICIENT_STOCK", `stock insuffisant: ${from}/${metric}`);
+      }
+    }
+    const sourceUnits = stockUnits(source);
+    const movedUnits = stockUnits(moved);
+    if (!(sourceUnits.bulkVolume > 0n) || !(movedUnits.bulkVolume > 0n)) {
+      throw new GameError("INVALID_COMPOSITION", "transport physique sans volume apparent");
+    }
+    for (const metric of MATERIAL_METRICS) {
+      if (movedUnits[metric] * sourceUnits.bulkVolume !==
+          sourceUnits[metric] * movedUnits.bulkVolume) {
+        throw new GameError("INVALID_COMPOSITION", `composition modifiée: ${metric}`);
+      }
+    }
     const candidate = clone(this.stocks);
-    const source = candidate[from], destination = candidate[to];
+    const candidateSource = candidate[from];
+    const candidateDestination = candidate[to];
     for (const metric of MATERIAL_METRICS) {
       const amount = moved[metric];
       if (amount === 0) continue;
-      if (amount > source[metric]) {
-        throw new GameError("INSUFFICIENT_STOCK", `stock insuffisant: ${from}/${metric}`);
-      }
-      const nextSource = source[metric] - amount;
-      const nextDestination = destination[metric] + amount;
-      if (!exactDifference(source[metric], nextSource, amount) ||
-          !exactDifference(nextDestination, destination[metric], amount)) {
+      const nextSource = candidateSource[metric] - amount;
+      const nextDestination = candidateDestination[metric] + amount;
+      if (!exactDifference(candidateSource[metric], nextSource, amount) ||
+          !exactDifference(nextDestination, candidateDestination[metric], amount)) {
         throw new GameError("NON_EXACT_TRANSFER", `transfert non exact: ${metric}`);
       }
-      source[metric] = nextSource;
-      destination[metric] = nextDestination;
+      candidateSource[metric] = nextSource;
+      candidateDestination[metric] = nextDestination;
     }
-    const issues = stockIssues(candidate, this.initialUnits);
+    const issues = stockIssues(candidate, this.initialStocks, this.initialUnits);
     if (issues.length) {
       throw new GameError("INVALID_LEDGER", "transfert produirait un ledger invalide", issues);
     }
