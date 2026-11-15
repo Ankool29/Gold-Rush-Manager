@@ -54,6 +54,15 @@ button {
 }
 button:active { background: #2c3542; }
 #regen { border-color: var(--accent); color: var(--accent); }
+.mode-link {
+  color: var(--accent);
+  text-decoration: none;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  padding: 5px 9px;
+  font-size: 12px;
+  white-space: nowrap;
+}
 
 #chips {
   display: flex;

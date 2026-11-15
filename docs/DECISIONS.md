@@ -250,3 +250,18 @@ M8B introduit une prospection physique sur la V2 :
   nécessaires à la simulation, mais ne sont pas une interface joueur.
 - L'idempotence est stricte : même clé + mêmes paramètres retourne le résultat
   enregistré ; même clé + paramètres différents est refusée.
+
+## D-19 — Première interface tactile d'extraction
+
+- Le mode jeu V2 est une page séparée (`game.html`) qui ne remplace pas le
+  prototype legacy.
+- La carte tactile réutilise `MapView`; les informations publiques de cellule
+  sont limitées au relief, aux alluvions et à la disponibilité du matériau.
+- Chaque extraction appelle réellement `ExtractionSession.extract()` ; les
+  stocks et lots affichés proviennent du registre industriel, jamais d'une
+  simulation locale de l'interface.
+- Les commandes utilisent un identifiant unique et un verrou d'interface pour
+  empêcher les doubles extractions.
+- La sauvegarde est un export/import explicite du snapshot interne JSON, et non
+  une persistance navigateur implicite.
+- Aucune quantité d'or ni teneur exacte n'est exposée au joueur.

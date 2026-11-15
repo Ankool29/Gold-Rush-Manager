@@ -209,6 +209,19 @@ export class ExtractionSession {
     return this.lotLedger.getPublicLot(lotId);
   }
 
+  getPublicLots() {
+    return this.lotLedger.getPublicLots();
+  }
+
+  getPublicInventory() {
+    const totals = this.lotLedger.totals();
+    return {
+      bulkVolume: totals.bulkVolume,
+      solidVolume: totals.solidVolume,
+      mass: totals.mass,
+    };
+  }
+
   async snapshot() {
     const checkpoint = await serializeCheckpoint(captureCheckpoint(this.context));
     return {

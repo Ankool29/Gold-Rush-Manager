@@ -253,6 +253,10 @@ export class GameLotLedger {
     return lot ? publicLot(lot) : null;
   }
 
+  getPublicLots() {
+    return Array.from(this.lots.values(), publicLot);
+  }
+
   registerLot(input = {}) {
     const normalized = normalizeLot(input, { allowMissingId: true });
     const nextLotIdBefore = this.nextLotId;

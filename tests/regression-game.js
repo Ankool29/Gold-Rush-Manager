@@ -13,6 +13,7 @@ import {
 } from "../src/game/index.js";
 import { GeologyState, HydrologyState, ErosionState, SedimentationState, GoldCycleState,
   PROCESS, LITHO, createCheckpointContext } from "../src/v2/index.js";
+import { publicCellView } from "../src/ui/v2Layers.js";
 
 const cases = [];
 const test = (name, run) => cases.push({ name, run });
@@ -911,8 +912,24 @@ test("ExtractionSession — non-divulgation publique", async () => {
   assertNoPublicGold(result);
   assertNoPublicGold(session.getCommandResult("c1"));
   assertNoPublicGold(session.getPublicLot(result.lotId));
+  assertNoPublicGold(session.getPublicLots());
+  assertNoPublicGold(session.getPublicInventory());
   assert.equal(Object.hasOwn(result, "goldFine"), false);
   assert.equal(Object.hasOwn(result, "goldCoarse"), false);
+});
+
+
+
+test("Game UI — vue publique de cellule sans or", () => {
+  const session = new ExtractionSession({ context: extractionContext(), seed: "ui-01" });
+  const view = publicCellView(session, 0);
+  assert.equal(view.cell, 0);
+  assert.equal(view.x, 0);
+  assert.equal(view.y, 0);
+  assert.ok(view.surface > view.bedrockTop);
+  assert.ok(view.alluvialThickness > 0);
+  assert.equal(view.hasMaterial, true);
+  assertNoPublicGold(view);
 });
 
 

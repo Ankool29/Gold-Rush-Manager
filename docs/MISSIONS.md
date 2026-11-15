@@ -2060,3 +2060,51 @@ Aucun commit, push, merge ou PR.
 - `ExtractionSession` n'est pas encore relié à l'interface tactile ni à
   `GameSession`.
 - Aucun lavage, transport machine, vente ou économie n'est implémenté.
+
+## GRM-GAME-02E — Première interface tactile jouable
+
+Branche : `work/grm-game-01a`, base `6a979d97aa399b72c76dc9db13b25ae15c49c569`.
+Aucun commit, push, merge ou PR.
+
+### Interface
+
+- Nouvelle page `game.html` accessible depuis `index.html`, sans remplacer le
+  mode legacy.
+- Carte tactile `MapView`, sélection de cellule, volume d'extraction, résultat
+  public, stocks de gravier et lots récents.
+- Appel réel à `ExtractionSession.extract()` ; aucun stock simulé côté UI.
+- Verrou d'interface et identifiant de commande unique pour éviter les doubles
+  extractions.
+- Export/import explicite du snapshot interne JSON pour reprendre une partie.
+- Affichage limité aux informations publiques ; aucune teneur ou quantité d'or.
+- Mise en page portrait/paysage avec panneau défilant et boutons tactiles.
+
+### Fichiers
+
+- `game.html`, `game.css`
+- `src/ui/game.js`, `src/ui/v2Layers.js`
+- `index.html`, `style.css` : lien vers le mode jeu
+- `src/game/lots.js`, `src/game/extractionSession.js` : getters publics sans or
+- `tests/regression-game.js`
+- `README.md`, `docs/DECISIONS.md`, `docs/MISSIONS.md`
+
+### Vérifications
+
+- `npm run check` : **96/96 historiques + 40/40 gameplay**.
+- `git diff --check` : propre.
+- `node --check` des modules UI : conforme.
+- Serveur statique : `game.html`, `game.css`, `game.js`, `v2Layers.js`
+  servis en HTTP 200.
+- `publicCellView()` vérifiée sans or.
+- Non-divulgation des résultats, lots publics et inventaire public vérifiée.
+- Tests manuels Android restant à faire : rendu tactile réel, orientation,
+  molette/pinch, téléchargement/chargement du fichier de sauvegarde.
+
+### Limites
+
+- Le mode V2 utilise un monde 20×20 et un checkpoint M4 complet : génération et
+  extraction peuvent être sensibles au temps de calcul Android.
+- La persistance est un fichier JSON explicite, pas `localStorage`.
+- WebCrypto exige `localhost` ou HTTPS ; un accès LAN HTTP simple affiche une
+  erreur explicite.
+- Aucun lavage, transport machine, vente ou économie.

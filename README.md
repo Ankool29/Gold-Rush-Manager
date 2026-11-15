@@ -133,6 +133,27 @@ node tools/generate-reference.js   # régénération explicite uniquement
 cinq graines. Il ne doit être régénéré qu'après une décision explicite de
 changement de référence.
 
+## Mode jeu V2 — extraction
+
+Le mode extraction expérimental est accessible séparément du prototype legacy :
+
+```bash
+python3 -m http.server 8080
+```
+
+Puis ouvrir `http://localhost:8080/game.html` sur le téléphone ou le poste local.
+Le mode legacy reste disponible sur `index.html`.
+
+- toucher une cellule sur la carte ;
+- choisir un volume et appuyer sur « Extraire » ;
+- consulter les lots et les volumes de gravier extraits ;
+- sauvegarder/restaurer la partie via un fichier JSON interne.
+
+Le mode V2 utilise `runV2Simulation` et `ExtractionSession`. La teneur en or
+n'est jamais affichée. Le checkpoint interne utilise WebCrypto : utiliser
+`localhost` ou HTTPS, un accès LAN en HTTP simple peut désactiver l'extraction
+avec un message explicite.
+
 ## Utilisation
 
 - Carte tactile : 1 doigt = déplacement, 2 doigts = zoom (molette + clic-glisser

@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Gold Rush Manager — Extraction V2</title>
+<link rel="stylesheet" href="game.css">
+</head>
+<body>
+<header class="game-header">
+  <div class="game-brand">Gold Rush Manager <span>V2</span></div>
+  <div class="game-actions">
+    <input id="seed" value="yukon-1901" autocomplete="off" aria-label="Graine">
+    <button id="generate" type="button">Générer</button>
+    <button id="save" type="button" disabled>Sauvegarder</button>
+    <button id="load" type="button">Charger</button>
+    <input id="load-file" type="file" accept=".json,application/json" hidden>
+    <a class="legacy-link" href="index.html">Legacy</a>
+  </div>
+</header>
+<main class="game-main">
+  <section class="map-shell">
+    <canvas id="game-map"></canvas>
+  </section>
+  <aside class="game-panel">
+    <section class="panel-block">
+      <h2>Cellule</h2>
+      <div id="cell-info">Touchez une cellule pour inspecter le terrain.</div>
+    </section>
+    <section class="panel-block">
+      <h2>Extraction</h2>
+      <div id="volumes" class="volume-row"></div>
+      <button id="extract" type="button" class="primary" disabled>Extraire</button>
+      <div id="status" class="status">Préparation…</div>
+    </section>
+    <section class="panel-block">
+      <h2>Stocks extraits</h2>
+      <div id="inventory" class="inventory">—</div>
+    </section>
+    <section class="panel-block">
+      <h2>Lots récents</h2>
+      <div id="lots" class="lots">Aucun lot extrait.</div>
+    </section>
+    <p class="note">La teneur en or n'est pas affichée. Sauvegarde interne par fichier JSON.</p>
+  </aside>
+</main>
+<script type="module" src="src/ui/game.js"></script>
+</body>
+</html>
