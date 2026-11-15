@@ -10,10 +10,13 @@ export {
   GAME_LEDGER_SNAPSHOT_VERSION,
   GAME_LOT_SNAPSHOT_FORMAT,
   GAME_LOT_SNAPSHOT_VERSION,
+  GAME_EXTRACTION_SNAPSHOT_FORMAT,
+  GAME_EXTRACTION_SNAPSHOT_VERSION,
   GAME_SNAPSHOT_FORMAT,
   GAME_SNAPSHOT_VERSION,
 } from "./constants.js";
 export { GameError } from "./errors.js";
 export { GameLedger } from "./ledger.js";
 export { GameLotLedger } from "./lots.js";
+export { ExtractionSession } from "./extractionSession.js";
 export { GameSession } from "./session.js";

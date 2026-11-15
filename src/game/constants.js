@@ -57,5 +57,7 @@ export const FUTURE_COMMANDS = Object.freeze([
 export const GAME_LEDGER_SNAPSHOT_VERSION = 1;
 export const GAME_LOT_SNAPSHOT_FORMAT = "grm-game-lot-ledger";
 export const GAME_LOT_SNAPSHOT_VERSION = 1;
+export const GAME_EXTRACTION_SNAPSHOT_FORMAT = "grm-game-extraction-session";
+export const GAME_EXTRACTION_SNAPSHOT_VERSION = 1;
 export const GAME_SNAPSHOT_FORMAT = "grm-game-session";
 export const GAME_SNAPSHOT_VERSION = 1;

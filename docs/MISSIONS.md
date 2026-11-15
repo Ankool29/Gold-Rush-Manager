@@ -2009,3 +2009,54 @@ Aucun commit, push, merge ou PR.
 - `GameLotLedger` n'est pas encore intégré à `ExtractionSession` ni à une
   extraction V2.
 - Aucun lavage, transport machine, vente ou économie n'est implémenté.
+
+## GRM-GAME-02D4 — ExtractionSession fonctionnelle
+
+Branche : `work/grm-game-01a`, base `006bac2f28364829ba0eb085e7396715334f10a3`.
+Aucun commit, push, merge ou PR.
+
+### Architecture
+
+- `ExtractionSession` possède un contexte V2 à la frontière `afterM3`, un
+  `GameLotLedger` unique et un registre de commandes idempotentes.
+- La commande `extract({ commandId, cell, volume, sampleArea })` capture un
+  checkpoint V2 avant mutation, exécute `GeologyState.extractMaterial()`, crée
+  un lot avec les cinq métriques retournées, puis valide l'ensemble avant
+  publication.
+- Une erreur restaure le contexte V2, les lots, les agrégats et laisse les
+  commandes inchangées. Les références remplacées sont celles possédées par la
+  session.
+- Le snapshot interne combine checkpoint V2 encodé, lots, agrégats et registre
+  de commandes. La restauration construit et valide un candidat avant
+  remplacement.
+- Le résultat public contient statut, cellule, volume extrait, identifiant du
+  lot et provenance publique ; il ne contient jamais d'or exact.
+
+### Tests
+
+- Extraction réelle et crédit lot, débit/crédit égal pour les cinq métriques.
+- Plusieurs extractions dans un même stock et deux cellules de compositions
+  différentes.
+- Extraction partielle et terrain épuisé.
+- Répétition de commande et conflit de clé.
+- Échec injecté après extraction V2 et pendant l'enregistrement du lot.
+- Rollback global et comparaison des snapshots avant/après.
+- Snapshot/restauration déterministe, reprise et nouvelle extraction.
+- Non-divulgation des quantités d'or.
+
+### Validation
+
+- Tests gameplay : **39/39**.
+- Tests historiques : **96/96**.
+- Checkpoints M4 : **28/28**. M11A strict : 83/83. C4 : 18/18. M10A : 4/4.
+- `npm run check` : **96/96 + 39/39**. `git diff --check` : propre.
+- Rapport d'audit généré restauré.
+
+### Limites
+
+- Le snapshot interne est lourd (checkpoint M4 binaire complet encodé) et
+  grossit avec les commandes et lots ; aucune compaction n'est faite.
+- L'idempotence est en mémoire/snapshot, sans purge ni politique de rétention.
+- `ExtractionSession` n'est pas encore relié à l'interface tactile ni à
+  `GameSession`.
+- Aucun lavage, transport machine, vente ou économie n'est implémenté.

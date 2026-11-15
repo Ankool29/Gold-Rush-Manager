@@ -234,3 +234,19 @@ M8B introduit une prospection physique sur la V2 :
   reste un travail futur documenté.
 - Les snapshots conservent les lots, les totaux exacts d'entrée et la vue
   agrégée Number ; la restauration vérifie les trois avant remplacement.
+
+## D-18 — ExtractionSession et transaction globale
+
+- `ExtractionSession` possède un contexte V2 validé (`afterM3`), un unique
+  `GameLotLedger` et un registre de commandes idempotentes.
+- Une commande d'extraction valide sa clé et ses paramètres, capture un
+  checkpoint V2, exécute `extractMaterial()`, crée un lot avec les cinq
+  métriques réellement retournées et vérifie l'ensemble avant de publier.
+- Toute erreur restaure le contexte V2, les lots, les agrégats et laisse le
+  registre d'idempotence inchangé. Le contexte et le lot ledger appartiennent à
+  la session ; leur remplacement après rollback est donc cohérent.
+- Le résultat public ne contient ni `goldFine`, ni `goldCoarse`, ni teneur
+  exacte. Les snapshots internes conservent les métriques et les résultats
+  nécessaires à la simulation, mais ne sont pas une interface joueur.
+- L'idempotence est stricte : même clé + mêmes paramètres retourne le résultat
+  enregistré ; même clé + paramètres différents est refusée.

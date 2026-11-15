@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import {
+  ExtractionSession,
   GameError,
   GameLedger,
   GameLotLedger,
@@ -11,7 +12,7 @@ import {
   FUTURE_COMMANDS,
 } from "../src/game/index.js";
 import { GeologyState, HydrologyState, ErosionState, SedimentationState, GoldCycleState,
-  PROCESS, LITHO } from "../src/v2/index.js";
+  PROCESS, LITHO, createCheckpointContext } from "../src/v2/index.js";
 
 const cases = [];
 const test = (name, run) => cases.push({ name, run });
@@ -80,6 +81,23 @@ function assertNoPublicGold(value) {
     assert.notEqual(key, "goldCoarse");
     assertNoPublicGold(entry);
   }
+}
+
+
+function extractionContext() {
+  const geology = new GeologyState({ size: 2, cellMeters: 4, bedrockTop: [1000, 990, 980, 970] });
+  geology.addDeposit(0, { period: 0, process: PROCESS.CHANNEL, litho: LITHO.GRAVEL,
+    thickness: 1, porosity: 0.3, goldFine: 2, goldCoarse: 0 });
+  geology.addDeposit(1, { period: 0, process: PROCESS.CHANNEL, litho: LITHO.SAND,
+    thickness: 1, porosity: 0.25, goldFine: 0, goldCoarse: 3 });
+  const hydrology = new HydrologyState({ geology, boundary: "closed", channelThreshold: 1 });
+  const erosion = new ErosionState({ geology, hydrologyState: hydrology });
+  const sediment = erosion.sediment;
+  const sedimentation = new SedimentationState({ erosionState: erosion });
+  const gold = new GoldCycleState({ geology, erosionState: erosion, sedimentationState: sedimentation });
+  erosion.erodePeriod({ period: 0, baseDepth: 0 });
+  return createCheckpointContext({ geology, hydrology, erosion, sediment, sedimentation, gold },
+    { phase: "afterM3", period: 0 });
 }
 
 function expectError(code, run) {
@@ -763,6 +781,138 @@ test("GameLotLedger — vue Number non finie refusée sans mutation", () => {
     metrics: huge, provenance: { cell: 1, stratum: 0 } }));
   assert.deepEqual(ledger.snapshot(), before);
   assert.deepEqual(ledger.totalsExact().total, metricUnits(huge));
+});
+
+
+
+test("ExtractionSession — extraction réelle et crédit lot", async () => {
+  const session = new ExtractionSession({ context: extractionContext(), seed: "extract-01" });
+  const result = await session.extract({ commandId: "c1", cell: 0, volume: 0.01, sampleArea: 0.1 });
+  assert.equal(result.status, "extracted");
+  assert.equal(result.cell, 0);
+  assert.ok(result.volume > 0);
+  assert.equal(typeof result.lotId, "string");
+  assertNoPublicGold(result);
+  assert.deepEqual(session.getCommandResult("c1"), result);
+  assertNoPublicGold(session.getCommandResult("c1"));
+  assert.equal(session.commands.size, 1);
+  assert.equal(session.context.state.geology.budgets.sample.count, 1);
+  const lots = session.lotLedger.snapshot().lots;
+  assert.equal(lots.length, 1);
+  assert.deepEqual(lots[0].metrics, session.commands.get("c1").metrics);
+  assert.ok(lots[0].metrics.goldFine > 0);
+  assert.equal(session.context.state.geology.budgets.sample.removedGoldFine > 0, true);
+  assert.ok(session.validate().ok, JSON.stringify(session.validate().issues));
+});
+
+test("ExtractionSession — plusieurs extractions et compositions différentes", async () => {
+  const session = new ExtractionSession({ context: extractionContext(), seed: "extract-02" });
+  await session.extract({ commandId: "c1", cell: 0, volume: 0.01, sampleArea: 0.1 });
+  await session.extract({ commandId: "c2", cell: 0, volume: 0.02, sampleArea: 0.2 });
+  await session.extract({ commandId: "c3", cell: 1, volume: 0.02, sampleArea: 0.2 });
+  assert.equal(session.commands.size, 3);
+  assert.equal(session.context.state.geology.budgets.sample.count, 3);
+  assert.equal(session.lotLedger.snapshot().lots.length, 3);
+  const exact = lotTotalsUnits(session.lotLedger);
+  assert.deepEqual(exact, session.lotLedger.totalsExact().total);
+  assert.deepEqual(session.lotLedger.initialTotalsExact(), exact);
+  const lots = session.lotLedger.snapshot().lots;
+  assert.equal(lots.find((lot) => lot.provenance.cell === 0).metrics.goldCoarse, 0);
+  assert.ok(lots.find((lot) => lot.provenance.cell === 1).metrics.goldCoarse > 0);
+  assert.ok(session.validate().ok, JSON.stringify(session.validate().issues));
+});
+
+test("ExtractionSession — idempotence et conflit de clé", async () => {
+  const session = new ExtractionSession({ context: extractionContext(), seed: "extract-03" });
+  const first = await session.extract({ commandId: "same", cell: 0, volume: 0.01, sampleArea: 0.1 });
+  const before = await session.snapshot();
+  const replay = await session.extract({ commandId: "same", cell: 0, volume: 0.01, sampleArea: 0.1 });
+  assert.deepEqual(replay, first);
+  assert.deepEqual(await session.snapshot(), before);
+  await assert.rejects(
+    () => session.extract({ commandId: "same", cell: 1, volume: 0.01, sampleArea: 0.1 }),
+    (error) => error instanceof GameError && error.code === "IDEMPOTENCY_CONFLICT"
+  );
+  assert.deepEqual(await session.snapshot(), before);
+});
+
+test("ExtractionSession — extraction partielle et terrain épuisé", async () => {
+  const session = new ExtractionSession({ context: extractionContext(), seed: "extract-04" });
+  const partial = await session.extract({ commandId: "partial", cell: 0, volume: 0.01, sampleArea: 0.1 });
+  assert.ok(partial.volume > 0);
+  const before = await session.snapshot();
+  await assert.rejects(
+    () => session.extract({ commandId: "empty", cell: 2, volume: 0.01, sampleArea: 0.1 }),
+    /disponible/
+  );
+  assert.deepEqual(await session.snapshot(), before);
+  assert.equal(session.commands.size, 1);
+  assert.equal(session.context.state.geology.budgets.sample.count, 1);
+});
+
+test("ExtractionSession — rollback après débit V2", async () => {
+  const session = new ExtractionSession({ context: extractionContext(), seed: "extract-05" });
+  const before = await session.snapshot();
+  session.lotLedger.registerLot = () => { throw new Error("lot registration injected"); };
+  await assert.rejects(
+    () => session.extract({ commandId: "fail", cell: 0, volume: 0.01, sampleArea: 0.1 }),
+    /lot registration injected/
+  );
+  assert.deepEqual(await session.snapshot(), before);
+  assert.equal(session.commands.size, 0);
+  assert.equal(session.context.state.geology.budgets.sample.count, 0);
+  const retry = await session.extract({ commandId: "fail", cell: 0, volume: 0.01, sampleArea: 0.1 });
+  assert.equal(retry.status, "extracted");
+  assert.ok(session.validate().ok, JSON.stringify(session.validate().issues));
+});
+
+test("ExtractionSession — rollback pendant le crédit du lot", async () => {
+  const session = new ExtractionSession({ context: extractionContext(), seed: "extract-06" });
+  const before = await session.snapshot();
+  const original = session.lotLedger.registerLot.bind(session.lotLedger);
+  session.lotLedger.registerLot = (input) => {
+    original(input);
+    throw new Error("lot credit injected");
+  };
+  await assert.rejects(
+    () => session.extract({ commandId: "fail", cell: 1, volume: 0.02, sampleArea: 0.2 }),
+    /lot credit injected/
+  );
+  assert.deepEqual(await session.snapshot(), before);
+  assert.equal(session.commands.size, 0);
+  assert.equal(session.lotLedger.snapshot().lots.length, 0);
+  const retry = await session.extract({ commandId: "fail", cell: 1, volume: 0.02, sampleArea: 0.2 });
+  assert.equal(retry.status, "extracted");
+  assert.ok(session.validate().ok, JSON.stringify(session.validate().issues));
+});
+
+test("ExtractionSession — snapshot/restauration déterministe", async () => {
+  const session = new ExtractionSession({ context: extractionContext(), seed: "extract-07" });
+  const first = await session.extract({ commandId: "c1", cell: 0, volume: 0.01, sampleArea: 0.1 });
+  const snapshot = JSON.parse(JSON.stringify(await session.snapshot()));
+  const restored = await ExtractionSession.fromSnapshot(snapshot);
+  assert.deepEqual(await restored.snapshot(), snapshot);
+  const replay = await restored.extract({ commandId: "c1", cell: 0, volume: 0.01, sampleArea: 0.1 });
+  assert.deepEqual(replay, first);
+  assert.deepEqual(await restored.snapshot(), snapshot);
+  const second = await restored.extract({ commandId: "c2", cell: 1, volume: 0.02, sampleArea: 0.2 });
+  assert.equal(second.status, "extracted");
+  assert.ok(restored.validate().ok, JSON.stringify(restored.validate().issues));
+  const invalid = JSON.parse(JSON.stringify(await restored.snapshot()));
+  invalid.checkpoint = "invalid";
+  await assert.rejects(() => session.restore(invalid), (error) =>
+    error instanceof GameError && error.code === "INVALID_SNAPSHOT");
+  assert.ok(session.validate().ok);
+});
+
+test("ExtractionSession — non-divulgation publique", async () => {
+  const session = new ExtractionSession({ context: extractionContext(), seed: "extract-08" });
+  const result = await session.extract({ commandId: "c1", cell: 0, volume: 0.01, sampleArea: 0.1 });
+  assertNoPublicGold(result);
+  assertNoPublicGold(session.getCommandResult("c1"));
+  assertNoPublicGold(session.getPublicLot(result.lotId));
+  assert.equal(Object.hasOwn(result, "goldFine"), false);
+  assert.equal(Object.hasOwn(result, "goldCoarse"), false);
 });
 
 
