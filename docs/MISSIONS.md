@@ -2108,3 +2108,91 @@ Aucun commit, push, merge ou PR.
 - WebCrypto exige `localhost` ou HTTPS ; un accès LAN HTTP simple affiche une
   erreur explicite.
 - Aucun lavage, transport machine, vente ou économie.
+
+## GRM-GAME-02F — Ergonomie tactile et lisibilité du terrain
+
+Branche : `work/grm-game-01a`, base `19deb6b4a49c2a4e9ec058c2333804ac716f6148`.
+Aucun commit, push, merge ou PR.
+
+### Améliorations
+
+- `MapView.fitWidth()` cadre la carte sur la largeur de l'écran ; `maxScale`
+  configurable permet un zoom adapté au mobile.
+- Recadrage automatique au changement d'orientation ; le pan, le pinch et la
+  sélection tactile existants sont conservés.
+- Carte agrandie et rendu pixelisé ; cellules extraites marquées avec les
+  provenances publiques des lots.
+- Volume disponible public affiché dans l'inspector ; bouton « Max » utilisant
+  exactement le volume disponible, sans arrondi interne.
+- Refus UI explicite si le volume demandé dépasse le disponible ou si le terrain
+  est épuisé, avant l'appel moteur ; les validations V2 restent en place.
+- Décimales d'affichage adaptées aux petites quantités, sans arrondir
+  `state.volume` ni les quantités du moteur.
+- Panneau mobile en portrait (40 vh max) et paysage (panneau latéral), boutons
+  tactiles et absence de défilement horizontal.
+- Fonctions Générer, Sauvegarder, Charger et Legacy conservées.
+
+### Fichiers
+
+- `game.html`, `game.css`
+- `src/ui/game.js`, `src/ui/v2Layers.js`
+- `src/ui/mapView.js`
+- `src/game/lots.js`, `src/game/extractionSession.js` (getters publics)
+- `tests/regression-game.js`
+- `README.md` si nécessaire, `docs/DECISIONS.md`, `docs/MISSIONS.md`
+
+### Vérifications automatisées
+
+- `npm run check` : **96/96 historiques + 40/40 gameplay**.
+- `git diff --check` : propre.
+- `node --check` de `game.js`, `v2Layers.js`, `mapView.js` : conforme.
+- Serveur statique local : pages et modules UI servis en HTTP 200.
+- `publicCellView()` : volume disponible présent, réduit après extraction,
+  aucune quantité d'or exposée.
+- Checkpoints M4 et suites historiques inchangés.
+
+### Vérifications manuelles Android restant à faire
+
+- carte réellement cadrée sur la largeur en portrait et paysage ;
+- pan, pinch, sélection fiable au doigt et absence de scroll involontaire ;
+- bouton « Max », extraction partielle, épuisement et messages d'erreur ;
+- lisibilité des marqueurs de cellules excavées ;
+- export/import du fichier de sauvegarde interne ;
+- stabilité WebCrypto sur l'origine réellement utilisée.
+
+### Limites
+
+- Le cadrage initial privilégie la largeur et peut nécessiter un pan vertical.
+- Aucun test DOM/navigateur automatisé n'est disponible dans le dépôt.
+- Aucun lavage, transport machine, vente ou économie.
+
+### Correctif cadrage après test Galaxy S25 Ultra
+
+Le test réel a montré une carte conservant sa petite taille malgré `fitWidth()`.
+Cause locale : `fitWidth()` utilisait la résolution interne du canvas sans la
+rafraîchir ; si le conteneur avait été dimensionné après le constructeur (ou
+après un changement de disposition), le cadrage était calculé sur une ancienne
+taille. Les gestes pinch/molette conservaient en outre un plafond codé à 16,
+inférieur à l'échelle de largeur sur un écran haute densité.
+
+Corrections :
+
+- `fitWidth()` appelle désormais `resize()` avant de calculer l'échelle.
+- `fitWidthScale()` est extrait comme calcul testable ; `maxScale` est utilisé
+  pour le cadrage et les gestes pinch/molette.
+- Un `ResizeObserver` sur la zone carte recadre après dimensionnement réel ou
+  changement d'orientation ; un second cadrage est planifié après génération
+  et restauration.
+- Les modules UI modifiés sont chargés avec une version de cache (`?v=02f3`)
+  depuis `game.html`, le lien du mode jeu, `game.js`, `mapView.js` et
+  `v2Layers.js`.
+
+Tests automatisés supplémentaires :
+
+- `fitWidthScale()` vérifie le calcul largeur/échelle/plafond ;
+- un faux canvas vérifie que `fitWidth()` rafraîchit sa résolution et produit
+  une échelle de 60 pour 1200 px de large et 20 cellules.
+
+Validation : `npm run check` **96/96 + 42/42**, `git diff --check` propre,
+`node --check` des modules UI conforme, serveur statique HTTP 200. Le rendu réel
+et le cache navigateur Android restent à revérifier manuellement.

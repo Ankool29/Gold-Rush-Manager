@@ -1,3 +1,8 @@
+export function fitWidthScale(canvasWidth, cellCount, maxScale = 256) {
+  const widthScale = canvasWidth / cellCount;
+  return Math.min(maxScale, Math.max(1, Number.isFinite(widthScale) ? widthScale : 1));
+}
+
 export class MapView {
   constructor(canvas, opts = {}) {
     this.canvas = canvas;
@@ -13,6 +18,7 @@ export class MapView {
     this.pinch = null;
     this.downInfo = null;
     this.pending = false;
+    this.maxScale = opts.maxScale ?? 16;
     this._bind();
     this.resize();
   }
@@ -28,6 +34,15 @@ export class MapView {
 
   setLayer(layerCanvas) {
     this.layerCanvas = layerCanvas;
+    this.requestDraw();
+  }
+
+  fitWidth() {
+    this.resize();
+    this.scale = fitWidthScale(this.canvas.width, this.N, this.maxScale);
+    this.cx = this.N / 2;
+    this.cy = this.N / 2;
+    this.clampView();
     this.requestDraw();
   }
 
@@ -53,7 +68,7 @@ export class MapView {
 
   clampView() {
     const fit = Math.min(this.canvas.width, this.canvas.height) / this.N;
-    this.scale = Math.min(16, Math.max(fit, this.scale));
+    this.scale = Math.min(this.maxScale, Math.max(fit, this.scale));
     const halfW = this.canvas.width / 2 / this.scale;
     const halfH = this.canvas.height / 2 / this.scale;
     this.cx = halfW >= this.N / 2 ? this.N / 2
@@ -120,7 +135,7 @@ export class MapView {
         const [a, b] = [...this.pointers.values()];
         const d = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
         const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-        this.scale = Math.min(16, Math.max(0.5, this.pinch.scale * (d / this.pinch.dist)));
+        this.scale = Math.min(this.maxScale, Math.max(0.5, this.pinch.scale * (d / this.pinch.dist)));
         const w = this.canvas.width, h = this.canvas.height;
         this.cx = this.pinch.world.x + w / 2 / this.scale - (mid.x * this.dpr) / this.scale;
         this.cy = this.pinch.world.y + h / 2 / this.scale - (mid.y * this.dpr) / this.scale;
@@ -157,7 +172,7 @@ export class MapView {
       const px = e.clientX - rect.left, py = e.clientY - rect.top;
       const world = this.screenToWorld(px, py);
       const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
-      this.scale = Math.min(16, Math.max(0.5, this.scale * factor));
+      this.scale = Math.min(this.maxScale, Math.max(0.5, this.scale * factor));
       const w = this.canvas.width, h = this.canvas.height;
       this.cx = world.x + w / 2 / this.scale - (px * this.dpr) / this.scale;
       this.cy = world.y + h / 2 / this.scale - (py * this.dpr) / this.scale;

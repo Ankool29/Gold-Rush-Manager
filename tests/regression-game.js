@@ -14,6 +14,7 @@ import {
 import { GeologyState, HydrologyState, ErosionState, SedimentationState, GoldCycleState,
   PROCESS, LITHO, createCheckpointContext } from "../src/v2/index.js";
 import { publicCellView } from "../src/ui/v2Layers.js";
+import { MapView, fitWidthScale } from "../src/ui/mapView.js";
 
 const cases = [];
 const test = (name, run) => cases.push({ name, run });
@@ -920,7 +921,7 @@ test("ExtractionSession — non-divulgation publique", async () => {
 
 
 
-test("Game UI — vue publique de cellule sans or", () => {
+test("Game UI — vue publique de cellule sans or", async () => {
   const session = new ExtractionSession({ context: extractionContext(), seed: "ui-01" });
   const view = publicCellView(session, 0);
   assert.equal(view.cell, 0);
@@ -928,8 +929,42 @@ test("Game UI — vue publique de cellule sans or", () => {
   assert.equal(view.y, 0);
   assert.ok(view.surface > view.bedrockTop);
   assert.ok(view.alluvialThickness > 0);
+  assert.ok(view.availableVolume > 0);
   assert.equal(view.hasMaterial, true);
   assertNoPublicGold(view);
+  const before = view.availableVolume;
+  await session.extract({ commandId: "ui-extract", cell: 0, volume: 0.01, sampleArea: 0.1 });
+  const after = publicCellView(session, 0);
+  assert.ok(after.availableVolume < before);
+  assertNoPublicGold(after);
+});
+
+
+
+test("Game UI — cadrage carte sur la largeur", () => {
+  assert.equal(fitWidthScale(1200, 20, 256), 60);
+  assert.equal(fitWidthScale(50, 20, 256), 2.5);
+  assert.equal(fitWidthScale(1200, 20, 16), 16);
+  assert.equal(fitWidthScale(0, 20, 256), 1);
+});
+
+
+
+test("Game UI — fitWidth rafraîchit le canvas et le cadrage", () => {
+  const fake = {
+    N: 20, maxScale: 256, scale: 1, cx: 0, cy: 0, resized: 0,
+    canvas: { width: 40, height: 30 },
+    resize() {
+      this.resized++;
+      this.canvas.width = 1200;
+      this.canvas.height = 800;
+    },
+    clampView: MapView.prototype.clampView,
+    requestDraw() {},
+  };
+  MapView.prototype.fitWidth.call(fake);
+  assert.equal(fake.resized, 1);
+  assert.equal(fake.scale, 60);
 });
 
 

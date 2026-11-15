@@ -1,8 +1,8 @@
 import { runV2Simulation, createCheckpointContext } from "../v2/index.js";
 import { ExtractionSession } from "../game/index.js";
-import { MapView } from "./mapView.js";
-import { buildTerrainCanvas, publicCellView } from "./v2Layers.js";
-import { formatMass, formatThickness, formatVolume } from "./format.js";
+import { MapView } from "./mapView.js?v=02f3";
+import { buildTerrainCanvas, publicCellView } from "./v2Layers.js?v=02f3";
+import { formatMass, formatThickness, formatVolume, frNumber } from "./format.js";
 
 const WORLD_SIZE = 20;
 const CELL_METERS = 4;
@@ -29,7 +29,19 @@ const cellInfo = document.getElementById("cell-info");
 const volumesEl = document.getElementById("volumes");
 const inventoryEl = document.getElementById("inventory");
 const lotsEl = document.getElementById("lots");
-const view = new MapView(canvas, { onSelect: selectCell });
+const view = new MapView(canvas, { onSelect: selectCell, maxScale: 256 });
+const mapShell = document.querySelector(".map-shell");
+let observedWidth = 0, observedHeight = 0;
+if ("ResizeObserver" in window) {
+  const observer = new ResizeObserver((entries) => {
+    const rect = entries[0].contentRect;
+    if (Math.abs(rect.width - observedWidth) < 1 && Math.abs(rect.height - observedHeight) < 1) return;
+    observedWidth = rect.width;
+    observedHeight = rect.height;
+    if (state.session && !state.busy) view.fitWidth();
+  });
+  observer.observe(mapShell);
+}
 
 function setStatus(message, error = false) {
   statusEl.textContent = message;
@@ -50,16 +62,30 @@ function commandId() {
   return uuid ?? `cmd-${Date.now().toString(36)}-${commandCounter}`;
 }
 
-function buildVolumeButtons() {
+function displayVolume(value) {
+  if (!Number.isFinite(value)) return "—";
+  if (value > 0 && value < 0.01) return frNumber(value, 4) + " m³";
+  return formatVolume(value);
+}
+
+function buildVolumeButtons(info = null) {
   volumesEl.innerHTML = "";
-  for (const volume of VOLUMES) {
+  const entries = VOLUMES.map((volume) => ({ volume, label: formatVolume(volume), max: false }));
+  if (info && info.availableVolume > 0 &&
+      !VOLUMES.some((volume) => volume === info.availableVolume)) {
+    entries.push({ volume: info.availableVolume, label: `Max ${displayVolume(info.availableVolume)}`, max: true });
+  }
+  for (const entry of entries) {
     const button = document.createElement("button");
     button.type = "button";
-    button.className = "volume" + (volume === state.volume ? " active" : "");
-    button.textContent = formatVolume(volume);
+    button.className = "volume" +
+      (entry.volume === state.volume ? " active" : "") +
+      (entry.max ? " max" : "");
+    button.textContent = entry.label;
     button.addEventListener("click", () => {
-      state.volume = volume;
+      state.volume = entry.volume;
       for (const child of volumesEl.children) child.classList.toggle("active", child === button);
+      renderCellInfo();
     });
     volumesEl.appendChild(button);
   }
@@ -81,10 +107,18 @@ function renderCellInfo() {
     return;
   }
   const info = publicCellView(state.session, state.selected.cell);
-  cellInfo.innerHTML =
+  let detail =
     `<b>Cellule (${info.x} ; ${info.y})</b><br>` +
     `Altitude : ${formatThickness(info.surface)} · roche mère : ${formatThickness(info.bedrockTop)}<br>` +
-    `Alluvions : ${formatThickness(info.alluvialThickness)} · ${info.hasMaterial ? "matériau disponible" : "roche mère affleurante"}`;
+    `Alluvions : ${formatThickness(info.alluvialThickness)} · ` +
+    `volume disponible : ${displayVolume(info.availableVolume)}`;
+  if (!info.hasMaterial) {
+    detail += `<br><span class="warning">Terrain épuisé : roche mère affleurante.</span>`;
+  } else if (state.volume > info.availableVolume) {
+    detail += `<br><span class="warning">Volume demandé supérieur au disponible. Utilisez « Max ».</span>`;
+  }
+  cellInfo.innerHTML = detail;
+  buildVolumeButtons(info);
 }
 
 function updateInventory() {
@@ -105,7 +139,7 @@ function updateInventory() {
   }
   const last = lots.slice(-5).reverse();
   lotsEl.innerHTML = last.map((lot) =>
-    `<div class="lot"><b>${lot.id}</b><span>Cellule ${lot.provenance.cell} · ${formatVolume(lot.bulkVolume)}</span></div>`
+    `<div class="lot"><b>${lot.id}</b><span>Cellule ${lot.provenance.cell} · ${displayVolume(lot.bulkVolume)}</span></div>`
   ).join("");
 }
 
@@ -115,7 +149,12 @@ function rebuildMap({ recenter = false } = {}) {
   const layer = buildTerrainCanvas(geology, { extractedCells: state.extractedCells });
   view.N = geology.size;
   view.setLayer(layer);
-  if (recenter) view.centerOn(geology.size / 2, geology.size / 2, 1);
+  if (recenter) {
+    view.fitWidth();
+    requestAnimationFrame(() => {
+      if (state.session) view.fitWidth();
+    });
+  }
   if (state.selected) view.setSelection(state.selected.x, state.selected.y);
 }
 
@@ -155,6 +194,16 @@ async function extract() {
   if (state.busy || !state.selected || !state.session) return;
   const geology = state.session.context.state.geology;
   const cell = state.selected.cell;
+  const info = publicCellView(state.session, cell);
+  if (!info.hasMaterial || info.availableVolume <= 0) {
+    setStatus("Terrain épuisé : aucun matériau extractible dans cette cellule.", true);
+    return;
+  }
+  if (state.volume > info.availableVolume) {
+    setStatus(`Volume demandé supérieur au disponible (${displayVolume(info.availableVolume)}).`, true);
+    renderCellInfo();
+    return;
+  }
   const volume = state.volume;
   const id = commandId();
   setBusy(true);
@@ -170,7 +219,7 @@ async function extract() {
     rebuildMap();
     renderCellInfo();
     updateInventory();
-    setStatus(`Lot ${result.lotId} créé — ${formatVolume(result.volume)} extraits.`);
+    setStatus(`Lot ${result.lotId} créé — ${displayVolume(result.volume)} extraits.`);
   } catch (error) {
     setStatus(`Extraction refusée : ${error.message}`, true);
   } finally {
@@ -189,7 +238,7 @@ async function saveGame() {
     link.href = URL.createObjectURL(blob);
     link.download = `grm-extraction-${state.session.seed}.json`;
     link.click();
-    URL.revokeObjectURL(link.href);
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
     setStatus("Sauvegarde exportée. Conservez ce fichier pour reprendre.");
   } catch (error) {
     setStatus(`Sauvegarde impossible : ${error.message}`, true);
@@ -234,6 +283,15 @@ loadFile.addEventListener("change", () => loadGame(loadFile.files?.[0]));
 
 buildVolumeButtons();
 setBusy(false);
+let lastPortrait = window.matchMedia("(orientation: portrait)").matches;
+window.addEventListener("resize", () => {
+  const portrait = window.matchMedia("(orientation: portrait)").matches;
+  if (portrait === lastPortrait) return;
+  lastPortrait = portrait;
+  setTimeout(() => {
+    if (state.session) view.fitWidth();
+  }, 120);
+});
 if (!globalThis.crypto?.subtle) {
   setStatus("WebCrypto indisponible : ouvrez cette page via localhost ou HTTPS.", true);
 }

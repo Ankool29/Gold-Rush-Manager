@@ -265,3 +265,19 @@ M8B introduit une prospection physique sur la V2 :
 - La sauvegarde est un export/import explicite du snapshot interne JSON, et non
   une persistance navigateur implicite.
 - Aucune quantité d'or ni teneur exacte n'est exposée au joueur.
+
+## D-20 — Ergonomie tactile de la carte d'extraction
+
+- La carte V2 est cadrée sur la largeur disponible (`fitWidth`) avec un zoom
+  maximal adapté à l'écran ; le déplacement et le pinch restent assurés par
+  `MapView`.
+- Le recadrage est réappliqué au changement d'orientation, sans modifier les
+  cellules ni la génération.
+- Le volume disponible est une information publique calculée depuis l'épaisseur
+  alluvionnaire et la surface de cellule. Un bouton « Max » propose exactement
+  ce volume ; les quantités internes ne sont pas arrondies.
+- Une extraction demandée au-delà du disponible est refusée côté interface avec
+  un message clair, avant l'appel au moteur ; le moteur conserve ses propres
+  validations.
+- Les cellules déjà extraites sont marquées sur la carte à partir des
+  provenances publiques des lots. Aucune teneur en or n'est affichée.

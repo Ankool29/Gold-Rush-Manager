@@ -59,10 +59,12 @@ export function buildTerrainCanvas(geology, { extractedCells = new Set() } = {})
   }
   ctx.putImageData(image, 0, 0);
   if (extractedCells.size) {
-    ctx.fillStyle = "rgba(232, 181, 58, 0.9)";
     for (const cell of extractedCells) {
       const x = cell % size, y = Math.floor(cell / size);
-      ctx.fillRect(Math.max(0, x - 1), Math.max(0, y - 1), 2, 2);
+      ctx.fillStyle = "rgba(232, 181, 58, 0.95)";
+      ctx.fillRect(Math.max(0, x - 1), Math.max(0, y - 1), 3, 3);
+      ctx.fillStyle = "rgba(20, 24, 28, 0.9)";
+      ctx.fillRect(x, y, 1, 1);
     }
   }
   return canvas;
@@ -71,7 +73,7 @@ export function buildTerrainCanvas(geology, { extractedCells = new Set() } = {})
 export function publicCellView(session, cell) {
   const geology = session.context.state.geology;
   const column = geology.getColumn(cell);
-  const alluvialThickness = column.surface - column.bedrockTop;
+  const alluvialThickness = Math.max(0, column.surface - column.bedrockTop);
   return {
     cell,
     x: cell % geology.size,
@@ -79,6 +81,7 @@ export function publicCellView(session, cell) {
     surface: column.surface,
     bedrockTop: column.bedrockTop,
     alluvialThickness,
+    availableVolume: alluvialThickness * geology.cellArea,
     hasMaterial: alluvialThickness > 0,
   };
 }
