@@ -1910,3 +1910,54 @@ Aucun commit, push, merge ou PR. Aucune extraction géologique déclenchée.
 - Les snapshots de lots contiennent l'or exact et restent des données internes,
   pas une vue joueur.
 - Aucun lavage, transport machine, vente ou économie n'est implémenté.
+
+## GRM-GAME-02D1 — Checkpoint V2 après extraction aurifère
+
+Branche : `work/grm-game-01a`, base `4809669779750d6eaceceda295b1029c3596751e`.
+Aucun commit, push, merge ou PR. Correction locale du checkpoint M4 V1.
+
+### Cause
+
+Après `extractMaterial()`, l'or prélevé est retiré des strates et cumulé dans
+`geology.budgets.sample.removedGoldFine/removedGoldCoarse`. Le checkpoint
+appelait `GoldCycleState.validate()` sans ces totaux, donc l'inventaire M6
+comptait l'or extrait comme manquant et la capture échouait en
+`ConservationMismatch`.
+
+### Correction
+
+- Le checkpoint transmet désormais à `GoldCycleState.validate({ samples })` un
+  adaptateur de totaux construit depuis `geology.budgets.sample` (or fin et
+  grossier, en grammes).
+- `GeologyState.validate()` reste exécuté et vérifie le budget `sample` contre
+  les strates et les autres budgets.
+- Le format M4 V1, son encodage, son décodage et ses autres validations sont
+  inchangés.
+- Aucune modification de `GameLedger`, `GameLotLedger`, `GameSession` ou du
+  pipeline legacy.
+
+### Tests ajoutés
+
+- Checkpoint avant extraction.
+- Checkpoints après extraction sans or, or fin, or grossier et les deux classes.
+- Capture/restauration suivie d'une nouvelle extraction.
+- Conservation des cinq métriques et égalité des budgets `sample` avec les
+  retraits réels.
+- Refus des budgets `sample` altérés après extraction.
+- Double capture identique après restauration.
+
+### Validation
+
+- Checkpoints M4 : **28/28** (21 existants + 7 extraction).
+- Tests historiques : **96/96**. Tests gameplay : **28/28**.
+- `npm run check` : **96/96 + 28/28**.
+- M11A strict : 83/83. C4 : 18/18. M10A : 4/4.
+- `git diff --check` : propre. Rapport d'audit généré restauré.
+
+### Risques résiduels
+
+- Le checkpoint valide les totaux `sample` des budgets géologiques, pas un
+  `SampleLedger` de prospection séparé ; une divergence entre ce ledger et les
+  budgets reste hors de ce contrôle.
+- Le checkpoint ne fournit pas encore l'idempotence, les lots industriels ni le
+  snapshot global d'`ExtractionSession`.

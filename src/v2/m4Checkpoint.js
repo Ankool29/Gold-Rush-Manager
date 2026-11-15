@@ -201,7 +201,14 @@ function assertCheckpoint(c) {
   for (const group of Object.values(g.budgets)) for (const value of Object.values(group)) {
     requireState(finiteStock(value), 'InvalidNumericState', 'budget invalide');
   }
-  requireState(g.validate().ok && gold.validate().ok, 'ConservationMismatch', 'géologie/source invalide');
+  const sampleTotals = {
+    totals: () => ({
+      extractedGoldFine: g.budgets.sample.removedGoldFine,
+      extractedGoldCoarse: g.budgets.sample.removedGoldCoarse,
+    }),
+  };
+  requireState(g.validate().ok && gold.validate({ samples: sampleTotals }).ok,
+    'ConservationMismatch', 'géologie/source invalide');
   for (const [cell, source] of gold.sources.sources) requireState(cell < g.cellCount && source.cell === cell &&
     Object.entries(source).every(([k,v]) => Number.isFinite(v) &&
       (k === 'erodedVolumeCompensation' || v >= 0)), 'InvalidNumericState', 'source invalide');

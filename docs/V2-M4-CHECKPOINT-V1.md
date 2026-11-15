@@ -117,6 +117,20 @@ sont exécutées avec leurs tolérances inchangées. Elles ne prouvent pas à el
 seules une conservation exacte : les tests comparent aussi les stocks restaurés
 avec un oracle binaire indépendant, sur les cinq métriques.
 
+## Prélèvements aurifères et validation M6
+
+Depuis GRM-GAME-02D1, la validation du checkpoint transmet à
+`GoldCycleState.validate({ samples })` les totaux d'or déjà prélevés dans
+`geology.budgets.sample.removedGoldFine` et `removedGoldCoarse` (en grammes).
+`GeologyState.validate()` continue de vérifier le budget `sample` contre les
+stocks et les autres budgets ; les budgets de prélèvement incorrects sont donc
+refusés. Le format binaire V1 et son décodeur restent inchangés, et les anciens
+checkpoints sans prélèvement utilisent des totaux nuls.
+
+Le checkpoint ne reconstruit pas un `SampleLedger` individuel : il valide les
+totaux de prélèvement persistés dans les budgets géologiques. L'égalité avec un
+ledger de prospection distinct reste hors de ce contrat.
+
 Les codes incluent `UnsupportedVersion`, `IncompatibleModel`, `MissingDependency`,
 `IntegrityMismatch`, `InvalidNumericState`, `InvalidCursor`, `InvalidPhase`,
 `BrokenProvenance`, `DuplicateConsumption`, `ConservationMismatch` et

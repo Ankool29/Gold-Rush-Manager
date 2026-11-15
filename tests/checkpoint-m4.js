@@ -148,6 +148,20 @@ function memoryStore() {
     readCandidate:async(key)=>objects.get(key)?.slice(),
     compareAndSwapHead:async(expected,next)=>{if(head!==expected)return false;head=next;return true;}};
 }
+function extractionFixture({goldFine=0,goldCoarse=0}={}) {
+  const geology=new GeologyState({size:2,cellMeters:4,bedrockTop:[1000,990,980,970]});
+  geology.addDeposit(0,{period:0,process:PROCESS.CHANNEL,litho:LITHO.GRAVEL,
+    thickness:1,porosity:0.3,goldFine,goldCoarse});
+  const hydrology=new HydrologyState({geology,boundary:'closed',channelThreshold:1});
+  const erosion=new ErosionState({geology,hydrologyState:hydrology});
+  const sediment=erosion.sediment;
+  const sedimentation=new SedimentationState({erosionState:erosion});
+  const gold=new GoldCycleState({geology,erosionState:erosion,
+    sedimentationState:sedimentation});
+  erosion.erodePeriod({period:0,baseDepth:0});
+  return createCheckpointContext({geology,hydrology,erosion,sediment,sedimentation,gold},
+    {phase:'afterM3',period:0});
+}
 function f1Fixture(strata=false) {
   const geology=new GeologyState({size:2,cellMeters:4,bedrockTop:[1000,990,980,970]});
   if(strata)geology.addDeposit(0,{period:0,process:PROCESS.CHANNEL,litho:LITHO.GRAVEL,
@@ -283,6 +297,77 @@ test('erreur après mutations : dernier checkpoint, aucun double traitement',asy
   const restored=await restoreCheckpointInto(holder,saved);
   assert.equal(holder.current,restored);
   advanceCheckpoint(restored);equivalent(clean,restored);
+});
+
+test('checkpoint extraction: avant extraction',async()=>{
+  const c=extractionFixture({goldFine:1,goldCoarse:2});
+  const restored=await restoreCheckpoint(await bytes(c));
+  equivalent(c,restored);
+});
+
+for(const [label,goldFine,goldCoarse] of [
+  ['sans or',0,0],['or fin',1,0],['or grossier',0,2],['deux classes',1,2],
+]) test(`checkpoint extraction: ${label}`,async()=>{
+  const c=extractionFixture({goldFine,goldCoarse});
+  const before=c.state.geology.totals(),beforeMass=c.state.geology.strata.validate().totals.mass;
+  const saved=await bytes(c);
+  const restoredBefore=await restoreCheckpoint(saved);
+  equivalent(c,restoredBefore);
+  const result=c.state.geology.extractMaterial(0,{volume:0.01,sampleArea:0.1,period:0});
+  assert.ok(result.removedBulkVolume>0);
+  if(goldFine) assert.ok(result.removedGoldFine>0); else assert.equal(result.removedGoldFine,0);
+  if(goldCoarse) assert.ok(result.removedGoldCoarse>0); else assert.equal(result.removedGoldCoarse,0);
+  const after=c.state.geology.totals(),afterMass=c.state.geology.strata.validate().totals.mass;
+  assert.ok(Math.abs(before.bulkVolume-after.bulkVolume-result.removedBulkVolume)<=TOLERANCE.volume);
+  assert.ok(Math.abs(before.solidVolume-after.solidVolume-result.removedSolidVolume)<=TOLERANCE.volume);
+  assert.ok(Math.abs(beforeMass-afterMass-result.removedMass)<=TOLERANCE.mass);
+  assert.ok(Math.abs(before.goldFine-after.goldFine-result.removedGoldFine)<=TOLERANCE.gold);
+  assert.ok(Math.abs(before.goldCoarse-after.goldCoarse-result.removedGoldCoarse)<=TOLERANCE.gold);
+  assert.equal(c.state.geology.budgets.sample.count,1);
+  assert.equal(c.state.geology.budgets.sample.removedGoldFine,result.removedGoldFine);
+  assert.equal(c.state.geology.budgets.sample.removedGoldCoarse,result.removedGoldCoarse);
+  const capture=captureCheckpoint(c);
+  const restored=await restoreCheckpoint(await serializeCheckpoint(capture));
+  equivalent(c,restored);
+  assert.deepEqual(captureCheckpoint(restored),capture);
+  assert.deepEqual(captureCheckpoint(c),capture);
+});
+
+test('checkpoint extraction: nouvelle extraction après restauration',async()=>{
+  const c=extractionFixture({goldFine:1,goldCoarse:2});
+  c.state.geology.extractMaterial(0,{volume:0.01,sampleArea:0.1,period:0});
+  const restored=await restoreCheckpoint(await bytes(c));
+  const before=restored.state.geology.totals(),beforeMass=restored.state.geology.strata.validate().totals.mass;
+  const result=restored.state.geology.extractMaterial(0,{volume:0.02,sampleArea:0.2,period:0});
+  const after=restored.state.geology.totals(),afterMass=restored.state.geology.strata.validate().totals.mass;
+  assert.equal(restored.state.geology.budgets.sample.count,2);
+  assert.ok(Math.abs(before.bulkVolume-after.bulkVolume-result.removedBulkVolume)<=TOLERANCE.volume);
+  assert.ok(Math.abs(before.solidVolume-after.solidVolume-result.removedSolidVolume)<=TOLERANCE.volume);
+  assert.ok(Math.abs(beforeMass-afterMass-result.removedMass)<=TOLERANCE.mass);
+  assert.ok(Math.abs(before.goldFine-after.goldFine-result.removedGoldFine)<=TOLERANCE.gold);
+  assert.ok(Math.abs(before.goldCoarse-after.goldCoarse-result.removedGoldCoarse)<=TOLERANCE.gold);
+  const capture=captureCheckpoint(restored);
+  const again=await restoreCheckpoint(await serializeCheckpoint(capture));
+  equivalent(restored,again);
+  assert.deepEqual(captureCheckpoint(again),capture);
+});
+
+test('checkpoint extraction: budgets de prélèvement incohérents refusés',async()=>{
+  const c=extractionFixture({goldFine:1,goldCoarse:2});
+  c.state.geology.extractMaterial(0,{volume:0.01,sampleArea:0.1,period:0});
+  const saved=captureCheckpoint(c);
+  const sample=c.state.geology.budgets.sample;
+  const fine=sample.removedGoldFine,coarse=sample.removedGoldCoarse,bulk=sample.removedBulkVolume;
+  sample.removedGoldFine+=1;
+  assert.throws(()=>captureCheckpoint(c),e=>['ConservationMismatch','InvalidNumericState'].includes(e.code));
+  sample.removedGoldFine=fine;
+  sample.removedGoldCoarse+=1;
+  assert.throws(()=>captureCheckpoint(c),e=>['ConservationMismatch','InvalidNumericState'].includes(e.code));
+  sample.removedGoldCoarse=coarse;
+  sample.removedBulkVolume+=1;
+  assert.throws(()=>captureCheckpoint(c),e=>['ConservationMismatch','InvalidNumericState'].includes(e.code));
+  sample.removedBulkVolume=bulk;
+  assert.deepEqual(captureCheckpoint(c),saved);
 });
 test('capture détachée, CAS et ancienne sauvegarde audit',async()=>{
   const c=fixture(),expected=await bytes(c),capture=captureCheckpoint(c);
