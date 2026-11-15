@@ -171,12 +171,21 @@ M8B introduit une prospection physique sur la V2 :
 
 ### D-15.1 — Règles physiques des stocks et transports
 
+- Unités du contrat gameplay : `bulkVolume` et `solidVolume` en m³, `mass` en
+  kg, `goldFine` et `goldCoarse` en g, conformément au contrat V2.
 - Les stocks physiques — gravier, transit, alimentation d'usine, concentrés,
   résidus — ne peuvent être non vides que si volume apparent, volume solide et
   masse sont strictement positifs, avec `solidVolume <= bulkVolume`.
-- L'or fin et grossier total d'un stock physique ne peut dépasser sa masse.
+- L'or fin et grossier total d'un stock physique, exprimé en grammes, ne peut
+  dépasser la masse du matériau convertie en grammes. La comparaison
+  `goldFine + goldCoarse <= mass × 1000` est effectuée en unités binaires
+  exactes, sans conversion flottante intermédiaire, sans tolérance et sans
+  perte des subnormaux.
   Le lien masse/volume solide n'est pas fixé dans le ledger : aucune densité
   lithologique n'y est inventée.
+- Les bornes décimales non exactement représentables en binaire peuvent être
+  refusées à l'égalité ; c'est une conséquence assumée de l'exactitude, pas une
+  tolérance cachée.
 - Les stocks `recoveredGold` et `soldGold` sont des exceptions légitimes :
   ils portent uniquement de l'or fin/grossier, sans volume apparent, volume
   solide ni masse physique.

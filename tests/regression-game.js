@@ -4,6 +4,7 @@ import {
   GameLedger,
   GameSession,
   MATERIAL_METRICS,
+  METRIC_UNITS,
   STOCK,
   STOCK_LOCATIONS,
   FUTURE_COMMANDS,
@@ -254,7 +255,7 @@ test("GameLedger — stocks physiquement incohérents refusés", () => {
     initialStocks: { [STOCK.GRAVEL]: metrics({ bulkVolume: 1, solidVolume: 0, mass: 0 }) },
   }));
   expectError("INVALID_LEDGER", () => new GameLedger({
-    initialStocks: { [STOCK.GRAVEL]: metrics({ bulkVolume: 1, solidVolume: 1, mass: 1, goldFine: 2 }) },
+    initialStocks: { [STOCK.GRAVEL]: metrics({ bulkVolume: 1, solidVolume: 1, mass: 0.001, goldFine: 2 }) },
   }));
   expectError("INVALID_LEDGER", () => new GameLedger({
     initialStocks: { [STOCK.GRAVEL]: metrics({ bulkVolume: 0, solidVolume: 0, mass: 1 }) },
@@ -343,6 +344,127 @@ test("GameSession — restauration invalide de composition et agrégats", () => 
   invalidTotals.ledger.stocks[STOCK.TRANSIT] = huge;
   expectError("INVALID_LEDGER", () => session.restore(invalidTotals));
   assert.deepEqual(session.snapshot(), before);
+});
+
+
+test("GameLedger — unités physiques du contrat V2", () => {
+  assert.deepEqual(METRIC_UNITS, {
+    bulkVolume: "m³",
+    solidVolume: "m³",
+    mass: "kg",
+    goldFine: "g",
+    goldCoarse: "g",
+  });
+  const ledger = new GameLedger({
+    initialStocks: {
+      [STOCK.GRAVEL]: metrics({
+        bulkVolume: 0.001,
+        solidVolume: 0.001,
+        mass: 2.65,
+        goldFine: 5,
+        goldCoarse: 0,
+      }),
+    },
+  });
+  assert.deepEqual(ledger.totals(), metrics({
+    bulkVolume: 0.001,
+    solidVolume: 0.001,
+    mass: 2.65,
+    goldFine: 5,
+    goldCoarse: 0,
+  }));
+  const snapshot = JSON.parse(JSON.stringify(ledger.snapshot()));
+  assert.deepEqual(GameLedger.fromSnapshot(snapshot).snapshot(), snapshot);
+});
+
+test("GameLedger — or fin et grossier comparés en grammes", () => {
+  const exact = new GameLedger({
+    initialStocks: {
+      [STOCK.GRAVEL]: metrics({
+        bulkVolume: 1, solidVolume: 1, mass: 3,
+        goldFine: 2000, goldCoarse: 1000,
+      }),
+    },
+  });
+  assert.equal(exact.totals().goldFine, 2000);
+  expectError("INVALID_LEDGER", () => new GameLedger({
+    initialStocks: {
+      [STOCK.GRAVEL]: metrics({
+        bulkVolume: 1, solidVolume: 1, mass: 3,
+        goldFine: 2000, goldCoarse: 1001,
+      }),
+    },
+  }));
+  expectError("INVALID_LEDGER", () => new GameLedger({
+    initialStocks: {
+      [STOCK.GRAVEL]: metrics({
+        bulkVolume: 0.001, solidVolume: 0.001, mass: 0.00265, goldFine: 5,
+      }),
+    },
+  }));
+});
+
+test("GameLedger — unités, subnormaux et restauration", () => {
+  const tiny = Number.MIN_VALUE;
+  const accepted = new GameLedger({
+    initialStocks: {
+      [STOCK.GRAVEL]: metrics({
+        bulkVolume: tiny, solidVolume: tiny, mass: tiny,
+        goldFine: 1000 * tiny, goldCoarse: 0,
+      }),
+    },
+  });
+  const snapshot = JSON.parse(JSON.stringify(accepted.snapshot()));
+  assert.deepEqual(GameLedger.fromSnapshot(snapshot).snapshot(), snapshot);
+  expectError("INVALID_LEDGER", () => new GameLedger({
+    initialStocks: {
+      [STOCK.GRAVEL]: metrics({
+        bulkVolume: tiny, solidVolume: tiny, mass: tiny,
+        goldFine: 2000 * tiny, goldCoarse: 0,
+      }),
+    },
+  }));
+});
+
+test("GameLedger — transport proportionnel du fragment V2", () => {
+  const ledger = new GameLedger({
+    initialStocks: {
+      [STOCK.GRAVEL]: metrics({
+        bulkVolume: 0.001,
+        solidVolume: 0.001,
+        mass: 2.65,
+        goldFine: 5,
+        goldCoarse: 0,
+      }),
+    },
+  });
+  const before = stockUnits(ledger.stocks);
+  ledger.transfer({
+    from: STOCK.GRAVEL,
+    to: STOCK.TRANSIT,
+    metrics: metrics({
+      bulkVolume: 0.0005,
+      solidVolume: 0.0005,
+      mass: 1.325,
+      goldFine: 2.5,
+      goldCoarse: 0,
+    }),
+  });
+  assert.deepEqual(stockUnits(ledger.stocks), before);
+  assert.deepEqual(ledger.stocks[STOCK.GRAVEL], metrics({
+    bulkVolume: 0.0005,
+    solidVolume: 0.0005,
+    mass: 1.325,
+    goldFine: 2.5,
+    goldCoarse: 0,
+  }));
+  assert.deepEqual(ledger.stocks[STOCK.TRANSIT], metrics({
+    bulkVolume: 0.0005,
+    solidVolume: 0.0005,
+    mass: 1.325,
+    goldFine: 2.5,
+    goldCoarse: 0,
+  }));
 });
 
 let failures = 0;

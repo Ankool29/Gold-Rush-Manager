@@ -1762,3 +1762,46 @@ vente, aucune machine, aucune UI, aucune économie.
 - Les stocks d'or récupéré/vendu ne sont pas transférables dans cette mission ;
   leurs routes de vente/lavage restent à définir avec les opérations futures.
 - Aucune extraction, machine, laverie, vente ou économie n'est implémentée.
+
+## GRM-GAME-01C — Correction des unités physiques
+
+Branche : `work/grm-game-01a`, base `2621c3204a29b4167b25810b35c78a1f6ab3166c`.
+Aucun commit, push, merge ou PR. Correction locale du ledger gameplay.
+
+### Correction
+
+- Unités explicites : `bulkVolume`/`solidVolume` en m³, `mass` en kg,
+  `goldFine`/`goldCoarse` en g.
+- Le contrôle `goldAboveMass` ne compare plus des grammes à des kilogrammes.
+  Il compare, en unités binaires exactes, l'or total en grammes à
+  `mass × 1000` grammes.
+- Aucune conversion flottante intermédiaire, aucune tolérance, aucune perte des
+  valeurs subnormales ; l'égalité exacte reste stricte.
+- Les exceptions `recoveredGold`/`soldGold` sont préservées.
+- La conservation et la proportionnalité exacte des transports sont inchangées.
+
+### Tests ajoutés
+
+- Fragment V2 valide : `0,001 m³` apparent, `0,001 m³` solide, `2,65 kg`,
+  `5 g` d'or fin accepté.
+- Masse d'or dépassant réellement la masse totale refusée.
+- Or fin + grossier combiné, égalité exacte et dépassement.
+- Valeurs subnormales acceptées/refusées à la frontière exacte.
+- Snapshot/restauration.
+- Transport proportionnel d'un fragment V2 conservant les cinq métriques.
+
+### Validation
+
+- `npm run test:regression:game` : **21/21**.
+- `npm run check` : **93/93 historiques + 21/21 gameplay**.
+- `git diff --check` : propre.
+- Rapport d'audit généré restauré.
+
+### Limites
+
+- La comparaison exacte en unités binaires peut refuser une égalité décimale non
+  représentable exactement, par exemple `2,65 kg` face à `2650 g` ; aucune
+  tolérance n'est ajoutée pour masquer cet arrondi de représentation.
+- Le lien masse/volume solide reste volontairement non contrôlé faute de
+  densité lithologique dans le ledger.
+- Aucune extraction, machine, laverie, vente ou économie n'est implémentée.

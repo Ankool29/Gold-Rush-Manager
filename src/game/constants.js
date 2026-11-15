@@ -6,6 +6,14 @@ export const MATERIAL_METRICS = Object.freeze([
   "goldCoarse",
 ]);
 
+export const METRIC_UNITS = Object.freeze({
+  bulkVolume: "m³",
+  solidVolume: "m³",
+  mass: "kg",
+  goldFine: "g",
+  goldCoarse: "g",
+});
+
 export const STOCK = Object.freeze({
   GRAVEL: "gravel",
   TRANSIT: "transit",

@@ -112,10 +112,8 @@ function stockIssues(stocks, initialStocks, initialUnits) {
         issues.push({ location, metric, value });
       }
     }
-    const goldTotal = stock.goldFine + stock.goldCoarse;
-    if (!Number.isFinite(goldTotal)) {
-      issues.push({ location, type: "nonFiniteGold", value: goldTotal });
-    }
+    const goldUnits = binary(stock.goldFine) + binary(stock.goldCoarse);
+    const massGramsUnits = binary(stock.mass) * 1000n;
     if (stock.solidVolume > stock.bulkVolume) {
       issues.push({
         location,
@@ -126,13 +124,14 @@ function stockIssues(stocks, initialStocks, initialUnits) {
     }
     if (PHYSICAL_SET.has(location)) {
       const positive = stock.bulkVolume > 0 || stock.solidVolume > 0 ||
-        stock.mass > 0 || goldTotal > 0;
+        stock.mass > 0 || goldUnits > 0n;
       if (positive) {
         if (!(stock.bulkVolume > 0)) issues.push({ location, type: "physicalBulk" });
         if (!(stock.solidVolume > 0)) issues.push({ location, type: "physicalSolid" });
         if (!(stock.mass > 0)) issues.push({ location, type: "physicalMass" });
-        if (goldTotal > stock.mass) {
-          issues.push({ location, type: "goldAboveMass", goldTotal, mass: stock.mass });
+        if (goldUnits > massGramsUnits) {
+          issues.push({ location, type: "goldAboveMass", goldFine: stock.goldFine,
+            goldCoarse: stock.goldCoarse, mass: stock.mass });
         }
       }
     } else if (GOLD_SET.has(location)) {
