@@ -2363,3 +2363,71 @@ temporairement est affiché FAIL et compté (46/47, code 1) ; injection retirée
   prévu en GRM-GAME-04A).
 - Aucune modification de l'interface, d'Android, de `src/v2/` ou des données
   physiques.
+
+## GRM-ANDROID-02I — Zones système Android (barre d'état, navigation, clavier)
+
+Branche : `work/grm-android-02i`, base `4f17701` (GRM-GAME-02H).
+Origine : audit technique indépendant du 2026-11-15 (P1-3).
+Statut : implémenté — construction de l'APK et validation sur appareil à faire.
+
+### Objectif
+
+Afficher toute l'interface dans la zone visible de l'écran : titre sous la
+barre d'état, bas du panneau au-dessus de la barre de navigation, champ de
+graine visible clavier ouvert, en portrait et en paysage.
+
+### Cause
+
+Depuis API 30, l'activité est en bord à bord (`setDecorFitsSystemWindows(false)`,
+imposé de toute façon par Android 15+ avec `targetSdk 35`). Les insets étaient
+appliqués en padding sur la WebView elle-même ; or la WebView ne décale pas son
+contenu selon son padding et dessinait la page sous les barres système.
+`adjustResize` n'ayant plus d'effet en bord à bord, le clavier pouvait aussi
+couvrir le champ de graine.
+
+### Correction
+
+- La WebView est placée dans un `FrameLayout` racine ; les insets
+  `systemBars | displayCutout | ime` sont appliqués en padding à ce conteneur,
+  qui réduit réellement la zone de la WebView. Les insets sont consommés.
+- Chaque application d'insets est journalisée dans `GoldRushDiag`
+  (`{"event":"insets",...}`) pour vérification avec `adb logcat`.
+- `onDestroy` retire la WebView du conteneur avant `destroy()`.
+- Aucun changement CSS, JS, manifeste ou script de construction ; API < 30
+  inchangées (le système place déjà le contenu entre les barres).
+
+### Fichiers modifiés
+
+- `android/app/src/main/java/com/ankool/goldrushmanager/MainActivity.java`
+- `docs/MISSIONS.md`
+
+### Vérifications automatisées
+
+- Compilation `javac -source 8 -target 8` contre des stubs minimaux des API
+  Android utilisées (hors dépôt) : conforme ; le fichier d'origine compile
+  contre les mêmes stubs. Ce contrôle vérifie la syntaxe et les types, pas le
+  comportement Android : aucun SDK Android n'était disponible.
+- `npm run check` : 96/96 + 46/46 + 28/28 + 18/18 + 4/4, `git diff --check`
+  propre ; `audit/audit-report.json` restauré.
+
+### Validation sur appareil (à faire)
+
+Reconstruire avec `./android/build-apk.sh` (même `debug.keystore`, sinon
+désinstaller l'ancienne APK d'abord), installer, puis vérifier :
+
+- [ ] portrait : titre « Gold Rush Manager V2 » entièrement sous la barre d'état ;
+- [ ] portrait : bouton « Mémoire Android » atteignable au-dessus de la barre de
+  navigation (gestes et boutons) ;
+- [ ] paysage, deux sens : rien sous la barre de navigation latérale ni sous
+  l'encoche ;
+- [ ] champ de graine touché : clavier ouvert, champ visible, carte recadrée ;
+- [ ] rotations répétées pendant et après une extraction : carte recadrée,
+  extraction et sauvegarde fonctionnelles ;
+- [ ] `adb logcat -s GoldRushDiag` : une ligne `insets` cohérente par
+  orientation (haut > 0 en portrait, côté > 0 en paysage selon le modèle).
+
+### Limites
+
+- Non testé sur appareil ni dans un émulateur.
+- La zone sous les barres système prend la couleur de fond du conteneur
+  (#0D0F12), identique à celle de la page.

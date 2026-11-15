@@ -10,6 +10,7 @@ import android.os.Bundle;
 import android.os.Debug;
 import android.util.Log;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.webkit.ConsoleMessage;
 import android.webkit.JavascriptInterface;
@@ -19,6 +20,7 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
 import android.widget.Toast;
 
 import org.json.JSONObject;
@@ -37,6 +39,7 @@ public class MainActivity extends Activity {
     private static final int REQUEST_SAVE = 1001;
     private static final int REQUEST_LOAD = 1002;
 
+    private FrameLayout root;
     private WebView webView;
     private String pendingSaveJson;
     private String pendingSaveName;
@@ -71,17 +74,34 @@ public class MainActivity extends Activity {
                 return true;
             }
         });
-        setContentView(webView);
+        // La WebView ne décale pas son contenu selon son propre padding : elle
+        // dessinait la page sous la barre d'état et la barre de navigation.
+        // Elle est donc placée dans un conteneur dont le padding, lui, réduit
+        // réellement la zone de la WebView aux parties visibles de l'écran.
+        root = new FrameLayout(this);
+        root.setBackgroundColor(Color.rgb(13, 15, 18));
+        root.addView(webView, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        ));
+        setContentView(root);
 
         if (Build.VERSION.SDK_INT >= 30) {
-            webView.setOnApplyWindowInsetsListener((view, insets) -> {
+            // Barres système, encoche et clavier : en bord à bord, adjustResize
+            // n'a plus d'effet, le clavier est donc traité comme un inset.
+            root.setOnApplyWindowInsetsListener((view, insets) -> {
                 android.graphics.Insets bars = insets.getInsets(
-                    WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout()
+                    WindowInsets.Type.systemBars()
+                        | WindowInsets.Type.displayCutout()
+                        | WindowInsets.Type.ime()
                 );
                 view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
-                return insets;
+                Log.i("GoldRushDiag", "{\"event\":\"insets\",\"left\":" + bars.left +
+                    ",\"top\":" + bars.top + ",\"right\":" + bars.right +
+                    ",\"bottom\":" + bars.bottom + "}");
+                return WindowInsets.CONSUMED;
             });
-            webView.requestApplyInsets();
+            root.requestApplyInsets();
         }
 
         if (savedInstanceState == null || webView.restoreState(savedInstanceState) == null) {
@@ -283,10 +303,12 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         if (webView != null) {
+            if (root != null) root.removeView(webView);
             webView.loadUrl("about:blank");
             webView.destroy();
             webView = null;
         }
+        root = null;
         super.onDestroy();
     }
 }
