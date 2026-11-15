@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import {
   GameError,
   GameLedger,
+  GameLotLedger,
   GameSession,
   MATERIAL_METRICS,
   METRIC_UNITS,
@@ -47,6 +48,36 @@ function ledgerWithGravel() {
       }),
     },
   });
+}
+
+
+function makeLot(id, { location = STOCK.GRAVEL, values = {}, provenance = { cell: 0, stratum: 0 } } = {}) {
+  return { id, location, metrics: metrics(values), provenance };
+}
+
+function metricUnits(values) {
+  return Object.fromEntries(MATERIAL_METRICS.map((metric) => [metric, units(values[metric])]));
+}
+
+function lotTotalsUnits(ledger) {
+  const totals = Object.fromEntries(MATERIAL_METRICS.map((metric) => [metric, 0n]));
+  for (const lot of ledger.snapshot().lots) {
+    for (const metric of MATERIAL_METRICS) totals[metric] += units(lot.metrics[metric]);
+  }
+  return totals;
+}
+
+function assertNoPublicGold(value) {
+  if (Array.isArray(value)) {
+    for (const entry of value) assertNoPublicGold(entry);
+    return;
+  }
+  if (!value || typeof value !== "object") return;
+  for (const [key, entry] of Object.entries(value)) {
+    assert.notEqual(key, "goldFine");
+    assert.notEqual(key, "goldCoarse");
+    assertNoPublicGold(entry);
+  }
 }
 
 function expectError(code, run) {
@@ -466,6 +497,176 @@ test("GameLedger — transport proportionnel du fragment V2", () => {
     goldCoarse: 0,
   }));
 });
+
+
+test("GameLotLedger — deux lots hétérogènes au même emplacement", () => {
+  const ledger = new GameLotLedger();
+  const a = ledger.registerLot(makeLot("A", {
+    values: { bulkVolume: 2, solidVolume: 2, mass: 5300, goldFine: 10, goldCoarse: 2 },
+    provenance: { cell: 0, stratum: 0, eventId: 3, period: 0 },
+  }));
+  const b = ledger.registerLot(makeLot("B", {
+    values: { bulkVolume: 0.5, solidVolume: 0.5, mass: 1325, goldFine: 0, goldCoarse: 2 },
+    provenance: { cell: 1, stratum: 2, eventId: 4, period: 1 },
+  }));
+  assert.equal(ledger.snapshot().lots.length, 2);
+  assert.equal(ledger.snapshot().lots[0].location, STOCK.GRAVEL);
+  assert.equal(ledger.snapshot().lots[1].location, STOCK.GRAVEL);
+  assert.equal(ledger.snapshot().lots[0].id, "A");
+  assert.equal(ledger.snapshot().lots[1].id, "B");
+  assertNoPublicGold(a);
+  assertNoPublicGold(b);
+  assert.deepEqual(lotTotalsUnits(ledger), metricUnits(ledger.totals()));
+  assert.deepEqual(metricUnits(ledger.initialTotals()), metricUnits(ledger.totals()));
+  assert.ok(ledger.validate().ok, JSON.stringify(ledger.validate().issues));
+});
+
+test("GameLotLedger — entrées contrôlées et identifiants uniques", () => {
+  const ledger = new GameLotLedger();
+  assert.deepEqual(ledger.totals(), metrics());
+  assert.deepEqual(ledger.initialTotals(), metrics());
+  ledger.registerLot(makeLot("A", {
+    values: { bulkVolume: 1, solidVolume: 1, mass: 2650, goldFine: 5, goldCoarse: 0 },
+  }));
+  const before = ledger.snapshot();
+  expectError("DUPLICATE_LOT_ID", () => ledger.registerLot(makeLot("A", {
+    values: { bulkVolume: 0.5, solidVolume: 0.5, mass: 1325, goldFine: 2, goldCoarse: 0 },
+  })));
+  assert.deepEqual(ledger.snapshot(), before);
+  expectError("INVALID_PROVENANCE", () => ledger.registerLot(makeLot("C", {
+    values: { bulkVolume: 0.5, solidVolume: 0.5, mass: 1325, goldFine: 2, goldCoarse: 0 },
+    provenance: { cell: 0 },
+  })));
+  expectError("INVALID_PROVENANCE", () => ledger.registerLot(makeLot("C", {
+    values: { bulkVolume: 0.5, solidVolume: 0.5, mass: 1325, goldFine: 2, goldCoarse: 0 },
+    provenance: { cell: 0, stratum: 0, details: { goldFine: 2 } },
+  })));
+  expectError("EMPTY_LOT", () => ledger.registerLot(makeLot("D")));
+  assert.deepEqual(ledger.snapshot(), before);
+  const auto = ledger.registerLot({
+    location: STOCK.GRAVEL,
+    metrics: metrics({ bulkVolume: 0.5, solidVolume: 0.5, mass: 1325, goldFine: 2, goldCoarse: 0 }),
+    provenance: { cell: 2, stratum: 1 },
+  });
+  assert.equal(ledger.snapshot().lots.some((lot) => lot.id === auto.id), true);
+  assert.notEqual(auto.id, "A");
+});
+
+test("GameLotLedger — transfert complet préserve identité et provenance", () => {
+  const ledger = new GameLotLedger();
+  const provenance = { cell: 3, stratum: 1, eventId: 9, period: 2 };
+  ledger.registerLot(makeLot("A", {
+    values: { bulkVolume: 1, solidVolume: 1, mass: 2650, goldFine: 5, goldCoarse: 1 },
+    provenance,
+  }));
+  const result = ledger.transferLot({ id: "A", to: STOCK.TRANSIT });
+  assert.equal(result.split, false);
+  assert.equal(result.from, STOCK.GRAVEL);
+  assert.equal(result.to, STOCK.TRANSIT);
+  assert.equal(result.lot.id, "A");
+  assert.deepEqual(result.lot.provenance, provenance);
+  assertNoPublicGold(result);
+  assert.equal(ledger.snapshot().lots[0].location, STOCK.TRANSIT);
+  assert.deepEqual(metricUnits(ledger.initialTotals()), metricUnits(ledger.totals()));
+  assert.ok(ledger.validate().ok, JSON.stringify(ledger.validate().issues));
+  const restored = GameLotLedger.fromSnapshot(JSON.parse(JSON.stringify(ledger.snapshot())));
+  assert.deepEqual(restored.snapshot(), ledger.snapshot());
+});
+
+test("GameLotLedger — transfert partiel exact et conservation", () => {
+  const ledger = new GameLotLedger();
+  ledger.registerLot(makeLot("A", {
+    values: { bulkVolume: 2, solidVolume: 2, mass: 5300, goldFine: 10, goldCoarse: 2 },
+    provenance: { cell: 0, stratum: 0 },
+  }));
+  const before = metricUnits(ledger.totals());
+  const result = ledger.transferLot({
+    id: "A",
+    to: STOCK.TRANSIT,
+    metrics: metrics({ bulkVolume: 1, solidVolume: 1, mass: 2650, goldFine: 5, goldCoarse: 1 }),
+  });
+  assert.equal(result.split, true);
+  assert.equal(result.parentLotId, "A");
+  assert.notEqual(result.lot.id, "A");
+  assert.equal(result.lot.provenance.parentLotId, "A");
+  assertNoPublicGold(result);
+  assert.deepEqual(metricUnits(ledger.totals()), before);
+  assert.deepEqual(metricUnits(ledger.initialTotals()), before);
+  const lots = ledger.snapshot().lots;
+  assert.equal(lots.length, 2);
+  assert.equal(lots.find((lot) => lot.id === "A").location, STOCK.GRAVEL);
+  assert.equal(lots.find((lot) => lot.id === result.lot.id).location, STOCK.TRANSIT);
+  assert.deepEqual(lots.find((lot) => lot.id === "A").metrics, metrics({
+    bulkVolume: 1, solidVolume: 1, mass: 2650, goldFine: 5, goldCoarse: 1,
+  }));
+  assert.ok(ledger.validate().ok, JSON.stringify(ledger.validate().issues));
+  const restored = GameLotLedger.fromSnapshot(JSON.parse(JSON.stringify(ledger.snapshot())));
+  assert.deepEqual(restored.snapshot(), ledger.snapshot());
+});
+
+test("GameLotLedger — transferts invalides atomiques", () => {
+  const ledger = new GameLotLedger();
+  ledger.registerLot(makeLot("A", {
+    values: { bulkVolume: 2, solidVolume: 2, mass: 5300, goldFine: 10, goldCoarse: 2 },
+  }));
+  ledger.registerLot(makeLot("B", {
+    location: STOCK.PLANT_FEED,
+    values: { bulkVolume: 0.5, solidVolume: 0.5, mass: 1325, goldFine: 2, goldCoarse: 0 },
+  }));
+  const before = JSON.parse(JSON.stringify(ledger.snapshot()));
+  expectError("INVALID_COMPOSITION", () => ledger.transferLot({
+    id: "A", to: STOCK.TRANSIT,
+    metrics: metrics({ bulkVolume: 1, solidVolume: 1, mass: 2650, goldFine: 0, goldCoarse: 0 }),
+  }));
+  assert.deepEqual(ledger.snapshot(), before);
+  expectError("NON_EXACT_TRANSFER", () => ledger.transferLot({
+    id: "A", to: STOCK.TRANSIT,
+    metrics: metrics({ bulkVolume: 3, solidVolume: 3, mass: 7950, goldFine: 15, goldCoarse: 3 }),
+  }));
+  assert.deepEqual(ledger.snapshot(), before);
+  expectError("FORBIDDEN_ROUTE", () => ledger.transferLot({ id: "B", to: STOCK.GRAVEL }));
+  assert.deepEqual(ledger.snapshot(), before);
+  expectError("DUPLICATE_LOT_ID", () => ledger.transferLot({
+    id: "A", to: STOCK.TRANSIT, newLotId: "B",
+    metrics: metrics({ bulkVolume: 1, solidVolume: 1, mass: 2650, goldFine: 5, goldCoarse: 1 }),
+  }));
+  assert.deepEqual(ledger.snapshot(), before);
+  expectError("UNKNOWN_LOT", () => ledger.transferLot({ id: "missing", to: STOCK.TRANSIT }));
+  assert.deepEqual(ledger.snapshot(), before);
+});
+
+test("GameLotLedger — lot non exact et agrégat non fini refusés", () => {
+  const ledger = new GameLotLedger();
+  ledger.registerLot(makeLot("huge", {
+    values: { bulkVolume: 1e20, solidVolume: 1e20, mass: 1e20, goldFine: 0, goldCoarse: 0 },
+  }));
+  const before = ledger.snapshot();
+  expectError("NON_EXACT_TRANSFER", () => ledger.transferLot({
+    id: "huge", to: STOCK.TRANSIT,
+    metrics: metrics({ bulkVolume: 1e4, solidVolume: 1e4, mass: 1e4, goldFine: 0, goldCoarse: 0 }),
+  }));
+  assert.deepEqual(ledger.snapshot(), before);
+  const huge = metrics({ bulkVolume: Number.MAX_VALUE, solidVolume: Number.MAX_VALUE, mass: Number.MAX_VALUE });
+  const snapshot = ledger.snapshot();
+  snapshot.lots.push({ id: "overflow", location: STOCK.TRANSIT, metrics: huge,
+    provenance: { cell: 1, stratum: 1 } });
+  expectError("INVALID_LOT_LEDGER", () => GameLotLedger.fromSnapshot(snapshot));
+});
+
+test("GameLotLedger — résultats publics sans or", () => {
+  const ledger = new GameLotLedger();
+  const registered = ledger.registerLot(makeLot("A", {
+    values: { bulkVolume: 1, solidVolume: 1, mass: 2650, goldFine: 5, goldCoarse: 2 },
+    provenance: { cell: 0, stratum: 0 },
+  }));
+  assertNoPublicGold(registered);
+  assertNoPublicGold(ledger.getPublicLot("A"));
+  const transferred = ledger.transferLot({ id: "A", to: STOCK.TRANSIT });
+  assertNoPublicGold(transferred);
+  assert.equal(ledger.snapshot().lots[0].metrics.goldFine, 5);
+  assert.equal(ledger.snapshot().lots[0].metrics.goldCoarse, 2);
+});
+
 
 let failures = 0;
 for (const { name, run } of cases) {

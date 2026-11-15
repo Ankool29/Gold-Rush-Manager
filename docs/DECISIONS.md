@@ -197,3 +197,22 @@ M8B introduit une prospection physique sur la V2 :
   lavage, la concentration et la vente restent des opérations futures distinctes.
 - Un ledger est invalide si `totals()` ou `initialTotals()` produisent `NaN` ou
   `Infinity`, même lorsque chaque stock individuel est fini.
+
+## D-16 — Lots extraits, provenance et conservation
+
+- Un lot extrait est l'unité de matière industrielle : identifiant stable,
+  emplacement, cinq métriques, provenance géologique (`cell`, `stratum` et
+  champs disponibles).
+- Plusieurs lots de compositions différentes peuvent partager un emplacement
+  sans être fusionnés.
+- `GameLedger` reste le registre agrégé de conservation ; une entrée contrôlée
+  (`creditExtracted`) augmente explicitement le stock courant et la référence
+  initiale. Aucun lot n'est créé hors de cette entrée.
+- Un transfert complet conserve l'identité du lot. Un transfert partiel exige
+  une fraction exacte et proportionnelle au lot ; il crée un nouveau lot avec
+  un identifiant distinct et une provenance `parentLotId`, tandis que le lot
+  source conserve son identifiant et son reliquat.
+- Les résultats publics des opérations de lots n'exposent jamais `goldFine` ni
+  `goldCoarse`. Les snapshots de lots restent des données internes de sauvegarde.
+- Les lots sont limités aux stocks physiques ; les stocks d'or récupéré/vendu
+  conservent leurs exceptions et ne sont pas des lots de gravier.

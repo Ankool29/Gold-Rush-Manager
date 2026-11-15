@@ -1851,3 +1851,62 @@ ajoute l'échantillon au `SampleLedger`. Si cette seconde étape échoue, la
 géologie reste extraite sans enregistrement d'échantillon correspondant. Cette
 transaction conjointe n'est pas refactorée dans cette mission ; elle reste
 documentée dans `docs/V2-PROSPECTION-M8B.md`.
+
+## GRM-GAME-02C — Lots de matériaux extraits
+
+Branche : `work/grm-game-01a`, base `d25e46b7edfced49104fc068177745b5d83cf9da`.
+Aucun commit, push, merge ou PR. Aucune extraction géologique déclenchée.
+
+### Architecture
+
+- `GameLotLedger` conserve des lots physiques identifiés, localisés et
+  traçables. Chaque lot porte les cinq métriques et une provenance
+  `cell`/`stratum` avec champs optionnels (`eventId`, `period`, etc.).
+- `GameLedger` reste le registre agrégé et conserve son invariant de
+  conservation. Deux entrées contrôlées ont été ajoutées :
+  `creditExtracted()` pour les apports externes déjà extraits et
+  `applyLotMovement()` pour les mouvements déjà validés par la couche de lots.
+- `creditExtracted()` augmente simultanément le stock courant et la référence
+  initiale, avec des additions exactes. `applyLotMovement()` ne contourne pas
+  la conservation : il vérifie les routes, les stocks physiques, l'exactitude
+  et les agrégats finis.
+- Un transfert complet conserve l'identifiant, la provenance et déplace le lot.
+- Un transfert partiel n'est accepté que si la fraction est exacte et
+  strictement proportionnelle au lot. Le reliquat conserve l'identifiant source ;
+  la partie déplacée reçoit un nouvel identifiant et `parentLotId`.
+- Les snapshots incluent lots, métriques, provenances, identifiants et
+  `nextLotId`. La restauration vérifie que les stocks agrégés correspondent
+  exactement à la somme des lots et que les entrées restent comptabilisées.
+
+### Tests
+
+- Deux lots hétérogènes au même emplacement.
+- Entrées contrôlées, baseline initiale et identifiants uniques.
+- Transfert complet préservant identité et provenance.
+- Transfert partiel exact, reliquat et nouveau lot.
+- Conservation binaire des cinq métriques.
+- Refus atomiques : composition modifiée, fraction non exacte, route interdite,
+  identifiant dupliqué, lot inconnu, lot vide, provenance invalide.
+- Snapshots/restaurations et restauration incohérente refusée.
+- Résultats publics sans `goldFine`/`goldCoarse`.
+
+### Validation
+
+- Tests gameplay : **28/28**.
+- Tests historiques : **96/96**.
+- `npm run check` : **96/96 + 28/28**.
+- M11A strict : 83/83. Checkpoints M4 : 21/21. C4 : 18/18. M10A : 4/4.
+- `git diff --check` : propre. Rapport d'audit généré restauré.
+
+### Limites et risques résiduels
+
+- Les lots ne sont pas encore intégrés à `GameSession` ni à une extraction V2.
+- L'intégration extraction devra utiliser une entrée contrôlée et une clé
+  d'idempotence ; ces mécanismes restent à définir.
+- Les ajouts à l'agrégat doivent être exactement représentables ; des valeurs
+  extrêmes peuvent être refusées.
+- Un transfert partiel suppose un lot homogène et une fraction exacte ; aucune
+  séparation minéralurgique n'est simulée.
+- Les snapshots de lots contiennent l'or exact et restent des données internes,
+  pas une vue joueur.
+- Aucun lavage, transport machine, vente ou économie n'est implémenté.
