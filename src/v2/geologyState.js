@@ -392,45 +392,84 @@ export class GeologyState {
       );
     }
 
-    const result = this.strata.extract(cell, { volume, sampleArea });
-    if (!(result.removedVolume > 0)) {
-      return { ...result, sampleEventId: null, period: targetPeriod };
+    const strata = this.strata;
+    const chain = [];
+    for (let index = strata.top[cell]; index >= 0; index = strata.next[index]) {
+      chain.push({
+        index,
+        thickness: strata.thickness[index],
+        goldFine: strata.goldFine[index],
+        goldCoarse: strata.goldCoarse[index],
+      });
     }
-    const event = this.events.add({
-      type: EVENT_TYPE.SAMPLE,
-      period: targetPeriod,
-      cell,
-      reason: reason ?? "prélèvement de prospection",
-      tool: tool ?? null,
-      conditions: conditions ?? null,
-      requestedVolume: result.requestedVolume,
-      removedVolume: result.removedVolume,
-      removedSolidVolume: result.removedSolidVolume,
-      removedMass: result.removedMass,
-      removedGoldFine: result.removedGoldFine,
-      removedGoldCoarse: result.removedGoldCoarse,
-      sampleArea: result.sampleArea,
-      sampleDepth: result.sampleDepth,
-      sampleFraction: result.sampleFraction,
-      removedStratumCount: result.removedStratumCount,
-      removedStrata: result.removedStrata,
-    });
+    const savedTop = strata.top[cell];
+    const savedCount = strata.count;
+    const savedFreeTop = strata.freeTop;
+    const savedSurface = this.surface[cell];
+    const savedPeriod = this.currentPeriod;
+    const sampleBudget = this.budgets.sample;
+    const savedSample = { ...sampleBudget };
+    const eventLength = this.events.length;
+    const nextEventId = this.events.nextId;
 
-    this._refreshSurface(cell);
-    this._touchPeriod(targetPeriod);
+    try {
+      const result = strata.extract(cell, { volume, sampleArea });
+      if (!(result.removedVolume > 0)) {
+        return { ...result, sampleEventId: null, period: targetPeriod };
+      }
+      const event = this.events.add({
+        type: EVENT_TYPE.SAMPLE,
+        period: targetPeriod,
+        cell,
+        reason: reason ?? "prélèvement de prospection",
+        tool: tool ?? null,
+        conditions: conditions ?? null,
+        requestedVolume: result.requestedVolume,
+        removedVolume: result.removedVolume,
+        removedSolidVolume: result.removedSolidVolume,
+        removedMass: result.removedMass,
+        removedGoldFine: result.removedGoldFine,
+        removedGoldCoarse: result.removedGoldCoarse,
+        sampleArea: result.sampleArea,
+        sampleDepth: result.sampleDepth,
+        sampleFraction: result.sampleFraction,
+        removedStratumCount: result.removedStratumCount,
+        removedStrata: result.removedStrata,
+      });
 
-    this.budgets.sample.count++;
-    this.budgets.sample.removedBulkVolume += result.removedBulkVolume;
-    this.budgets.sample.removedSolidVolume += result.removedSolidVolume;
-    this.budgets.sample.removedMass += result.removedMass;
-    this.budgets.sample.removedGoldFine += result.removedGoldFine;
-    this.budgets.sample.removedGoldCoarse += result.removedGoldCoarse;
+      this._refreshSurface(cell);
+      this._touchPeriod(targetPeriod);
 
-    return {
-      ...result,
-      sampleEventId: event.id,
-      period: targetPeriod,
-    };
+      sampleBudget.count++;
+      sampleBudget.removedBulkVolume += result.removedBulkVolume;
+      sampleBudget.removedSolidVolume += result.removedSolidVolume;
+      sampleBudget.removedMass += result.removedMass;
+      sampleBudget.removedGoldFine += result.removedGoldFine;
+      sampleBudget.removedGoldCoarse += result.removedGoldCoarse;
+
+      return {
+        ...result,
+        sampleEventId: event.id,
+        period: targetPeriod,
+      };
+    } catch (error) {
+      for (const saved of chain) {
+        strata.thickness[saved.index] = saved.thickness;
+        strata.goldFine[saved.index] = saved.goldFine;
+        strata.goldCoarse[saved.index] = saved.goldCoarse;
+      }
+      strata.top[cell] = savedTop;
+      strata.count = savedCount;
+      strata.freeTop = savedFreeTop;
+      for (const event of this.events.events.slice(eventLength)) this.events.byId.delete(event.id);
+      this.events.events.length = eventLength;
+      this.events.nextId = nextEventId;
+      this.surface[cell] = savedSurface;
+      this.currentPeriod = savedPeriod;
+      this.budgets.sample = sampleBudget;
+      Object.assign(sampleBudget, savedSample);
+      throw error;
+    }
   }
 
   recordUnconformity(cell, options = {}) {

@@ -3459,6 +3459,126 @@ test("V2 prospection M8B: prélèvements répétés et conservation cumulée", (
   assert.ok(validation.ok, JSON.stringify(validation.issues));
 });
 
+test("V2 extraction atomique: rollback avant/après événement", () => {
+  for (const after of [false, true]) {
+    const state = makeGeologyState(1);
+    addThreeStrata(state, 0);
+    const before = captureGeologySnapshot(state);
+    const log = state.events;
+    const original = log.add;
+    log.add = function (event) {
+      if (event.type === EVENT_TYPE.SAMPLE) {
+        if (after) original.call(this, event);
+        throw new Error("injected sample event");
+      }
+      return original.call(this, event);
+    };
+    try {
+      assert.throws(
+        () => state.extractMaterial(0, { volume: 0.4, sampleArea: 0.2, period: 4 }),
+        /injected sample event/
+      );
+    } finally {
+      log.add = original;
+      delete log.add;
+    }
+    assert.deepEqual(captureGeologySnapshot(state), before);
+    assert.ok(state.validate().ok, JSON.stringify(state.validate().issues));
+  }
+});
+
+test("V2 extraction atomique: rollback surface et budgets", () => {
+  {
+    const state = makeGeologyState(1);
+    addThreeStrata(state, 0);
+    const before = captureGeologySnapshot(state);
+    const original = state._refreshSurface;
+    state._refreshSurface = function (cell) {
+      original.call(this, cell);
+      throw new Error("injected surface update");
+    };
+    try {
+      assert.throws(
+        () => state.extractMaterial(0, { volume: 0.4, sampleArea: 0.2, period: 4 }),
+        /injected surface update/
+      );
+    } finally {
+      state._refreshSurface = original;
+      delete state._refreshSurface;
+    }
+    assert.deepEqual(captureGeologySnapshot(state), before);
+  }
+  {
+    const state = makeGeologyState(1);
+    addThreeStrata(state, 0);
+    const before = captureGeologySnapshot(state);
+    const sample = state.budgets.sample;
+    const savedBulk = sample.removedBulkVolume;
+    let armed = true;
+    let bulk = savedBulk;
+    Object.defineProperty(sample, "removedBulkVolume", {
+      configurable: true,
+      enumerable: true,
+      get() { return bulk; },
+      set(value) {
+        if (armed) {
+          armed = false;
+          throw new Error("injected budget update");
+        }
+        bulk = value;
+      },
+    });
+    assert.throws(
+      () => state.extractMaterial(0, { volume: 0.4, sampleArea: 0.2, period: 4 }),
+      /injected budget update/
+    );
+    Object.defineProperty(sample, "removedBulkVolume", {
+      value: savedBulk,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
+    assert.deepEqual(captureGeologySnapshot(state), before);
+  }
+});
+
+test("V2 extraction atomique: reprise après rollback et conservation", () => {
+  const failed = makeGeologyState(1);
+  const reference = makeGeologyState(1);
+  const fresh = makeGeologyState(1);
+  for (const state of [failed, reference, fresh]) addThreeStrata(state, 0);
+
+  const log = failed.events;
+  const original = log.add;
+  log.add = function (event) {
+    if (event.type === EVENT_TYPE.SAMPLE) throw new Error("injected sample event");
+    return original.call(this, event);
+  };
+  try {
+    assert.throws(
+      () => failed.extractMaterial(0, { volume: 0.4, sampleArea: 0.2, period: 4 }),
+      /injected sample event/
+    );
+  } finally {
+    log.add = original;
+    delete log.add;
+  }
+  assert.deepEqual(captureGeologySnapshot(failed), captureGeologySnapshot(fresh));
+
+  const result = failed.extractMaterial(0, { volume: 0.4, sampleArea: 0.2, period: 4 });
+  const expected = reference.extractMaterial(0, { volume: 0.4, sampleArea: 0.2, period: 4 });
+  assert.deepEqual(result, expected);
+  assert.deepEqual(captureGeologySnapshot(failed), captureGeologySnapshot(reference));
+  assert.ok(failed.validate().ok, JSON.stringify(failed.validate().issues));
+
+  const before = fresh.totals();
+  const after = failed.totals();
+  assert.ok(Math.abs(before.bulkVolume - after.bulkVolume - result.removedBulkVolume) <= TOLERANCE.volume);
+  assert.ok(Math.abs(before.solidVolume - after.solidVolume - result.removedSolidVolume) <= TOLERANCE.volume);
+  assert.ok(Math.abs(before.goldFine - after.goldFine - result.removedGoldFine) <= TOLERANCE.gold);
+  assert.ok(Math.abs(before.goldCoarse - after.goldCoarse - result.removedGoldCoarse) <= TOLERANCE.gold);
+});
+
 test("V2 prospection M8B: battée statistique déterministe et conservation", () => {
   const options = {
     goldFine: 1,
@@ -3972,6 +4092,34 @@ function makeM6Cycle({
     });
   }
   return { size, geology, erosion, sedimentation, gold };
+}
+
+function captureGeologySnapshot(state) {
+  const st = state.strata;
+  return {
+    size: state.size,
+    cellMeters: state.cellMeters,
+    currentPeriod: state.currentPeriod,
+    bedrockTop: Array.from(state.bedrockTop),
+    surface: Array.from(state.surface),
+    budgets: structuredClone(state.budgets),
+    events: structuredClone(state.events.all()),
+    eventIds: Array.from(state.events.byId.keys()),
+    nextEventId: state.events.nextId,
+    top: Array.from(st.top),
+    count: st.count,
+    capacity: st.capacity,
+    freeTop: st.freeTop,
+    eventId: Array.from(st.eventId),
+    period: Array.from(st.period),
+    process: Array.from(st.process),
+    litho: Array.from(st.litho),
+    thickness: Array.from(st.thickness),
+    porosity: Array.from(st.porosity),
+    goldFine: Array.from(st.goldFine),
+    goldCoarse: Array.from(st.goldCoarse),
+    next: Array.from(st.next),
+  };
 }
 
 function makeGeologyState(size) {

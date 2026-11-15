@@ -1805,3 +1805,49 @@ Aucun commit, push, merge ou PR. Correction locale du ledger gameplay.
 - Le lien masse/volume solide reste volontairement non contrôlé faute de
   densité lithologique dans le ledger.
 - Aucune extraction, machine, laverie, vente ou économie n'est implémentée.
+
+## GRM-GAME-02B — Atomicité de l'extraction géologique V2
+
+Branche : `work/grm-game-01a`, base `fe6187ebf536e2fe17b8ee356c491412b0b3ba23`.
+Aucun commit, push, merge ou PR. Modification localisée à
+`GeologyState.extractMaterial()` et aux tests.
+
+### Correction
+
+- Avant toute mutation, capture de la chaîne de strates de la cellule
+  (`thickness`, `goldFine`, `goldCoarse`), de `top`, `count`, `freeTop`, de la
+  surface, de la période courante, du budget `sample`, de la longueur du
+  journal et de son prochain identifiant.
+- Toute exception — dans `strata.extract`, `events.add`, le rafraîchissement de
+  surface ou la mise à jour des budgets — restaure l'ensemble de ces états et
+  supprime les événements éventuellement ajoutés.
+- Aucun événement, budget ou identifiant partiel n'est conservé après un échec.
+- Aucune physique, tolérance, unité, provenance ou règle de conservation n'est
+  modifiée.
+
+### Tests ajoutés
+
+- Exception avant et après l'ajout de l'événement SAMPLE.
+- Exception après le rafraîchissement réel de la surface.
+- Exception pendant la mise à jour du budget `sample`, après incrémentation du
+  compteur.
+- Comparaison intégrale des strates, allocations, journal, budget, surface et
+  période avant/après échec.
+- Extraction réussie après rollback, identique à une exécution de référence.
+- Conservation des volumes, masses et classes d'or après reprise.
+
+### Validation
+
+- Tests historiques : **96/96** (93 + 3 régressions atomiques).
+- Tests gameplay : **21/21**.
+- `npm run check` : **96/96 historiques + 21/21 gameplay**.
+- M11A strict : 83/83. Checkpoints M4 : 21/21. C4 : 18/18. M10A : 4/4.
+- `git diff --check` : propre. Rapport d'audit généré restauré.
+
+### Risque résiduel
+
+`ProspectionService.extractSample()` effectue l'extraction géologique puis
+ajoute l'échantillon au `SampleLedger`. Si cette seconde étape échoue, la
+géologie reste extraite sans enregistrement d'échantillon correspondant. Cette
+transaction conjointe n'est pas refactorée dans cette mission ; elle reste
+documentée dans `docs/V2-PROSPECTION-M8B.md`.

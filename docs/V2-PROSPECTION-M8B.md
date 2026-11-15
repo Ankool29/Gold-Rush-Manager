@@ -168,7 +168,9 @@ compatibles avec les budgets M3/M4/M6.
 
 ## 6. Tests et résultats
 
-`npm test` : **93/93 tests réussis**. Les 86 tests M1–M7B restent verts.
+`npm test` : **96/96 tests réussis** depuis GRM-GAME-02B (93 historiques
+avant cette mission, dont les 86 tests M1–M7B). Les trois ajouts couvrent le
+rollback atomique d'`extractMaterial()`.
 
 Les 7 tests M8B couvrent :
 
@@ -228,6 +230,12 @@ La sortie `--json` sépare `public` (connaissance joueur) et `internalAudit`
   d'échantillons ;
 - pas d'économie, de vente d'or, de machines ni de sondages ;
 - pas de sauvegarde/restauration de l'état de prospection ;
+- `GeologyState.extractMaterial()` est désormais atomique, mais
+  `ProspectionService.extractSample()` conserve une seconde transaction :
+  l'extraction géologique est validée avant l'ajout au `SampleLedger`. Si cet
+  ajout échoue, la géologie reste extraite sans échantillon correspondant.
+  Ce risque résiduel n'est pas corrigé par GRM-GAME-02B et nécessiterait une
+  transaction conjointe géologie + `SampleLedger` ;
 - pas d'interface Android, pas de rendu des strates ni de branchement dans
   `pipeline.js` ;
 - V2 reste expérimental et ne doit pas être présenté comme validé.
