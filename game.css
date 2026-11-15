@@ -98,6 +98,8 @@ button.primary { border-color: var(--accent); color: var(--accent); font-weight:
 .inventory div { display: flex; justify-content: space-between; gap: 8px; }
 .inventory span { color: var(--muted); }
 .lots { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+.diagnostics { color: var(--muted); font-size: 11px; line-height: 1.45; margin-bottom: 4px; overflow-wrap: anywhere; }
+#memory-button { width: 100%; min-height: 36px; font-size: 12px; }
 .lot { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--border); }
 .lot span { color: var(--muted); }
 .note { color: var(--muted); font-size: 11px; line-height: 1.4; }

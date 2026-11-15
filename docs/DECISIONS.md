@@ -281,3 +281,19 @@ M8B introduit une prospection physique sur la V2 :
   validations.
 - Les cellules déjà extraites sont marquées sur la carte à partir des
   provenances publiques des lots. Aucune teneur en or n'est affichée.
+
+## D-21 — APK Android de diagnostic hors ligne
+
+- L'APK est un conteneur WebView local, pas un portage natif du moteur : le
+  code V2 et l'interface web restent la source unique de vérité.
+- Les assets sont servis depuis `https://appassets.androidplatform.net/` par
+  interception, afin de conserver une origine sécurisée compatible avec
+  WebCrypto sans serveur Python ni permission réseau.
+- La sauvegarde/restauration utilise le Storage Access Framework, ce qui évite
+  les permissions de stockage et laisse le joueur choisir explicitement le
+  fichier JSON.
+- Les diagnostics sont des mesures d'observation : durées de génération,
+  d'extraction et de snapshot, taille du JSON, tas JS et mémoire du processus.
+  Ils ne modifient ni la simulation ni les registres.
+- La construction manuelle avec les outils SDK évite Gradle et les
+  dépendances lourdes dans l'environnement Termux/PRoot.

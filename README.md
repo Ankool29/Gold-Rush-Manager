@@ -154,6 +154,48 @@ n'est jamais affichée. Le checkpoint interne utilise WebCrypto : utiliser
 `localhost` ou HTTPS, un accès LAN en HTTP simple peut désactiver l'extraction
 avec un message explicite.
 
+## APK Android de diagnostic
+
+L'APK hors ligne est construit sans Gradle dans `android/` :
+
+```bash
+./android/build-apk.sh
+```
+
+Sortie : `android/build/gold-rush-manager-v2-debug.apk`
+(package `com.ankool.goldrushmanager`, minSdk 24, targetSdk 35, signé en debug
+v2/v3, sans permission réseau). La Release expérimentale est publiée ici :
+https://github.com/Ankool29/Gold-Rush-Manager/releases/tag/v0.1.0-android-diag
+(le dépôt étant privé, une session GitHub autorisée est nécessaire). Les assets web sont copiés automatiquement
+dans l'APK ; `android/build/`, les assets générés et la clé de debug sont
+ignorés par Git.
+
+Installation sur un téléphone avec ADB ARM64 :
+
+```bash
+adb install -r android/build/gold-rush-manager-v2-debug.apk
+```
+
+Sans ADB, copier l'APK sur le téléphone, autoriser l'installation depuis le
+gestionnaire de fichiers puis l'ouvrir. « Sauvegarder » et « Charger »
+utilisent le sélecteur de documents Android ; la partie reste dans un fichier
+JSON choisi explicitement.
+
+Le panneau « Diagnostic » affiche la durée de génération, la dernière
+extraction, la durée et la taille du snapshot, ainsi que le tas JavaScript si
+disponible. Le bouton « Mémoire Android » interroge `Debug.MemoryInfo`.
+
+Mesures complémentaires :
+
+```bash
+adb shell dumpsys meminfo com.ankool.goldrushmanager
+adb logcat -s GoldRushDiag GoldRushWeb GoldRushSave GoldRushLoad
+```
+
+L'APK est signé avec une clé de debug locale et n'est pas destiné à une
+publication Play Store. WebCrypto fonctionne via l'origine HTTPS locale
+`appassets.androidplatform.net` ; aucune ressource n'est chargée du réseau.
+
 ## Utilisation
 
 - Carte tactile : 1 doigt = déplacement, 2 doigts = zoom (molette + clic-glisser

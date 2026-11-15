@@ -2196,3 +2196,100 @@ Tests automatisés supplémentaires :
 Validation : `npm run check` **96/96 + 42/42**, `git diff --check` propre,
 `node --check` des modules UI conforme, serveur statique HTTP 200. Le rendu réel
 et le cache navigateur Android restent à revérifier manuellement.
+
+## GRM-GAME-02G — APK Android de diagnostic
+
+Branche : `work/grm-game-01a`, base `8c1b70f8c9ac821a3e2df3ae671f870725ccebf9`.
+Publication demandée sur `origin/work/grm-game-01a` avec une Release
+expérimentale ; aucun merge vers `master`.
+
+### Objectif
+
+Fournir un APK Android léger, hors ligne, permettant de tester le mode jeu V2
+sur téléphone, avec sauvegarde/chargement par fichier et mesures reproductibles
+de performance et de mémoire.
+
+### Implémentation
+
+- Projet Android minimal sans Gradle dans `android/`, construit avec les outils
+  du SDK local : `aapt2`, `javac`, `d8`, `zipalign`, `apksigner`.
+- `MainActivity` héberge une WebView sur l'origine HTTPS locale
+  `https://appassets.androidplatform.net/` ; `shouldInterceptRequest()` sert
+  uniquement les assets de l'APK. Aucune permission réseau n'est déclarée.
+- Pont JavaScript `GoldRushAndroid` :
+  - `saveSnapshot(json, filename)` via `ACTION_CREATE_DOCUMENT` ;
+  - `loadSnapshot()` via `ACTION_OPEN_DOCUMENT` ;
+  - `processMemory()` via `Debug.MemoryInfo` ;
+  - `logDiagnostic(message)` vers logcat.
+- Les fonctions web de sauvegarde/chargement restent disponibles hors APK ;
+  l'APK utilise le sélecteur de documents Android.
+- Le panneau Diagnostic affiche durée de génération, dernière extraction,
+  durée et taille du snapshot, tas JavaScript si disponible, et mémoire du
+  processus à la demande. Aucune quantité d'or n'est exposée.
+- `configChanges` évite la reconstruction de l'activité lors d'une rotation ;
+  les insets Android 15 sont appliqués à la WebView.
+- Clé de debug stable dans `android/debug.keystore` (ignorée par Git) pour
+  permettre les mises à jour successives de l'APK.
+
+### Fichiers
+
+- `android/app/src/main/AndroidManifest.xml`
+- `android/app/src/main/java/com/ankool/goldrushmanager/MainActivity.java`
+- `android/build-apk.sh`, `android/.gitignore`
+- `game.html`, `game.css`, `src/ui/game.js`, `index.html`
+- `README.md`, `docs/MISSIONS.md`, `docs/DECISIONS.md`
+
+### APK produit
+
+- `android/build/gold-rush-manager-v2-debug.apk`
+- Package : `com.ankool.goldrushmanager`
+- Version : `0.1.0-v2diag` (code 1)
+- minSdk 24, targetSdk 35
+- Taille : 177 401 octets
+- SHA-256 : `6eef1bc6ef216960e5cef9c880d0974cc2648962ecf6ebb4f50fc8a7d59e0b5a`
+- Signature debug vérifiée v2 et v3 ; `zipalign -c 4` conforme.
+- Aucune permission Android déclarée.
+
+### Publication GitHub
+
+- Release expérimentale : « Gold Rush Manager V2 - Android Diagnostic 0.1.0 »,
+  tag `v0.1.0-android-diag`.
+- Page : https://github.com/Ankool29/Gold-Rush-Manager/releases/tag/v0.1.0-android-diag
+- APK : https://github.com/Ankool29/Gold-Rush-Manager/releases/download/v0.1.0-android-diag/gold-rush-manager-v2-debug.apk
+- Le dépôt est privé : le téléchargement direct exige une session GitHub
+  autorisée. La clé de debug et l'APK ne sont pas suivis par Git.
+
+### Vérifications automatisées
+
+- `npm run check` : **96/96 historiques + 42/42 gameplay**.
+- `npm run test:checkpoint:m4` : **28/28**.
+- `npm run test:regression:m11a` : **83/83 conformes**, 0 échec.
+- `npm run test:regression:c4` : **18/18**.
+- `npm run test:regression:m10a` : **4/4**.
+- `git diff --check` : propre.
+- Import graph des assets de l'APK : 161 imports relatifs vérifiés, aucun
+  fichier manquant.
+- Manifeste : minSdk 24, targetSdk 35, activité de lancement correcte, aucune
+  permission.
+
+### Limites
+
+- Aucun ADB ARM64 ni appareil connecté dans l'environnement de construction :
+  installation, rotation, WebCrypto, sélecteur SAF et rendu WebView réels
+  restent à valider sur le Galaxy S25.
+- `aapt2` Debian 2.19 de l'environnement ne sait pas lire la table de
+  ressources d'`android-35` ; le script utilise `android-34` comme include de
+  compilation tout en déclarant targetSdk 35. Aucun symbole API 35 n'est utilisé.
+- APK signé en debug, non publiable en l'état.
+- Le pont de sauvegarde charge le JSON en mémoire sur le thread UI ; les
+  snapshots mesurés restent de l'ordre de quelques mégaoctets.
+
+### Prochaine étape
+
+Installer l'APK, exécuter génération/extraction/sauvegarde/chargement en
+portrait et paysage, puis relever :
+
+```bash
+adb shell dumpsys meminfo com.ankool.goldrushmanager
+adb logcat -s GoldRushDiag GoldRushWeb GoldRushSave GoldRushLoad
+```

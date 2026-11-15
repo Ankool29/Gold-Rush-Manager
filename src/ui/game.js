@@ -14,6 +14,7 @@ const state = {
   volume: 0.5,
   busy: false,
   extractedCells: new Set(),
+  diagnostics: { generationMs: null, extractionMs: null, snapshotMs: null, snapshotBytes: null },
 };
 let commandCounter = 0;
 
@@ -29,6 +30,9 @@ const cellInfo = document.getElementById("cell-info");
 const volumesEl = document.getElementById("volumes");
 const inventoryEl = document.getElementById("inventory");
 const lotsEl = document.getElementById("lots");
+const diagnosticsEl = document.getElementById("diagnostics");
+const memoryEl = document.getElementById("memory");
+const memoryButton = document.getElementById("memory-button");
 const view = new MapView(canvas, { onSelect: selectCell, maxScale: 256 });
 const mapShell = document.querySelector(".map-shell");
 let observedWidth = 0, observedHeight = 0;
@@ -46,6 +50,26 @@ if ("ResizeObserver" in window) {
 function setStatus(message, error = false) {
   statusEl.textContent = message;
   statusEl.classList.toggle("error", error);
+}
+
+function logDiagnostic(event, data = {}) {
+  if (globalThis.GoldRushAndroid?.logDiagnostic) {
+    GoldRushAndroid.logDiagnostic(JSON.stringify({ event, ...data }));
+  }
+}
+
+function updateDiagnostics() {
+  const parts = [];
+  const d = state.diagnostics;
+  if (d.generationMs != null) parts.push(`génération ${Math.round(d.generationMs)} ms`);
+  if (d.extractionMs != null) parts.push(`extraction ${Math.round(d.extractionMs)} ms`);
+  if (d.snapshotMs != null) parts.push(`sauvegarde ${Math.round(d.snapshotMs)} ms`);
+  if (d.snapshotBytes != null) parts.push(`${Math.round(d.snapshotBytes / 1024)} Kio snapshot`);
+  if (globalThis.performance?.memory) {
+    parts.push(`JS ${Math.round(performance.memory.usedJSHeapSize / 1048576)} Mo`);
+  }
+  if (state.session) parts.push(`${state.session.getPublicLots().length} lots`);
+  diagnosticsEl.textContent = parts.length ? parts.join(" · ") : "Aucune mesure.";
 }
 
 function setBusy(busy) {
@@ -163,6 +187,7 @@ async function generate(seed) {
   setBusy(true);
   setStatus("Génération du monde V2…");
   await new Promise((resolve) => setTimeout(resolve, 20));
+  const genStart = performance.now();
   try {
     const result = runV2Simulation({
       seed,
@@ -176,12 +201,15 @@ async function generate(seed) {
       { phase: "afterM3", period: result.geology.currentPeriod }
     );
     state.session = new ExtractionSession({ context, seed });
+    state.diagnostics.generationMs = performance.now() - genStart;
     state.selected = null;
     state.extractedCells = new Set();
     view.setSelection(null);
     rebuildMap({ recenter: true });
     renderCellInfo();
     updateInventory();
+    updateDiagnostics();
+    logDiagnostic("generation", { ms: Math.round(state.diagnostics.generationMs) });
     setStatus(`Monde V2 prêt — ${result.size} × ${result.size} cellules.`);
   } catch (error) {
     setStatus(`Erreur de génération : ${error.message}`, true);
@@ -208,6 +236,7 @@ async function extract() {
   const id = commandId();
   setBusy(true);
   setStatus("Extraction en cours…");
+  const extractStart = performance.now();
   try {
     const result = await state.session.extract({
       commandId: id,
@@ -215,10 +244,13 @@ async function extract() {
       volume,
       sampleArea: geology.cellArea,
     });
+    state.diagnostics.extractionMs = performance.now() - extractStart;
     state.extractedCells.add(cell);
     rebuildMap();
     renderCellInfo();
     updateInventory();
+    updateDiagnostics();
+    logDiagnostic("extraction", { ms: Math.round(state.diagnostics.extractionMs), lotId: result.lotId });
     setStatus(`Lot ${result.lotId} créé — ${displayVolume(result.volume)} extraits.`);
   } catch (error) {
     setStatus(`Extraction refusée : ${error.message}`, true);
@@ -231,12 +263,27 @@ async function saveGame() {
   if (state.busy || !state.session) return;
   setBusy(true);
   setStatus("Préparation de la sauvegarde interne…");
+  const saveStart = performance.now();
   try {
     const snapshot = await state.session.snapshot();
-    const blob = new Blob([JSON.stringify(snapshot)], { type: "application/json" });
+    const text = JSON.stringify(snapshot);
+    state.diagnostics.snapshotMs = performance.now() - saveStart;
+    state.diagnostics.snapshotBytes = new Blob([text]).size;
+    updateDiagnostics();
+    logDiagnostic("save", {
+      ms: Math.round(state.diagnostics.snapshotMs),
+      bytes: state.diagnostics.snapshotBytes,
+    });
+    const filename = `grm-extraction-${state.session.seed}.json`;
+    if (globalThis.GoldRushAndroid?.saveSnapshot) {
+      GoldRushAndroid.saveSnapshot(text, filename);
+      setStatus("Sauvegarde envoyée à Android. Choisissez un fichier.");
+      return;
+    }
+    const blob = new Blob([text], { type: "application/json" });
     const link = document.createElement("a");
     link.href = URL.createObjectURL(blob);
-    link.download = `grm-extraction-${state.session.seed}.json`;
+    link.download = filename;
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 1000);
     setStatus("Sauvegarde exportée. Conservez ce fichier pour reprendre.");
@@ -247,22 +294,28 @@ async function saveGame() {
   }
 }
 
+async function applySnapshotText(text) {
+  const snapshot = JSON.parse(text);
+  const restored = await ExtractionSession.fromSnapshot(snapshot);
+  state.session = restored;
+  state.selected = null;
+  state.extractedCells = new Set(
+    restored.getPublicLots().map((lot) => lot.provenance.cell)
+  );
+  view.setSelection(null);
+  rebuildMap({ recenter: true });
+  renderCellInfo();
+  updateInventory();
+  updateDiagnostics();
+  logDiagnostic("restore", { lots: restored.getPublicLots().length });
+}
+
 async function loadGame(file) {
   if (!file || state.busy) return;
   setBusy(true);
   setStatus("Restauration de la sauvegarde…");
   try {
-    const snapshot = JSON.parse(await file.text());
-    const restored = await ExtractionSession.fromSnapshot(snapshot);
-    state.session = restored;
-    state.selected = null;
-    state.extractedCells = new Set(
-      restored.getPublicLots().map((lot) => lot.provenance.cell)
-    );
-    view.setSelection(null);
-    rebuildMap({ recenter: true });
-    renderCellInfo();
-    updateInventory();
+    await applySnapshotText(await file.text());
     setStatus("Partie restaurée.");
   } catch (error) {
     setStatus(`Restauration impossible : ${error.message}`, true);
@@ -272,16 +325,55 @@ async function loadGame(file) {
   }
 }
 
+window.goldRushAndroidLoad = async (text) => {
+  setBusy(true);
+  setStatus("Restauration de la sauvegarde…");
+  try {
+    await applySnapshotText(text);
+    setStatus("Partie restaurée.");
+  } catch (error) {
+    setStatus(`Restauration impossible : ${error.message}`, true);
+  } finally {
+    setBusy(false);
+  }
+};
+window.goldRushAndroidLoadCancelled = () => setStatus("Chargement annulé.");
+window.goldRushAndroidLoadError = (message) =>
+  setStatus(`Restauration impossible : ${message}`, true);
+window.goldRushAndroidSaveResult = (ok) =>
+  setStatus(ok ? "Sauvegarde exportée." : "Sauvegarde annulée.", !ok);
+
 generateButton.addEventListener("click", () => generate(seedInput.value.trim() || "yukon-1901"));
 seedInput.addEventListener("keydown", (event) => {
   if (event.key === "Enter") generateButton.click();
 });
 extractButton.addEventListener("click", extract);
 saveButton.addEventListener("click", saveGame);
-loadButton.addEventListener("click", () => loadFile.click());
+loadButton.addEventListener("click", () => {
+  if (globalThis.GoldRushAndroid?.loadSnapshot) {
+    GoldRushAndroid.loadSnapshot();
+    return;
+  }
+  loadFile.click();
+});
 loadFile.addEventListener("change", () => loadGame(loadFile.files?.[0]));
+memoryButton.addEventListener("click", () => {
+  if (!globalThis.GoldRushAndroid?.processMemory) {
+    memoryEl.textContent = "Mesure processus disponible dans l’APK Android.";
+    return;
+  }
+  try {
+    const info = JSON.parse(GoldRushAndroid.processMemory());
+    memoryEl.textContent =
+      `PSS ${Math.round(info.totalPssKb)} Ko · privé ${Math.round(info.totalPrivateDirtyKb)} Ko` +
+      ` · Dalvik ${info.dalvikPssKb} Ko · natif ${info.nativePssKb} Ko`;
+  } catch (error) {
+    memoryEl.textContent = `Mesure mémoire indisponible : ${error.message}`;
+  }
+});
 
 buildVolumeButtons();
+updateDiagnostics();
 setBusy(false);
 let lastPortrait = window.matchMedia("(orientation: portrait)").matches;
 window.addEventListener("resize", () => {

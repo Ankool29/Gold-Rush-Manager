@@ -1,0 +1,4 @@
+build/
+app/src/main/assets/
+*.apk
+debug.keystore
