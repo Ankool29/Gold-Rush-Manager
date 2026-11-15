@@ -2293,3 +2293,73 @@ portrait et paysage, puis relever :
 adb shell dumpsys meminfo com.ankool.goldrushmanager
 adb logcat -s GoldRushDiag GoldRushWeb GoldRushSave GoldRushLoad
 ```
+
+## GRM-GAME-02H — Durcissement avant lavage
+
+Branche : `work/grm-game-02h`, base `fd4a7192a81e1e6e1609509d0351cb7da1e4ff69`.
+Origine : audit technique indépendant du 2026-11-15 (P1-1, P1-2, P2-5).
+Statut : corrigé — validation humaine en attente ; aucun commit.
+
+### Objectif
+
+Rendre `ExtractionSession` sûre face aux appels asynchrones concurrents et
+fiabiliser la validation automatique avant GRM-GAME-03A.
+
+### Anomalies corrigées
+
+- **P1-1 — Réentrance d'`ExtractionSession`.** Deux `extract()` lancés sans
+  attendre le premier pouvaient capturer le même checkpoint. Si le second
+  échouait, il restaurait la géologie d'avant le premier en gardant son lot :
+  matière dupliquée (cellule reconstituée, lot conservé), puis
+  `commandCount` invalide et toute extraction suivante refusée. Deux
+  extractions concurrentes réussies laissaient aussi la session invalide.
+  `snapshot()` pouvait enfin enregistrer une géologie d'avant extraction avec
+  les lots d'après.
+  Correction : file interne `_enqueue()` ; `extract()`, `snapshot()` et
+  `restore()` s'exécutent une par une, dans l'ordre d'appel. API inchangée
+  (méthodes toujours asynchrones) ; une erreur n'interrompt pas la file.
+- **P1-2 — Faux PASS du harnais gameplay.** La boucle de
+  `tests/regression-game.js` n'attendait pas les tests `async` : un rejet était
+  affiché PASS et compté conforme (seul le code de sortie signalait l'échec).
+  Correction : `await run()`.
+- **P2-5 — Validation incomplète.** `npm run check` exécute désormais aussi
+  `test:checkpoint:m4`, `test:regression:c4` et `test:regression:m10a`.
+  Nouvelle commande `npm run check:full` = `check` + `test:regression:m11a`.
+
+### Fichiers modifiés
+
+- `src/game/extractionSession.js`
+- `tests/regression-game.js` (harnais + 4 tests)
+- `package.json`
+- `docs/MISSIONS.md`
+
+### Tests ajoutés
+
+- extractions concurrentes sur le même matériau : la première réussit, la
+  seconde est refusée (`disponible`), session valide, extraction suivante
+  acceptée ;
+- commandes concurrentes exécutées dans l'ordre d'appel, rejeu idempotent
+  concurrent inclus (`lot-1`, `lot-2`, `lot-1`) ;
+- sauvegarde demandée pendant une extraction : snapshot cohérent et
+  restaurable ;
+- une commande invalide n'interrompt pas la file.
+
+Contre-vérification : avec l'ancien `extractionSession.js`, les trois premiers
+tests échouent (43/46, code 1). Un test `async` en échec injecté
+temporairement est affiché FAIL et compté (46/47, code 1) ; injection retirée.
+
+### Vérifications automatisées
+
+- `npm run check` : **96/96 historiques + 46/46 gameplay + 28/28 checkpoints +
+  18/18 C4 + 4/4 M10A**, `git diff --check` propre, 8,5 s.
+- `npm run check:full` : idem + **M11A 83/83 conformes**, 38 s.
+- `audit/audit-report.json` régénéré par les tests puis restauré.
+
+### Limites
+
+- La file sérialise les opérations d'une même session ; elle ne protège pas
+  deux sessions distinctes partageant un même contexte (cas inexistant).
+- Le coût d'une extraction est inchangé (checkpoint complet du monde, P2-1,
+  prévu en GRM-GAME-04A).
+- Aucune modification de l'interface, d'Android, de `src/v2/` ou des données
+  physiques.

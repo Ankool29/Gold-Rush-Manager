@@ -131,7 +131,23 @@ export class ExtractionSession {
     this.assertValid();
   }
 
-  async extract({ commandId, cell, volume, sampleArea } = {}) {
+  // Les opérations asynchrones qui lisent ou remplacent l'état de la session
+  // (extraction, sauvegarde, restauration) sont exécutées une par une, dans
+  // l'ordre d'appel. Sans cette file, une opération pouvait capturer l'état
+  // pendant l'attente d'une autre et le restaurer ou l'enregistrer de façon
+  // incohérente.
+  _enqueue(operation) {
+    const previous = this._queue ?? Promise.resolve();
+    const result = previous.then(operation);
+    this._queue = result.then(() => undefined, () => undefined);
+    return result;
+  }
+
+  extract(command = {}) {
+    return this._enqueue(() => this._extractNow(command));
+  }
+
+  async _extractNow({ commandId, cell, volume, sampleArea } = {}) {
     if (typeof commandId !== "string" || commandId.trim().length === 0) {
       throw new GameError("INVALID_COMMAND_ID", "identifiant de commande invalide");
     }
@@ -222,7 +238,11 @@ export class ExtractionSession {
     };
   }
 
-  async snapshot() {
+  snapshot() {
+    return this._enqueue(() => this._snapshotNow());
+  }
+
+  async _snapshotNow() {
     const checkpoint = await serializeCheckpoint(captureCheckpoint(this.context));
     return {
       format: GAME_EXTRACTION_SNAPSHOT_FORMAT,
@@ -293,13 +313,15 @@ export class ExtractionSession {
     return session;
   }
 
-  async restore(snapshot) {
-    const candidate = await ExtractionSession.fromSnapshot(snapshot);
-    this.seed = candidate.seed;
-    this.context = candidate.context;
-    this.lotLedger = candidate.lotLedger;
-    this.commands = candidate.commands;
-    return this;
+  restore(snapshot) {
+    return this._enqueue(async () => {
+      const candidate = await ExtractionSession.fromSnapshot(snapshot);
+      this.seed = candidate.seed;
+      this.context = candidate.context;
+      this.lotLedger = candidate.lotLedger;
+      this.commands = candidate.commands;
+      return this;
+    });
   }
 
   validate() {

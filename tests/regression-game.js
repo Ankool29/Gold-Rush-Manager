@@ -919,6 +919,67 @@ test("ExtractionSession — non-divulgation publique", async () => {
   assert.equal(Object.hasOwn(result, "goldCoarse"), false);
 });
 
+function availableVolume(session, cell) {
+  const geology = session.context.state.geology;
+  return geology.strata.totalThickness(cell) * geology.cellArea;
+}
+
+test("ExtractionSession — extractions concurrentes sur le même matériau", async () => {
+  const session = new ExtractionSession({ context: extractionContext(), seed: "concurrent-01" });
+  const geology = session.context.state.geology;
+  const volume = availableVolume(session, 0);
+  assert.ok(volume > 0);
+  const first = session.extract({ commandId: "a", cell: 0, volume, sampleArea: geology.cellArea });
+  const second = session.extract({ commandId: "b", cell: 0, volume, sampleArea: geology.cellArea });
+  const [a, b] = await Promise.allSettled([first, second]);
+  assert.equal(a.status, "fulfilled");
+  assert.equal(b.status, "rejected");
+  assert.match(b.reason.message, /disponible/);
+  assert.equal(session.commands.size, 1);
+  assert.equal(session.context.state.geology.budgets.sample.count, 1);
+  assert.equal(session.lotLedger.snapshot().lots.length, 1);
+  assert.ok(availableVolume(session, 0) < volume);
+  assert.ok(session.validate().ok, JSON.stringify(session.validate().issues));
+  const next = await session.extract({ commandId: "c", cell: 1, volume: 0.02, sampleArea: 0.2 });
+  assert.equal(next.status, "extracted");
+  assert.ok(session.validate().ok, JSON.stringify(session.validate().issues));
+});
+
+test("ExtractionSession — commandes concurrentes exécutées dans l'ordre d'appel", async () => {
+  const session = new ExtractionSession({ context: extractionContext(), seed: "concurrent-02" });
+  const results = await Promise.all([
+    session.extract({ commandId: "c1", cell: 0, volume: 0.01, sampleArea: 0.1 }),
+    session.extract({ commandId: "c2", cell: 1, volume: 0.02, sampleArea: 0.2 }),
+    session.extract({ commandId: "c1", cell: 0, volume: 0.01, sampleArea: 0.1 }),
+  ]);
+  assert.deepEqual(results.map((result) => result.lotId), ["lot-1", "lot-2", "lot-1"]);
+  assert.deepEqual(results[2], results[0]);
+  assert.equal(session.commands.size, 2);
+  assert.equal(session.context.state.geology.budgets.sample.count, 2);
+  assert.ok(session.validate().ok, JSON.stringify(session.validate().issues));
+});
+
+test("ExtractionSession — sauvegarde cohérente pendant une extraction", async () => {
+  const session = new ExtractionSession({ context: extractionContext(), seed: "concurrent-03" });
+  const pending = session.extract({ commandId: "c1", cell: 0, volume: 0.01, sampleArea: 0.1 });
+  const snapshot = JSON.parse(JSON.stringify(await session.snapshot()));
+  await pending;
+  const restored = await ExtractionSession.fromSnapshot(snapshot);
+  assert.equal(restored.commands.size, 1);
+  assert.equal(restored.context.state.geology.budgets.sample.count, 1);
+  assert.equal(restored.lotLedger.snapshot().lots.length, 1);
+  assert.ok(restored.validate().ok, JSON.stringify(restored.validate().issues));
+});
+
+test("ExtractionSession — une erreur n'interrompt pas la file", async () => {
+  const session = new ExtractionSession({ context: extractionContext(), seed: "concurrent-04" });
+  const failed = session.extract({ commandId: "", cell: 0, volume: 0.01, sampleArea: 0.1 });
+  const ok = session.extract({ commandId: "ok", cell: 0, volume: 0.01, sampleArea: 0.1 });
+  await assert.rejects(failed, (error) => error instanceof GameError && error.code === "INVALID_COMMAND_ID");
+  assert.equal((await ok).status, "extracted");
+  assert.ok(session.validate().ok, JSON.stringify(session.validate().issues));
+});
+
 
 
 test("Game UI — vue publique de cellule sans or", async () => {
@@ -971,7 +1032,9 @@ test("Game UI — fitWidth rafraîchit le canvas et le cadrage", () => {
 let failures = 0;
 for (const { name, run } of cases) {
   try {
-    run();
+    // Les tests asynchrones doivent être attendus : sans await, un rejet
+    // était affiché PASS et compté conforme.
+    await run();
     console.log(`PASS jeu ${name}`);
   } catch (error) {
     failures++;
