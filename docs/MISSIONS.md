@@ -3137,3 +3137,10 @@ Décision : D-34.
   non corrigées (générateur figé), seulement masquées.
 - Pas de choix de forme du tas ni de coût de transport du déversement.
 - À vérifier sur téléphone.
+
+## GRM-AUDIT-01 — Audit de réalisme (lecture seule)
+
+**Branche** `work/grm-audit-01`, depuis `work/grm-geo-05` (`9275e1f`).
+Rapport : `docs/AUDIT-REALISME.md`. Aucun fichier source modifié.
+Écarts majeurs : pergélisol absent, morts-terrains trop minces, terrasses
+trop basses et pauvres, récupération au lavage incohérente.
