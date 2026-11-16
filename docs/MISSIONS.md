@@ -2940,3 +2940,46 @@ Décision : D-29. Carte cible retenue pour GEO-04B : **carré de 1 km × 1 km**
   nulle acceptée ; `validate()` reste complet.
 - `npm run check:full` : 100/100 + 84/84 gameplay + 28/28 + 20/20 C4 + 4/4 +
   M11A 83/83.
+
+## GRM-GEO-04B2 — Générateur n° 3 (district de 1 km)
+
+**Branche** `work/grm-geo-04b` (suite de GEO-04B1, `6d174cb`). Décision : D-30.
+
+### Modification
+
+- `src/v2/regionTerrain.js` (nouveau) : `buildRegionTerrain`, zones
+  `REGION_ZONE`, bruit `createRegionNoise`, tracés `channels`.
+- `src/v2/constants.js` : `REGION_TERRAIN_DEFAULTS` ; `src/v2/index.js` :
+  export ; `src/v2/initialState.js` : générateur 3 (colonnes construites comme
+  pour le générateur 2).
+- Non modifiés : générateurs 1 et 2, `src/core/noise.js`, moteur, jeu (toujours
+  générateur 2 en 80 m : le passage du jeu à 1 km relève de GEO-04B3).
+
+### Corrections faites pendant la mise au point (constatées au rendu)
+
+Falaises aux extrémités des terrasses (pente 200–420 %) ; affluents en
+tranchées rectilignes de 40–60 m jusqu'au bord de la carte ; affluents
+entaillant la rive opposée ; crêtes rectilignes dues au bruit du cœur ; profil
+d'affluent inversé (pente forte à la confluence).
+
+### Tests
+
+- Ajoutés (`tests/run_tests.js`, 2) : parts des zones, profondeurs (fond,
+  terrasses, plateaux), or limité au gravier et à la roche altérée hors
+  plateaux, pente maximale < 60 %, cellules payantes, rives alternées, tracés
+  dans la carte ; déterminisme, indépendance à la taille des cellules (4 m et
+  8 m), versions et paramètres invalides refusés.
+- Adapté : le test GEO-02B vérifie le refus d'une version inconnue avec 4
+  (la 3 existe désormais).
+- Contre-vérification : terrasses à naissance brutale détectées ; la
+  restriction des affluents à leur rive n'est pas déclenchée par les graines
+  testées (protection non couverte par un test).
+- `npm run check:full` : 102/102 + 84/84 gameplay + 28/28 + 20/20 C4 + 4/4 +
+  M11A 83/83.
+
+### Limites
+
+- 3,5–3,8 s de génération sur PC (estimé 10–20 s sur téléphone) et ≈ 155 000
+  strates : à traiter en GEO-04B3 (génération progressive, mémoire, rendu).
+- 12–17 petites dépressions par carte, surtout sur les plateaux (cuvettes du
+  relief ondulé).

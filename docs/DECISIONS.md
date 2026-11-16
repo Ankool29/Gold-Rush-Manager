@@ -568,3 +568,34 @@ les modifications du joueur, pas par une copie du monde.
   régénération et rejeu), `validate()` explicite, et toujours en mode
   checkpoint (contextes synthétiques).
 - Mesure (`yukon-1901`, 80 m) : 15 → 2 ms par commande.
+
+## D-30 — Générateur initial n° 3 : district de 1 km (GRM-GEO-04B2)
+
+`terrain: { generator: 3 }` (`src/v2/regionTerrain.js`, paramètres
+`REGION_TERRAIN_DEFAULTS`), conçu pour la carte retenue de 1 km × 1 km
+(250 × 250 cellules de 4 m). Générateurs 1 et 2 inchangés. Toutes les
+longueurs en mètres, bruit à la position réelle (D-25.1).
+
+- **Vallée principale** en biais (10–35°), décalée d'au plus 120 m du centre :
+  fond de ≈ 110 m (± 30 %), pente 0,8 %, ruisseau actuel sinueux (± 25 m,
+  longueur d'onde 420 m), versants à 32 %, plateaux ondulés ≈ 60 m plus haut.
+- **Chenal enfoui** au tracé propre (± 30 m) portant la bande riche
+  principale ; colonne de fond : roche altérée, gravier de base aurifère,
+  gravier (1,5–4 m), couverture stérile (2–6 m, épaissie vers les versants),
+  matière organique. Roche à 4,3–7,9 m (p10–p90), sous la portée du sondage.
+- **Terrasses** par tronçons sur chaque rive, ≈ 18 m au-dessus du fond,
+  ≈ 45 m de large : vieux graviers de chenal (3–5 m) sous colluvions, or diffus
+  plus riche vers l'ancien axe. Leur largeur naît progressivement le long de
+  la vallée (pas de falaise là où elles apparaissent).
+- **Affluents** : 4 par km, rives alternées, profil en long concave (presque
+  plat à la confluence, s'efface au niveau du plateau à 390–650 m), fond de
+  16 m et bande riche modeste ; limités à leur rive.
+- **Bruit propre** à double permutation : celui de `src/core/noise.js`
+  (`perm[ix] + iy`) répète des valeurs le long de diagonales et dessinait des
+  crêtes rectilignes ; il reste inchangé pour les générateurs 1 et 2.
+- Le terrain fournit aussi les tracés des ruisseaux en mètres
+  (`terrain.channels`) pour l'affichage.
+- Mesures (5 graines) : fond 11–13 % de la carte, affluents 2–3 %, terrasses
+  3–4 %, plateaux 81–83 % ; relief 76–81 m ; pente maximale 37–49 % ;
+  160–230 kg d'or, 1 800–2 700 cellules payantes ; 3,5–3,8 s de génération et
+  ≈ 155 000 strates sur PC.

@@ -54,6 +54,7 @@ import {
   TRANSPORT_STATUS,
   EVENT_TYPE,
   VALLEY_TERRAIN_DEFAULTS,
+  REGION_TERRAIN_DEFAULTS,
 } from "../src/v2/index.js";
 import {
   PlayerKnowledge,
@@ -3203,7 +3204,8 @@ test("V2 générateur GEO-02B: déterminisme, unités métriques et version", ()
   assert.deepEqual(Array.from(a.geology.surface), Array.from(initial.geology.surface));
   // Générateur 1 inchangé par défaut ; version inconnue refusée.
   assert.equal(runV2Simulation({ seed: "yukon-1901", size: 16, periods: 0 }).terrain.generator, undefined);
-  assert.throws(() => runV2Simulation({ size: 16, periods: 0, terrain: { generator: 3 } }), /generator/);
+  // Version inconnue (la 3 existe depuis GEO-04B2).
+  assert.throws(() => runV2Simulation({ size: 16, periods: 0, terrain: { generator: 4 } }), /generator/);
   assert.throws(() => runV2Simulation({ size: 16, periods: 0, terrain: { generator: 2, floorWidth: 0 } }), /floorWidth/);
 });
 
@@ -3245,6 +3247,79 @@ test("V2 gisements GEO-02C: bande riche continue le long du chenal enfoui", () =
     const initial = result.gold.initialAlluvial;
     assert.ok(Math.abs(initial.fine + initial.coarse - result.terrain.gold.total) <= 1e-9 * result.terrain.gold.total);
   }
+});
+
+// GRM-GEO-04B2 (D-30) — district de 1 km × 1 km (générateur 3).
+test("V2 générateur GEO-04B2: district 1 km, vallée, affluents, terrasses", () => {
+  const ZONE = { UPLAND: 0, FLOOR: 1, TRIBUTARY: 2, TERRACE: 3 };
+  const quantile = (a, p) => { const s = a.slice().sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.floor(p * s.length))]; };
+  for (const seed of ["yukon-1901", "eldorado"]) {
+    const result = runV2Simulation({
+      seed, size: 250, cellMeters: 4, periods: 1, validateEachPeriod: false,
+      terrain: { generator: 3 }, erosion: { baseDepth: 0, lateralFraction: 0 },
+    });
+    assert.equal(result.validation.ok, true, seed);
+    assert.equal(result.terrain.generator, 3);
+    const g = result.geology, n = g.size, zone = result.terrain.zone;
+    const depth = [[], [], [], []];
+    let maxSlope = 0, pay = 0;
+    for (let c = 0; c < g.cellCount; c++) {
+      const strata = g.getColumn(c).strata;
+      depth[zone[c]].push(g.surface[c] - g.bedrockTop[c]);
+      for (const s of strata) {
+        const gold = s.goldFine + s.goldCoarse;
+        // L'or est dans le gravier et la roche altérée des fonds et terrasses.
+        if (gold > 0) {
+          assert.ok(zone[c] !== ZONE.UPLAND, `${seed} ${c} : or sur un plateau`);
+          assert.ok(s.process === PROCESS.CHANNEL || s.process === PROCESS.ROCK, `${seed} ${c} : or hors gravier`);
+        }
+      }
+      const basal = strata[1];
+      if (zone[c] !== ZONE.UPLAND && basal?.process === PROCESS.CHANNEL &&
+          (basal.goldFine + basal.goldCoarse) / (basal.thickness * g.cellArea) > 1.7) pay++;
+      const x = c % n, y = (c - x) / n;
+      if (x + 1 < n) maxSlope = Math.max(maxSlope, Math.abs(g.surface[c + 1] - g.surface[c]) / g.cellMeters);
+      if (y + 1 < n) maxSlope = Math.max(maxSlope, Math.abs(g.surface[c + n] - g.surface[c]) / g.cellMeters);
+    }
+    const share = (k) => depth[k].length / g.cellCount;
+    assert.ok(share(ZONE.FLOOR) > 0.08 && share(ZONE.FLOOR) < 0.18, `${seed} fond ${share(ZONE.FLOOR)}`);
+    assert.ok(share(ZONE.TRIBUTARY) > 0.01 && share(ZONE.TERRACE) > 0.01, `${seed} affluents/terrasses`);
+    assert.ok(share(ZONE.UPLAND) > 0.7 && share(ZONE.UPLAND) < 0.9, `${seed} plateaux`);
+    // Fond : roche à 4–8 m en général, à portée du sondage (12 m).
+    assert.ok(quantile(depth[ZONE.FLOOR], 0.5) > 5 && quantile(depth[ZONE.FLOOR], 0.5) < 7.5, seed);
+    assert.ok(quantile(depth[ZONE.FLOOR], 0.9) < 10, seed);
+    assert.ok(quantile(depth[ZONE.TERRACE], 0.5) > 4 && quantile(depth[ZONE.TERRACE], 0.5) < 8, seed);
+    assert.ok(quantile(depth[ZONE.UPLAND], 0.9) < 2, seed);
+    // Pas de falaise artificielle (versants à 32 %, têtes de vallons < 60 %).
+    assert.ok(maxSlope < 0.6, `${seed} pente ${maxSlope}`);
+    assert.ok(pay > 0.01 * g.cellCount && pay < 0.08 * g.cellCount, `${seed} cellules payantes ${pay}`);
+    // Affluents sur des rives alternées ; tracés dans la carte.
+    const sides = result.terrain.tributaries.map((t) => t.side);
+    for (let i = 1; i < sides.length; i++) assert.notEqual(sides[i], sides[i - 1]);
+    const span = n * g.cellMeters;
+    for (const channel of result.terrain.channels) {
+      assert.ok(channel.points.length > 0);
+      for (const [x, y] of channel.points) assert.ok(x >= -8 && y >= -8 && x <= span + 8 && y <= span + 8);
+    }
+  }
+});
+
+test("V2 générateur GEO-04B2: déterminisme, mètres et versions", () => {
+  const build = (seed, size, cellMeters) =>
+    buildInitialTerrain({ seed, size, cellMeters, options: { generator: 3 } });
+  const a = build("yukon-1901", 250, 4), b = build("yukon-1901", 250, 4), c = build("eldorado", 250, 4);
+  assert.deepEqual(a.bedrockTop, b.bedrockTop);
+  assert.deepEqual(a.gold.fine.basalGravel, b.gold.fine.basalGravel);
+  assert.notDeepEqual(a.bedrockTop, c.bedrockTop);
+  // Même kilomètre en cellules de 8 m : géométrie identique (paramètres en mètres).
+  const coarse = build("yukon-1901", 125, 8);
+  const floorShare = (t) => t.zone.reduce((k, z) => k + (z === 1 ? 1 : 0), 0) / t.zone.length;
+  assert.ok(Math.abs(floorShare(a) - floorShare(coarse)) < 0.02, `${floorShare(a)} / ${floorShare(coarse)}`);
+  assert.equal(a.tributaries.length, coarse.tributaries.length);
+  assert.throws(() => buildInitialTerrain({ seed: "x", size: 32, cellMeters: 4, options: { generator: 4 } }), /generator/);
+  assert.throws(() => buildInitialTerrain({ seed: "x", size: 32, cellMeters: 4, options: { generator: 3, floorWidth: 0 } }), /floorWidth/);
+  assert.throws(() => buildInitialTerrain({ seed: "x", size: 32, cellMeters: 4, options: { generator: 3, terraceCoverage: 2 } }), /terraceCoverage/);
+  assert.equal(REGION_TERRAIN_DEFAULTS.generator, 3);
 });
 
 test("V2 intégration M7: options, erreurs et isolation du pipeline", () => {
