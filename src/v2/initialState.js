@@ -9,6 +9,7 @@ import {
 import { GeologyState } from "./geologyState.js";
 import { buildValleyTerrain, VALLEY_LAYERS } from "./valleyTerrain.js";
 import { buildRegionTerrain } from "./regionTerrain.js";
+import { buildHistoryTerrain } from "./historyTerrain.js";
 
 const TAU = Math.PI * 2;
 
@@ -23,7 +24,8 @@ export function buildInitialTerrain({
   const generator = options.generator ?? 1;
   if (generator === 2) return buildValleyTerrain({ seed, size, cellMeters, options });
   if (generator === 3) return buildRegionTerrain({ seed, size, cellMeters, options });
-  if (generator !== 1) throw new RangeError("generator doit valoir 1, 2 ou 3");
+  if (generator === 4) return buildHistoryTerrain({ seed, size, cellMeters, options });
+  if (generator !== 1) throw new RangeError("generator doit valoir 1, 2, 3 ou 4");
   const params = { ...INITIAL_STATE_DEFAULTS, ...options };
   delete params.generator;
   validateTerrainOptions(params);
@@ -198,7 +200,7 @@ export function buildInitialGeology({
   let fillVolume = 0;
   let strataAdded = 0;
 
-  if (terrain.generator === 2 || terrain.generator === 3) {
+  if (terrain.generator === 2 || terrain.generator === 3 || terrain.generator === 4) {
     // GRM-GEO-02B (D-26) : colonnes construites couche par couche.
     for (let cell = 0; cell < geology.cellCount; cell++) {
       if (terrain.layers.gravel[cell] + terrain.layers.basalGravel[cell] > 0) {
@@ -216,7 +218,9 @@ export function buildInitialGeology({
           porosity: layer.porosity,
           goldFine: terrain.gold.fine[layer.key][cell],
           goldCoarse: terrain.gold.coarse[layer.key][cell],
-          eventData: { initial: true, layer: layer.key },
+          eventData: terrain.layerStage ?
+            { initial: true, layer: layer.key, stage: terrain.layerStage[layer.key] } :
+            { initial: true, layer: layer.key },
         });
         strataAdded++;
       }

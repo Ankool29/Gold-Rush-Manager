@@ -55,6 +55,7 @@ import {
   EVENT_TYPE,
   VALLEY_TERRAIN_DEFAULTS,
   REGION_TERRAIN_DEFAULTS,
+  HISTORY_TERRAIN_DEFAULTS,
 } from "../src/v2/index.js";
 import {
   PlayerKnowledge,
@@ -3204,8 +3205,8 @@ test("V2 générateur GEO-02B: déterminisme, unités métriques et version", ()
   assert.deepEqual(Array.from(a.geology.surface), Array.from(initial.geology.surface));
   // Générateur 1 inchangé par défaut ; version inconnue refusée.
   assert.equal(runV2Simulation({ seed: "yukon-1901", size: 16, periods: 0 }).terrain.generator, undefined);
-  // Version inconnue (la 3 existe depuis GEO-04B2).
-  assert.throws(() => runV2Simulation({ size: 16, periods: 0, terrain: { generator: 4 } }), /generator/);
+  // Version inconnue (les 3 et 4 existent depuis GEO-04B2 et GEO-04C).
+  assert.throws(() => runV2Simulation({ size: 16, periods: 0, terrain: { generator: 5 } }), /generator/);
   assert.throws(() => runV2Simulation({ size: 16, periods: 0, terrain: { generator: 2, floorWidth: 0 } }), /floorWidth/);
 });
 
@@ -3316,10 +3317,81 @@ test("V2 générateur GEO-04B2: déterminisme, mètres et versions", () => {
   const floorShare = (t) => t.zone.reduce((k, z) => k + (z === 1 ? 1 : 0), 0) / t.zone.length;
   assert.ok(Math.abs(floorShare(a) - floorShare(coarse)) < 0.02, `${floorShare(a)} / ${floorShare(coarse)}`);
   assert.equal(a.tributaries.length, coarse.tributaries.length);
-  assert.throws(() => buildInitialTerrain({ seed: "x", size: 32, cellMeters: 4, options: { generator: 4 } }), /generator/);
+  assert.throws(() => buildInitialTerrain({ seed: "x", size: 32, cellMeters: 4, options: { generator: 5 } }), /generator/);
   assert.throws(() => buildInitialTerrain({ seed: "x", size: 32, cellMeters: 4, options: { generator: 3, floorWidth: 0 } }), /floorWidth/);
   assert.throws(() => buildInitialTerrain({ seed: "x", size: 32, cellMeters: 4, options: { generator: 3, terraceCoverage: 2 } }), /terraceCoverage/);
   assert.equal(REGION_TERRAIN_DEFAULTS.generator, 3);
+});
+
+// GRM-GEO-04C (D-32) — histoire géologique par étapes, gisements déductibles.
+test("V2 générateur GEO-04C: histoire, bilan de l'or et gisements déductibles", () => {
+  const ZONE = { UPLAND: 0, FLOOR: 1, TRIBUTARY: 2, TERRACE: 3 };
+  const styles = new Set();
+  for (const seed of ["yukon-1901", "klondike-x", "demo-1", "bonanza-1896"]) {
+    const t = buildInitialTerrain({ seed, size: 250, cellMeters: 4, options: { generator: 4 } });
+    assert.equal(t.generator, 4);
+    const f = t.features, b = t.gold.budget;
+    styles.add(JSON.stringify([f.style.gorges, f.style.tributaries, f.style.lodes]));
+    // Bilan : apports des filons = or sur la carte + pionniers + sorties.
+    const balance = b.supplied - (t.gold.total + b.removedByPioneers + b.exported + b.outsideMap);
+    assert.ok(Math.abs(balance) <= 1e-9 * b.supplied, `${seed} bilan ${balance}`);
+    let maxSlope = 0, terraceGold = 0, upstreamGold = 0;
+    for (let c = 0; c < t.zone.length; c++) {
+      const gold = (key) => t.gold.fine[key][c] + t.gold.coarse[key][c];
+      // Or seulement dans les graviers et la roche altérée des fonds et terrasses.
+      assert.equal(gold("muck") + gold("organic") + gold("colluvium"), 0, `${seed} ${c}`);
+      const total = gold("basalGravel") + gold("gravel") + gold("weathered");
+      if (total > 0) assert.notEqual(t.zone[c], ZONE.UPLAND, `${seed} ${c} or sur plateau`);
+      if (t.zone[c] === ZONE.TERRACE) terraceGold += total;
+      // Déductibilité : pas d'or dans la vallée en amont du premier apport.
+      if (t.zone[c] === ZONE.FLOOR && f.goldEntry >= 0 && t.valleyNode[c] < f.goldEntry) upstreamGold += total;
+      const x = c % 250;
+      if (x < 249) maxSlope = Math.max(maxSlope, Math.abs(t.surface[c + 1] - t.surface[c]) / 4);
+      if (c + 250 < t.zone.length) maxSlope = Math.max(maxSlope, Math.abs(t.surface[c + 250] - t.surface[c]) / 4);
+    }
+    assert.equal(upstreamGold, 0, `${seed} or en amont du premier apport`);
+    // Relief continu : rien de plus raide que les versants.
+    assert.ok(maxSlope <= HISTORY_TERRAIN_DEFAULTS.wallSlope + 1e-6, `${seed} pente ${maxSlope}`);
+    // Indices visibles : affleurements de quartz s'il y a des filons.
+    if (f.style.lodes > 0) assert.ok(f.quartz.some((q) => q === 1), `${seed} sans affleurement`);
+    assert.ok(t.zone.some((z) => z === ZONE.TERRACE), `${seed} sans terrasse`);
+    // Anciens travaux sur du terrain aurifère, hors plateaux.
+    assert.ok(f.workings.length <= HISTORY_TERRAIN_DEFAULTS.workingsMax);
+    for (const w of f.workings) assert.notEqual(t.zone[w.cell], ZONE.UPLAND);
+    // Affluents qui ne se croisent pas (hors abords des confluences).
+    const tribs = t.channels.filter((ch) => ch.kind === "tributary");
+    for (let i = 0; i < tribs.length; i++) for (let j = i + 1; j < tribs.length; j++) {
+      for (const [ax, ay] of tribs[i].points.slice(15)) for (const [bx, by] of tribs[j].points.slice(15)) {
+        assert.ok(Math.hypot(ax - bx, ay - by) > 20, `${seed} affluents ${i}/${j} croisés`);
+      }
+    }
+  }
+  assert.ok(styles.size >= 3, "districts trop semblables");
+});
+
+test("V2 générateur GEO-04C: déterminisme, mètres, district stérile et versions", () => {
+  const build = (seed, size, cellMeters, options = {}) =>
+    buildInitialTerrain({ seed, size, cellMeters, options: { generator: 4, ...options } });
+  const a = build("klondike-x", 250, 4), b = build("klondike-x", 250, 4), c = build("eldorado", 250, 4);
+  assert.deepEqual(a.surface, b.surface);
+  assert.deepEqual(a.gold.coarse.basalGravel, b.gold.coarse.basalGravel);
+  assert.notDeepEqual(a.surface, c.surface);
+  const coarse = build("klondike-x", 125, 8);
+  const floor = (t) => t.zone.reduce((k, z) => k + (z === 1 ? 1 : 0), 0) / t.zone.length;
+  assert.ok(Math.abs(floor(a) - floor(coarse)) < 0.01);
+  assert.ok(Math.abs(a.gold.total - coarse.gold.total) < 0.1 * a.gold.total);
+  // District sans filon : aucune source, aucun or.
+  const barren = build("klondike-x", 125, 8, { barrenProbability: 1 });
+  assert.equal(barren.features.style.lodes, 0);
+  assert.equal(barren.gold.total, 0);
+  assert.equal(barren.features.quartz.some((q) => q === 1), false);
+  const result = runV2Simulation({ seed: "test-42", size: 125, cellMeters: 8, periods: 1, validateEachPeriod: false,
+    terrain: { generator: 4 }, erosion: { baseDepth: 0, lateralFraction: 0 } });
+  assert.equal(result.validation.ok, true);
+  assert.equal(result.geology.events.events.find((e) => e.layer === "basalGravel")?.stage, 2);
+  assert.throws(() => build("x", 32, 4, { wallSlope: 0 }), /wallSlope/);
+  assert.throws(() => build("x", 32, 4, { goldShareBasal: 0.9, goldShareBedrock: 0.2 }), /parts/);
+  assert.throws(() => buildInitialTerrain({ seed: "x", size: 32, cellMeters: 4, options: { generator: 5 } }), /generator/);
 });
 
 test("V2 intégration M7: options, erreurs et isolation du pipeline", () => {

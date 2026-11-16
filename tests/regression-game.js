@@ -2196,10 +2196,12 @@ test("Validation GEO-04B1 — contrôle local après commande, complet sur deman
 
 // GRM-GEO-04B3 (D-31) — partie sur le district de 1 km.
 test("Monde de jeu GEO-04B3 — district de 1 km, sondage, extraction, sauvegarde", async () => {
-  assert.deepEqual({ ...GAME_WORLD }, { size: 250, cellMeters: 4, generator: 3 });
+  // Nouvelles parties : générateur 4 (GEO-04C) ; le 3 reste régénérable.
+  assert.deepEqual({ ...GAME_WORLD }, { size: 250, cellMeters: 4, generator: 4 });
+  assert.deepEqual({ ...GAME_WORLD_VERSIONS[3] }, { size: 250, cellMeters: 4, generator: 3 });
   const { result, context, world } = generateGameWorld("yukon-1901");
   assert.equal(result.validation.ok, true);
-  assert.equal(world.generator, 3);
+  assert.equal(world.generator, 4);
   assert.equal(world.size, 250);
   const geology = context.state.geology, zone = result.terrain.zone;
   // Cellule la plus riche du fond de vallée et un plateau stérile.

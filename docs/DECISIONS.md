@@ -618,3 +618,50 @@ longueurs en mètres, bruit à la position réelle (D-25.1).
 - Interface : carte de 250 × 250, zoom jusqu'à 256 pixels physiques par
   cellule (inchangé), message de génération adapté. Rendu toujours en dégradé
   d'altitude : le rendu réaliste relève de GRM-UI-04.
+
+## D-32 — Générateur n° 4 : histoire géologique et gisements déductibles (GRM-GEO-04C)
+
+Constat de l'utilisateur sur l'APK du générateur 3 : les cartes se ressemblent
+et rien ne permet de deviner où est l'or ; la prospection revient à sonder au
+hasard. Cause : l'or y suivait une sinusoïde et un bruit indépendants du
+relief visible. L'ambition d'origine (une histoire géologique dont les
+gisements émergent) est reprise par étapes, sans simulation cellulaire :
+
+0. **Socle et filons** : 0 à 3 ceintures de quartz aurifère (10 % de districts
+   stériles), sur un affluent ou l'amont de la vallée, avec affleurements
+   visibles sur les versants (`features.quartz`).
+1. **Ancienne vallée** : cours sinueux (marche à courbure lissée), large et
+   plus haut ; elle drainait les filons (ceux de la vallée et, par les anciens
+   affluents, ceux des affluents).
+2. **Creusement** : la vallée s'enfonce (12–30 m) en migrant latéralement
+   (30–100 m) ; les restes de l'ancien fond deviennent des **terrasses**.
+   L'or ancien, réparti sur toute la largeur de l'ancien fond, reste sur les
+   terrasses ou est repris et reconcentré dans la nouvelle vallée. **Gorges**
+   (fond de 18 m, pente 3 %) et plaines (60–150 m, pente 0,7 %) alternent.
+3. **Vallée actuelle** : affluents (2–6, rives alternées, ne se croisent pas),
+   apports d'or aux confluences, ruisseau actuel sinueux dans le fond,
+   couverture stérile (épaisse en plaine, mince en gorge).
+4. **Pionniers** : jusqu'à 6 anciens puits ou galeries sur des points riches et
+   peu profonds, vidés à 80 % (`features.workings`).
+
+- **Transport de l'or simulé** le long des cours d'eau, de l'amont vers
+  l'aval : à chaque nœud, une fraction du flux se dépose, plus forte où la
+  pente est faible, dans les courbes, à l'aval des confluences et selon la
+  rugosité du lit. Bilan exact : apports des filons = or sur la carte + or
+  des pionniers + sorties de carte (écart < 10⁻⁹ g). La bande riche est
+  décalée vers l'intérieur des courbes.
+- **Règles déductibles par le joueur** : pas d'or en amont du premier apport
+  (filon ou confluence d'un affluent aurifère) ; plus riche sous une gorge
+  et dans les courbes ; terrasses plus pauvres mais étendues ; affleurements
+  de quartz près des sources ; anciens travaux sur des points riches.
+- Relief continu par construction : chaque profil de vallée est le minimum
+  sur tous les nœuds du tracé (pente maximale = versants, 32 %), avec un
+  élagage exact. L'or et les distances se rattachent au nœud le plus proche.
+- Couches : étape dans `eventData.stage` (période 0, voir en-tête du fichier).
+- Variété mesurée (8 graines) : 0–2 gorges, 2–6 affluents, 1–3 filons,
+  27–241 kg d'or ; teneur du gravier de base médiane 0,2–1,2 g/m³, poches de
+  4–31 g/m³.
+- Jeu : nouvelles parties sur le générateur 4 (`GAME_WORLD_VERSIONS[4]`) ;
+  2 et 3 restent régénérables pour les sauvegardes. Génération en jeu ≈ 6 s
+  sur PC.
+- Le rendu de ces indices dans le jeu relève de GRM-UI-04.

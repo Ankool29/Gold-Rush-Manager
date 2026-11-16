@@ -10,8 +10,10 @@ import { runV2Simulation, createCheckpointContext } from "../v2/index.js";
 export const GAME_WORLD_VERSIONS = Object.freeze({
   2: Object.freeze({ size: 20, cellMeters: 4, generator: 2 }),
   3: Object.freeze({ size: 250, cellMeters: 4, generator: 3 }),
+  // GRM-GEO-04C (D-32) : histoire géologique, gisements déductibles.
+  4: Object.freeze({ size: 250, cellMeters: 4, generator: 4 }),
 });
-export const GAME_WORLD = GAME_WORLD_VERSIONS[3];
+export const GAME_WORLD = GAME_WORLD_VERSIONS[4];
 
 // GRM-GEO-04A (D-28) — descripteur du monde d'une partie. Une sauvegarde le
 // conserve à la place du monde complet ; le monde est régénéré puis les

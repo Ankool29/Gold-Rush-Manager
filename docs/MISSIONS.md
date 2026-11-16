@@ -3014,3 +3014,48 @@ d'affluent inversé (pente forte à la confluence).
   téléphone, interface figée pendant ce temps. À mesurer sur l'APK.
 - Sélection d'une cellule de 4 m : zoom nécessaire (≈ 4 pixels par cellule
   carte entière).
+
+## GRM-GEO-04C — Histoire géologique et gisements déductibles
+
+**Branche** `work/grm-geo-04c`, depuis `work/grm-geo-04b` (`d7c744c`).
+Décision : D-32.
+
+### Modification
+
+- `src/v2/historyTerrain.js` (nouveau) : `buildHistoryTerrain`, étapes 0–4,
+  transport de l'or, `features` (style, filons, quartz, anciens travaux,
+  gorges, ancien chenal, axe de vallée, premier apport).
+- `src/v2/constants.js` : `HISTORY_TERRAIN_DEFAULTS` ; `src/v2/index.js` :
+  export ; `src/v2/initialState.js` : générateur 4, étape dans les événements
+  initiaux ; `src/v2/regionTerrain.js` : `createRegionNoise` exporté (sans
+  changement de comportement).
+- `src/game/world.js` : version 4 pour les nouvelles parties.
+- Non modifiés : générateurs 1 à 3, moteur, prospection, interface.
+
+### Mise au point (constatée sur les rendus)
+
+Terrasses absentes puis stériles ; filons sans affleurement ; fausses ravines
+(altitude du plateau prise au nœud le plus proche) ; vallée trop riche et
+uniforme ; gorges hors de la carte ; affluents qui se croisaient ; marches de
+relief aux bascules de nœud ; bande riche striée (rattachement au nœud du
+profil le plus bas).
+
+### Tests
+
+- Ajoutés (`tests/run_tests.js`, 2) : bilan de l'or exact, or limité aux
+  graviers et à la roche altérée hors plateaux, aucun or en amont du premier
+  apport, pente maximale = versants, affleurements, terrasses, anciens
+  travaux, affluents non croisés, variété entre districts ; déterminisme,
+  cellules de 4 et 8 m, district stérile, étape dans les événements,
+  paramètres et versions invalides.
+- Adaptés : version inconnue désormais 5 ; le test de partie sur 1 km attend
+  le générateur 4 et vérifie que le 3 reste déclaré.
+- Contre-vérification : affluents croisés et coupure de profil détectés.
+- `npm run check:full` : 104/104 + 85/85 gameplay + 28/28 + 20/20 C4 + 4/4 +
+  M11A 83/83.
+
+### Limites
+
+- Génération en jeu ≈ 6 s sur PC (contre ≈ 4 s avec le générateur 3).
+- Les indices ne sont pas encore visibles dans le jeu (GRM-UI-04).
+- Paramètres non calibrés sur un site réel.

@@ -22,7 +22,7 @@ const TAU = Math.PI * 2;
 // (`perm[ix] + iy` sans second passage) répète des valeurs le long de
 // diagonales, ce qui dessinait des crêtes rectilignes sur les plateaux ; il
 // reste inchangé pour ne pas modifier les générateurs 1 et 2.
-function createRegionNoise(rng) {
+export function createRegionNoise(rng) {
   const perm = new Uint8Array(512);
   const base = new Uint8Array(256);
   for (let i = 0; i < 256; i++) base[i] = i;
