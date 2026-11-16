@@ -2298,7 +2298,9 @@ adb logcat -s GoldRushDiag GoldRushWeb GoldRushSave GoldRushLoad
 
 Branche : `work/grm-game-02h`, base `fd4a7192a81e1e6e1609509d0351cb7da1e4ff69`.
 Origine : audit technique indépendant du 2026-11-15 (P1-1, P1-2, P2-5).
-Statut : corrigé — validation humaine en attente ; aucun commit.
+Statut : terminé — commit `4f17701` publié sur `work/grm-game-02h` sur
+autorisation humaine ; mission déclarée terminée par l'utilisateur
+(GRM-BASE-03, 2026-11-16).
 
 ### Objectif
 
@@ -2368,7 +2370,9 @@ temporairement est affiché FAIL et compté (46/47, code 1) ; injection retirée
 
 Branche : `work/grm-android-02i`, base `4f17701` (GRM-GAME-02H).
 Origine : audit technique indépendant du 2026-11-15 (P1-3).
-Statut : implémenté — construction de l'APK et validation sur appareil à faire.
+Statut : validé sur appareil par l'utilisateur (Samsung Galaxy S25 Ultra,
+2026-11-16) — commits `b4b9043` (correction) et `716e7a7` (workflow APK).
+Mesures ADB non effectuées.
 
 ### Objectif
 
@@ -2400,6 +2404,23 @@ couvrir le champ de graine.
 
 - `android/app/src/main/java/com/ankool/goldrushmanager/MainActivity.java`
 - `docs/MISSIONS.md`
+- `.github/workflows/android-apk.yml` (commit `716e7a7`, ajouté sur
+  autorisation humaine)
+
+### APK de test GitHub Actions
+
+Workflow `APK Android de test` : déclenché par un push sur
+`work/grm-android-*` ; exécute `npm run check`, installe `platforms;android-34`
+et `build-tools;35.0.0`, lance `android/build-apk.sh` et dépose l'APK comme
+artefact (14 jours). Aucune Release, aucune clé privée : la clé debug est
+générée pendant le run et n'est pas conservée, donc l'APK ne met pas à jour
+une installation signée par une autre clé (désinstallation préalable).
+
+Run `43808923285` sur `716e7a7` : succès en 33 s ; 96/96 + 46/46 + 28/28 +
+18/18 + 4/4 ; signature v2/v3 vérifiée ; artefact
+`grm-apk-test-716e7a764cd18fe5940afdd168353a310b16b577` ; SHA-256 de l'APK
+`25337681764c44db157161128c4197c76c9e1566e253983f1ae4fcb72716fd96`.
+Avertissements non bloquants : actions v4 sur Node.js 20 déprécié.
 
 ### Vérifications automatisées
 
@@ -2410,24 +2431,67 @@ couvrir le champ de graine.
 - `npm run check` : 96/96 + 46/46 + 28/28 + 18/18 + 4/4, `git diff --check`
   propre ; `audit/audit-report.json` restauré.
 
-### Validation sur appareil (à faire)
+### Validation sur appareil
 
-Reconstruire avec `./android/build-apk.sh` (même `debug.keystore`, sinon
-désinstaller l'ancienne APK d'abord), installer, puis vérifier :
+Validation humaine déclarée par l'utilisateur le 2026-11-16, sur Samsung
+Galaxy S25 Ultra (Android 17). L'APK installée n'est pas précisée dans la
+validation ; la seule APK de test produite pour cette branche est celle du run
+`43808923285` (`716e7a7`).
 
-- [ ] portrait : titre « Gold Rush Manager V2 » entièrement sous la barre d'état ;
-- [ ] portrait : bouton « Mémoire Android » atteignable au-dessus de la barre de
-  navigation (gestes et boutons) ;
-- [ ] paysage, deux sens : rien sous la barre de navigation latérale ni sous
-  l'encoche ;
-- [ ] champ de graine touché : clavier ouvert, champ visible, carte recadrée ;
-- [ ] rotations répétées pendant et après une extraction : carte recadrée,
-  extraction et sauvegarde fonctionnelles ;
-- [ ] `adb logcat -s GoldRushDiag` : une ligne `insets` cohérente par
-  orientation (haut > 0 en portrait, côté > 0 en paysage selon le modèle).
+Vérifications réalisées (déclarées par l'utilisateur) :
+
+- [x] installation de l'APK ;
+- [x] affichage en portrait et en paysage ;
+- [x] clavier ;
+- [x] rotations.
+
+Non effectué ou non précisé dans la validation :
+
+- [ ] `adb logcat -s GoldRushDiag` : lignes `insets` par orientation — **aucune
+  mesure ADB effectuée** ;
+- [ ] mesures mémoire ADB (`dumpsys meminfo`, processus WebView isolé) — non
+  effectuées, prévues en GRM-DIAG-01 ;
+- [ ] détail non précisé : navigation par gestes **et** par boutons, paysage
+  dans les deux sens, rotation pendant une extraction, sauvegarde/chargement
+  après rotation.
 
 ### Limites
 
-- Non testé sur appareil ni dans un émulateur.
+- Validation visuelle sur un seul appareil ; aucun émulateur ni autre version
+  d'Android testé.
+- Aucun relevé chiffré des insets.
 - La zone sous les barres système prend la couleur de fond du conteneur
   (#0D0F12), identique à celle de la page.
+
+## GRM-BASE-03 — Consolidation de la branche de développement
+
+Branche : `work/grm-android-02i`, HEAD `716e7a764cd18fe5940afdd168353a310b16b577`.
+Statut : validé par l'utilisateur le 2026-11-16 (documentation uniquement).
+
+### Constat Git
+
+- Filiation linéaire : `fd4a719` (GRM-GAME-02G, = `work/grm-game-01a`) →
+  `4f17701` (GRM-GAME-02H, = `work/grm-game-02h`) → `b4b9043` → `716e7a7`
+  (GRM-ANDROID-02I). Aucune divergence : `work/grm-game-01a` et
+  `work/grm-game-02h` sont des ancêtres directs du HEAD.
+- `master` (`b5616f7`) reste séparée et n'est pas modifiée.
+
+### Décision
+
+`work/grm-android-02i` devient la branche de référence des prochaines
+missions. Les branches `work/grm-game-01a` et `work/grm-game-02h` sont
+conservées telles quelles.
+
+### Vérifications
+
+- GRM-GAME-02H présente : `_enqueue()` dans `src/game/extractionSession.js` ;
+  les 4 tests de concurrence figurent dans `tests/regression-game.js` et
+  passent.
+- `npm run check:full` : 96/96 + 46/46 + 28/28 + 18/18 + 4/4 + M11A 83/83 ;
+  `git diff --check` propre ; `audit/audit-report.json` restauré.
+
+### Note
+
+Les identifiants de l'audit du 2026-11-15 (`P1-1`, `P2-1`…) ne sont pas ceux
+du registre Codex (`P1-01`, `P2-01`…) de `docs/AUDIT-REGISTER.md`. Ne pas les
+confondre.
