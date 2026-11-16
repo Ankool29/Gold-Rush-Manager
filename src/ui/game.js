@@ -3,6 +3,12 @@ import { ExtractionSession } from "../game/index.js";
 import { MapView } from "./mapView.js?v=02f3";
 import { buildTerrainCanvas, publicCellView } from "./v2Layers.js?v=02f3";
 import { formatMass, formatThickness, formatVolume, frNumber } from "./format.js";
+import {
+  PENDING_PAGE_SIZE,
+  displayVolume,
+  renderPendingLots,
+  renderRecentLots,
+} from "./lotViews.js?v=03b1";
 
 const WORLD_SIZE = 20;
 const CELL_METERS = 4;
@@ -14,6 +20,7 @@ const state = {
   volume: 0.5,
   busy: false,
   extractedCells: new Set(),
+  pendingLimit: PENDING_PAGE_SIZE,
   diagnostics: { generationMs: null, extractionMs: null, snapshotMs: null, snapshotBytes: null },
 };
 let commandCounter = 0;
@@ -30,6 +37,8 @@ const cellInfo = document.getElementById("cell-info");
 const volumesEl = document.getElementById("volumes");
 const inventoryEl = document.getElementById("inventory");
 const lotsEl = document.getElementById("lots");
+const pendingEl = document.getElementById("pending-lots");
+const pendingCountEl = document.getElementById("pending-count");
 const diagnosticsEl = document.getElementById("diagnostics");
 const memoryEl = document.getElementById("memory");
 const memoryButton = document.getElementById("memory-button");
@@ -78,19 +87,13 @@ function setBusy(busy) {
   saveButton.disabled = busy || !state.session;
   loadButton.disabled = busy;
   extractButton.disabled = busy || !state.selected;
-  for (const button of lotsEl.querySelectorAll("button[data-wash]")) button.disabled = busy;
+  for (const button of pendingEl.querySelectorAll("button")) button.disabled = busy;
 }
 
 function commandId() {
   commandCounter++;
   const uuid = globalThis.crypto?.randomUUID?.();
   return uuid ?? `cmd-${Date.now().toString(36)}-${commandCounter}`;
-}
-
-function displayVolume(value) {
-  if (!Number.isFinite(value)) return "—";
-  if (value > 0 && value < 0.01) return frNumber(value, 4) + " m³";
-  return formatVolume(value);
 }
 
 function buildVolumeButtons(info = null) {
@@ -149,6 +152,8 @@ function renderCellInfo() {
 function updateInventory() {
   if (!state.session) {
     inventoryEl.textContent = "Aucune session.";
+    pendingEl.textContent = "";
+    pendingCountEl.textContent = "";
     lotsEl.textContent = "";
     return;
   }
@@ -159,18 +164,12 @@ function updateInventory() {
     `<div><span>Résidus de lavage</span><b>${formatVolume(stocks.physical.tailings.bulkVolume)}</b></div>` +
     `<div><span>Masse matérielle totale</span><b>${formatMass(totals.mass * 1000)}</b></div>` +
     `<div><span>Or récupéré</span><b>${formatMass(stocks.recoveredGoldGrams)}</b></div>`;
+  // Vues publiques uniquement : aucune quantité d'or n'y figure.
   const lots = state.session.getPublicLots();
-  if (!lots.length) {
-    lotsEl.textContent = "Aucun lot extrait.";
-    return;
-  }
-  const last = lots.slice(-5).reverse();
-  lotsEl.innerHTML = last.map((lot) => {
-    const action = lot.location === "gravel"
-      ? `<button type="button" data-wash="${lot.id}"${state.busy ? " disabled" : ""}>Laver</button>`
-      : `<span class="lot-state">${lot.location === "tailings" ? "Lavé" : ""}</span>`;
-    return `<div class="lot"><b>${lot.id}</b><span>Cellule ${lot.provenance.cell} · ${displayVolume(lot.bulkVolume)}</span>${action}</div>`;
-  }).join("");
+  const pending = renderPendingLots(lots, { limit: state.pendingLimit, busy: state.busy });
+  pendingCountEl.textContent = pending.count ? `(${pending.count})` : "";
+  pendingEl.innerHTML = pending.html;
+  lotsEl.innerHTML = renderRecentLots(lots);
 }
 
 async function washLot(lotId) {
@@ -224,6 +223,7 @@ async function generate(seed) {
       { phase: "afterM3", period: result.geology.currentPeriod }
     );
     state.session = new ExtractionSession({ context, seed });
+    state.pendingLimit = PENDING_PAGE_SIZE;
     state.diagnostics.generationMs = performance.now() - genStart;
     state.selected = null;
     state.extractedCells = new Set();
@@ -321,6 +321,7 @@ async function applySnapshotText(text) {
   const snapshot = JSON.parse(text);
   const restored = await ExtractionSession.fromSnapshot(snapshot);
   state.session = restored;
+  state.pendingLimit = PENDING_PAGE_SIZE;
   state.selected = null;
   state.extractedCells = new Set(
     restored.getPublicLots().map((lot) => lot.provenance.cell)
@@ -371,9 +372,16 @@ seedInput.addEventListener("keydown", (event) => {
   if (event.key === "Enter") generateButton.click();
 });
 extractButton.addEventListener("click", extract);
-lotsEl.addEventListener("click", (event) => {
-  const button = event.target.closest?.("button[data-wash]");
-  if (button) washLot(button.dataset.wash);
+pendingEl.addEventListener("click", (event) => {
+  const washButton = event.target.closest?.("button[data-wash]");
+  if (washButton) {
+    washLot(washButton.dataset.wash);
+    return;
+  }
+  if (event.target.closest?.("button[data-more-pending]") && !state.busy) {
+    state.pendingLimit += PENDING_PAGE_SIZE;
+    updateInventory();
+  }
 });
 saveButton.addEventListener("click", saveGame);
 loadButton.addEventListener("click", () => {

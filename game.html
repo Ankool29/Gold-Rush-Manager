@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Gold Rush Manager — Extraction V2</title>
-<link rel="stylesheet" href="game.css?v=03a1">
+<link rel="stylesheet" href="game.css?v=03b1">
 </head>
 <body>
 <header class="game-header">
@@ -38,6 +38,10 @@
       <div id="inventory" class="inventory">—</div>
     </section>
     <section class="panel-block">
+      <h2>Gravier à laver <span id="pending-count" class="count"></span></h2>
+      <div id="pending-lots" class="lots">Aucun gravier à laver.</div>
+    </section>
+    <section class="panel-block">
       <h2>Lots récents</h2>
       <div id="lots" class="lots">Aucun lot extrait.</div>
     </section>
@@ -50,6 +54,6 @@
     <p class="note">La teneur en or des lots n'est pas affichée : seul l'or récupéré au lavage est indiqué. Sauvegarde interne par fichier JSON.</p>
   </aside>
 </main>
-<script type="module" src="src/ui/game.js?v=03a1"></script>
+<script type="module" src="src/ui/game.js?v=03b1"></script>
 </body>
 </html>

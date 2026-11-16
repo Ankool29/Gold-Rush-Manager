@@ -2573,3 +2573,50 @@ hors file, relavage autorisé, rollback retiré, taux inversés) — tous détec
   `src/game/*.js` importés sans paramètre peuvent rester en cache d'un
   navigateur mobile après mise à jour.
 - La sauvegarde contient toujours l'or en clair (P2-2, non traité).
+
+## GRM-GAME-03B — Accès à tous les lots non lavés
+
+Branche : `work/grm-game-03b`, base `642bf18355d3ee75121520d602b4b48d901dce2a`.
+Origine : test sur appareil de GRM-GAME-03A (le bouton « Laver » n'était
+accessible que sur les 5 lots les plus récents).
+Statut : implémenté et testé — validation humaine en attente ; aucun commit.
+
+### Réalisation (interface uniquement)
+
+- Nouveau module pur `src/ui/lotViews.js` (sans DOM) : liste des lots de
+  gravier non lavés (ordre de création), lots récents, rendu HTML échappé.
+- Section « Gravier à laver (N) » : tous les lots non lavés avec volume et
+  bouton « Laver », affichés par pages de 20 (« Afficher 20 de plus ») plutôt
+  que dans une liste défilante imbriquée dans un panneau déjà défilant.
+- Section « Lots récents » : 5 derniers lots, consultation seule, état
+  « Lavé » ou « À laver ».
+- Après chaque lavage, stocks et deux sections sont redessinés ; tous les
+  boutons de la section sont désactivés pendant un traitement. La pagination
+  revient à 20 après génération ou chargement.
+- Les identifiants et cellules affichés sont désormais échappés (une
+  sauvegarde modifiée ne peut plus injecter de HTML dans la page).
+- Versions de cache `?v=03b1`. Aucun changement de `src/game/`, `src/v2/` ni
+  Android.
+
+### Tests ajoutés (6)
+
+Lot ancien lavable hors des lots récents ; 60 lots accessibles par pages ;
+stocks et sections actualisés ; sauvegarde/restauration conservant la liste ;
+aucun double lavage (y compris concurrent) ; vues échappées et sans or (recherche
+par valeur). Contre-vérification par 6 mutations de `lotViews.js` : toutes
+détectées.
+
+### Vérifications
+
+- `npm run check:full` : 96/96 + **63/63 gameplay** + 28/28 + 18/18 + 4/4 +
+  M11A 83/83 ; `git diff --check` propre ; `audit/audit-report.json` restauré.
+- Essai de bout en bout de la vraie page dans jsdom (installé hors dépôt) :
+  sauvegarde de 45 lots chargée par le pont Android, 40 lots à laver, pages de
+  20, lavage de `lot-1`, stocks actualisés, boutons désactivés pendant le
+  lavage, aucune erreur JavaScript.
+
+### Limites
+
+- jsdom ne fait ni mise en page ni rendu : présentation portrait/paysage non
+  vérifiée, à contrôler sur téléphone.
+- Pas de bouton « Tout laver » (hors périmètre).

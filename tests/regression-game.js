@@ -13,6 +13,13 @@ import {
   WASH_RECIPES,
   splitExact,
 } from "../src/game/index.js";
+import {
+  PENDING_PAGE_SIZE,
+  pendingWashLots,
+  recentLots,
+  renderPendingLots,
+  renderRecentLots,
+} from "../src/ui/lotViews.js";
 import { GeologyState, HydrologyState, ErosionState, SedimentationState, GoldCycleState,
   PROCESS, LITHO, createCheckpointContext } from "../src/v2/index.js";
 import { publicCellView } from "../src/ui/v2Layers.js";
@@ -1314,6 +1321,143 @@ test("ExtractionSession — lavage sérialisé avec extraction et sauvegarde", a
   assert.equal(washed.error, undefined, washed.error?.message);
   assert.equal(washed.value.lotId, "lot-6");
   assert.ok(session.validate().ok, JSON.stringify(session.validate().issues));
+});
+
+// ---------------------------------------------------------------------------
+// GRM-GAME-03B — accès à tous les lots non lavés
+// ---------------------------------------------------------------------------
+
+async function sessionWithLots(seed, count) {
+  const session = new ExtractionSession({ context: extractionContext(), seed });
+  for (let index = 0; index < count; index++) {
+    await session.extract({ commandId: `e${index}`, cell: index % 2, volume: 0.01, sampleArea: 0.1 });
+  }
+  return session;
+}
+
+function washButtons(html) {
+  return Array.from(html.matchAll(/data-wash="([^"]+)"/g), (match) => match[1]);
+}
+
+test("Game UI 03B — lot ancien lavable hors des lots récents", async () => {
+  const session = await sessionWithLots("ui-03b-01", 12);
+  for (let index = 8; index <= 12; index++) {
+    await session.wash({ commandId: `w${index}`, lotId: `lot-${index}` });
+  }
+  const lots = session.getPublicLots();
+  assert.deepEqual(recentLots(lots).map((lot) => lot.id), ["lot-12", "lot-11", "lot-10", "lot-9", "lot-8"]);
+  const recent = renderRecentLots(lots);
+  assert.equal((recent.match(/Lavé/g) ?? []).length, 5);
+  assert.deepEqual(washButtons(recent), []);
+  const pending = renderPendingLots(lots);
+  assert.equal(pending.count, 7);
+  assert.deepEqual(washButtons(pending.html), ["lot-1", "lot-2", "lot-3", "lot-4", "lot-5", "lot-6", "lot-7"]);
+  const washed = await session.wash({ commandId: "w1", lotId: "lot-1" });
+  assert.equal(washed.status, "washed");
+  assert.equal(washButtons(renderPendingLots(session.getPublicLots()).html).includes("lot-1"), false);
+});
+
+test("Game UI 03B — plusieurs dizaines de lots accessibles par pages", async () => {
+  const session = await sessionWithLots("ui-03b-02", 60);
+  const lots = session.getPublicLots();
+  const ids = pendingWashLots(lots).map((lot) => lot.id);
+  assert.equal(ids.length, 60);
+  assert.equal(PENDING_PAGE_SIZE, 20);
+  const page1 = renderPendingLots(lots);
+  assert.equal(page1.count, 60);
+  assert.deepEqual(washButtons(page1.html), ids.slice(0, 20));
+  assert.match(page1.html, /data-more-pending[^>]*>Afficher 20 de plus \(40 restants\)/);
+  const page2 = renderPendingLots(lots, { limit: 40 });
+  assert.deepEqual(washButtons(page2.html), ids.slice(0, 40));
+  assert.match(page2.html, /Afficher 20 de plus \(20 restants\)/);
+  const page3 = renderPendingLots(lots, { limit: 60 });
+  assert.deepEqual(washButtons(page3.html), ids);
+  assert.equal(page3.html.includes("data-more-pending"), false);
+  const busy = renderPendingLots(lots, { busy: true });
+  assert.equal((busy.html.match(/<button[^>]* disabled>/g) ?? []).length, 21);
+  for (const id of [ids[0], ids[29], ids[59]]) {
+    assert.equal((await session.wash({ commandId: `w-${id}`, lotId: id })).status, "washed");
+  }
+  assert.equal(renderPendingLots(session.getPublicLots(), { limit: 60 }).count, 57);
+});
+
+test("Game UI 03B — stocks et sections actualisés après lavage", async () => {
+  const session = await sessionWithLots("ui-03b-03", 6);
+  const lot = session.getPublicLot("lot-3");
+  const before = session.getPublicStocks();
+  await session.wash({ commandId: "w3", lotId: "lot-3" });
+  const after = session.getPublicStocks();
+  assert.ok(Math.abs(after.physical.gravel.bulkVolume - (before.physical.gravel.bulkVolume - lot.bulkVolume)) < 1e-12);
+  assert.ok(Math.abs(after.physical.tailings.bulkVolume - (before.physical.tailings.bulkVolume + lot.bulkVolume)) < 1e-12);
+  assert.ok(after.recoveredGoldGrams > before.recoveredGoldGrams);
+  const lots = session.getPublicLots();
+  const pending = renderPendingLots(lots);
+  assert.equal(pending.count, 5);
+  assert.equal(washButtons(pending.html).includes("lot-3"), false);
+  assert.match(renderRecentLots(lots), /<b>lot-3<\/b>.*?<span class="lot-state">Lavé<\/span>/);
+  assert.match(renderRecentLots(lots), /<b>lot-4<\/b>.*?<span class="lot-state">À laver<\/span>/);
+});
+
+test("Game UI 03B — sauvegarde et restauration conservent les lots à laver", async () => {
+  const session = await sessionWithLots("ui-03b-04", 30);
+  await session.wash({ commandId: "w2", lotId: "lot-2" });
+  const snapshot = JSON.parse(JSON.stringify(await session.snapshot()));
+  const restored = await ExtractionSession.fromSnapshot(snapshot);
+  for (const limit of [20, 40]) {
+    assert.deepEqual(renderPendingLots(restored.getPublicLots(), { limit }),
+      renderPendingLots(session.getPublicLots(), { limit }));
+  }
+  assert.deepEqual(renderRecentLots(restored.getPublicLots()), renderRecentLots(session.getPublicLots()));
+  const pending = pendingWashLots(restored.getPublicLots());
+  assert.equal(pending.length, 29);
+  const oldest = pending[0].id;
+  assert.equal(oldest, "lot-1");
+  assert.equal((await restored.wash({ commandId: "w1", lotId: oldest })).status, "washed");
+  assert.equal(pendingWashLots(restored.getPublicLots()).length, 28);
+});
+
+test("Game UI 03B — aucun double lavage", async () => {
+  const session = await sessionWithLots("ui-03b-05", 4);
+  const [first, second] = await Promise.allSettled([
+    session.wash({ commandId: "wa", lotId: "lot-2" }),
+    session.wash({ commandId: "wb", lotId: "lot-2" }),
+  ]);
+  assert.equal(first.status, "fulfilled");
+  assert.equal(second.status, "rejected");
+  assert.equal(second.reason.code, "LOT_ALREADY_WASHED");
+  await assert.rejects(() => session.wash({ commandId: "wc", lotId: "lot-2" }),
+    (error) => error instanceof GameError && error.code === "LOT_ALREADY_WASHED");
+  assert.equal(washButtons(renderPendingLots(session.getPublicLots()).html).includes("lot-2"), false);
+  assert.ok(session.validate().ok, JSON.stringify(session.validate().issues));
+});
+
+test("Game UI 03B — vues des lots échappées et sans or", async () => {
+  const hostile = [{
+    id: `<img src=x onerror="alert(1)">`,
+    location: "gravel",
+    bulkVolume: 1,
+    solidVolume: 0.7,
+    mass: 1855,
+    provenance: { cell: "<b>3</b>", stratum: 0 },
+  }];
+  const pending = renderPendingLots(hostile).html;
+  const recent = renderRecentLots(hostile);
+  for (const html of [pending, recent]) {
+    assert.equal(html.includes("<img"), false);
+    assert.equal(html.includes("<b>3</b>"), false);
+    assert.match(html, /&lt;img src=x onerror=&quot;alert\(1\)&quot;&gt;/);
+  }
+  const session = await sessionWithLots("ui-03b-06", 6);
+  await session.wash({ commandId: "w1", lotId: "lot-1" });
+  await session.wash({ commandId: "w2", lotId: "lot-2" });
+  const lots = session.getPublicLots();
+  const html = renderPendingLots(lots).html + renderRecentLots(lots);
+  assert.equal(/gold|teneur/i.test(html), false);
+  const hidden = session.lotLedger._internalLots()
+    .flatMap((lot) => [lot.metrics.goldFine, lot.metrics.goldCoarse])
+    .filter((value) => value > 0);
+  assert.ok(hidden.length > 0);
+  for (const value of hidden) assert.equal(html.includes(String(value)), false, String(value));
 });
 
 test("Game UI — vue publique de cellule sans or", async () => {
