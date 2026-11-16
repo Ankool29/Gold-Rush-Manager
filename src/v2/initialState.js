@@ -7,6 +7,7 @@ import {
   TOLERANCE,
 } from "./constants.js";
 import { GeologyState } from "./geologyState.js";
+import { buildValleyTerrain, VALLEY_LAYERS } from "./valleyTerrain.js";
 
 const TAU = Math.PI * 2;
 
@@ -18,7 +19,11 @@ export function buildInitialTerrain({
 } = {}) {
   validateSize(size);
   validateCellMeters(cellMeters);
+  const generator = options.generator ?? 1;
+  if (generator === 2) return buildValleyTerrain({ seed, size, cellMeters, options });
+  if (generator !== 1) throw new RangeError("generator doit valoir 1 ou 2");
   const params = { ...INITIAL_STATE_DEFAULTS, ...options };
+  delete params.generator;
   validateTerrainOptions(params);
   const valleyWidth = Math.min(
     params.valleyWidth,
@@ -190,6 +195,32 @@ export function buildInitialGeology({
   let fillCells = 0;
   let fillVolume = 0;
   let strataAdded = 0;
+
+  if (terrain.generator === 2) {
+    // GRM-GEO-02B (D-26) : colonnes construites couche par couche.
+    for (let cell = 0; cell < geology.cellCount; cell++) {
+      if (terrain.layers.gravel[cell] > 0) {
+        fillCells++;
+        fillVolume += terrain.fillThickness[cell] * geology.cellArea;
+      }
+      for (const layer of VALLEY_LAYERS) {
+        const thickness = terrain.layers[layer.key][cell];
+        if (!(thickness > TOLERANCE.thickness)) continue;
+        geology.addDeposit(cell, {
+          period: 0,
+          process: layer.process,
+          litho: layer.litho,
+          thickness,
+          porosity: layer.porosity,
+          goldFine: 0,
+          goldCoarse: 0,
+          eventData: { initial: true, layer: layer.key },
+        });
+        strataAdded++;
+      }
+    }
+    return { geology, initialFillCells: fillCells, initialFillVolume: fillVolume, initialStrata: strataAdded, params };
+  }
 
   for (let cell = 0; cell < geology.cellCount; cell++) {
     const total = terrain.fillThickness[cell] ?? 0;

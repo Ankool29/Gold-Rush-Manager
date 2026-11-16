@@ -53,6 +53,7 @@ import {
   TRANSPORT_MODE,
   TRANSPORT_STATUS,
   EVENT_TYPE,
+  VALLEY_TERRAIN_DEFAULTS,
 } from "../src/v2/index.js";
 import {
   PlayerKnowledge,
@@ -3121,6 +3122,80 @@ test("V2 intégration GEO-02A: lacs au niveau, aggradation bornée, pas de pilie
         `${seed} cellule ${c} : pilier de ${minAbove.toFixed(2)} m`);
     }
   }
+});
+
+function valleyStats(result) {
+  const g = result.geology, n = g.size, zone = result.terrain.zone;
+  const floor = [], walls = [];
+  let maxSlope = 0, gold = 0;
+  for (let c = 0; c < g.cellCount; c++) {
+    const strata = g.getColumn(c).strata;
+    for (const s of strata) gold += s.goldFine + s.goldCoarse;
+    const depth = g.surface[c] - g.bedrockTop[c];
+    (zone[c] === 1 ? floor : walls).push({ c, depth, strata });
+    const x = c % n, y = (c - x) / n;
+    if (x + 1 < n) maxSlope = Math.max(maxSlope, Math.abs(g.surface[c + 1] - g.surface[c]) / g.cellMeters);
+    if (y + 1 < n) maxSlope = Math.max(maxSlope, Math.abs(g.surface[c + n] - g.surface[c]) / g.cellMeters);
+  }
+  const median = (a) => { const s = a.slice().sort((p, q) => p - q); return s[s.length >> 1]; };
+  return { floor, walls, maxSlope, gold, floorMedian: median(floor.map((e) => e.depth)), floorShare: floor.length / g.cellCount };
+}
+
+test("V2 générateur GEO-02B: vallée en mètres, couverture stérile sur gravier", () => {
+  const order = [PROCESS.ROCK, PROCESS.CHANNEL, PROCESS.OVERBANK, PROCESS.SOIL];
+  for (const seed of ["yukon-1901", "fortymile", "eldorado", "bonanza-1896", "klondike-x"]) {
+    const result = runV2Simulation({
+      seed, size: 20, cellMeters: 4, periods: 1, terrain: { generator: 2 },
+      erosion: { baseDepth: 0, lateralFraction: 0 },
+    });
+    assert.equal(result.validation.ok, true, seed);
+    assert.equal(result.terrain.generator, 2);
+    const stats = valleyStats(result);
+    assert.equal(stats.gold, 0, `${seed} : aucun or avant GEO-02C`);
+    assert.ok(stats.floorShare > 0.25 && stats.floorShare < 0.5, `${seed} : part du fond ${stats.floorShare}`);
+    assert.ok(stats.floorMedian > 2.5 && stats.floorMedian < 5, `${seed} : roche à ${stats.floorMedian} m`);
+    // Versant le plus raide, plus les pentes longitudinale et transversale.
+    const slopeBound = VALLEY_TERRAIN_DEFAULTS.wallSlope + VALLEY_TERRAIN_DEFAULTS.valleyGradient +
+      VALLEY_TERRAIN_DEFAULTS.crossSlope;
+    assert.ok(stats.maxSlope <= slopeBound, `${seed} : pente ${stats.maxSlope}`);
+    for (const { c, depth, strata } of stats.floor) {
+      // Colonne de fond de vallée, du bas vers le haut : roche altérée,
+      // gravier, couverture stérile (silt), matière organique en tête.
+      assert.deepEqual(strata.map((s) => s.process), order, `${seed} cellule ${c}`);
+      const [weathered, gravel, muck, organic] = strata.map((s) => s.thickness);
+      assert.ok(weathered > 0.25 && weathered < 0.65, `${seed} ${c} roche altérée ${weathered}`);
+      assert.ok(gravel > 0.6 && gravel < 3.2, `${seed} ${c} gravier ${gravel}`);
+      assert.ok(muck + organic > 0.7 && muck + organic < 4.4, `${seed} ${c} couverture ${muck + organic}`);
+      assert.ok(depth > 1.5 && depth < 8, `${seed} ${c} profondeur ${depth}`);
+    }
+    for (const { c, depth, strata } of stats.walls) {
+      assert.ok(depth < 3, `${seed} versant ${c} : ${depth} m`);
+      assert.ok(strata.length >= 2 && strata[0].process === PROCESS.ROCK, `${seed} versant ${c}`);
+    }
+  }
+});
+
+test("V2 générateur GEO-02B: déterminisme, unités métriques et version", () => {
+  const run = (seed, size, cellMeters) => runV2Simulation({
+    seed, size, cellMeters, periods: 1, validateEachPeriod: false,
+    terrain: { generator: 2 }, erosion: { baseDepth: 0, lateralFraction: 0 },
+  });
+  const a = run("yukon-1901", 20, 4), b = run("yukon-1901", 20, 4), c = run("eldorado", 20, 4);
+  assert.deepEqual(a.geology.bedrockTop, b.geology.bedrockTop);
+  assert.deepEqual(a.terrain.layers.gravel, b.terrain.layers.gravel);
+  assert.notDeepEqual(a.geology.bedrockTop, c.geology.bedrockTop);
+  // Même carte de 80 m en cellules de 2 m : la géométrie ne dépend pas de la
+  // taille des cellules (paramètres en mètres, D-25.1).
+  const fine = valleyStats(run("yukon-1901", 40, 2)), coarse = valleyStats(a);
+  assert.ok(Math.abs(fine.floorShare - coarse.floorShare) < 0.05, `${fine.floorShare} / ${coarse.floorShare}`);
+  assert.ok(Math.abs(fine.floorMedian - coarse.floorMedian) < 0.4, `${fine.floorMedian} / ${coarse.floorMedian}`);
+  // Une période sans érosion laisse l'état initial intact.
+  const initial = runV2Simulation({ seed: "yukon-1901", size: 20, cellMeters: 4, periods: 0, terrain: { generator: 2 } });
+  assert.deepEqual(Array.from(a.geology.surface), Array.from(initial.geology.surface));
+  // Générateur 1 inchangé par défaut ; version inconnue refusée.
+  assert.equal(runV2Simulation({ seed: "yukon-1901", size: 16, periods: 0 }).terrain.generator, undefined);
+  assert.throws(() => runV2Simulation({ size: 16, periods: 0, terrain: { generator: 3 } }), /generator/);
+  assert.throws(() => runV2Simulation({ size: 16, periods: 0, terrain: { generator: 2, floorWidth: 0 } }), /floorWidth/);
 });
 
 test("V2 intégration M7: options, erreurs et isolation du pipeline", () => {

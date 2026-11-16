@@ -2800,3 +2800,42 @@ Décision : D-25 (et orientation D-25.1). Audit préalable : GRM-GEO-01.
   pas une valeur calibrée.
 - Échec préexistant inchangé : 64×64 à partir de 3 périodes sur `yukon-1901`
   (tolérance absolue du registre sédimentaire).
+
+## GRM-GEO-02B — Structure de vallée (générateur n° 2)
+
+**Branche** `work/grm-geo-02b`, depuis `work/grm-geo-02a` (`33674b4`). Décision : D-26.
+
+### Modification
+
+- `src/v2/valleyTerrain.js` (nouveau) : `buildValleyTerrain`, couches
+  `VALLEY_LAYERS`.
+- `src/v2/constants.js` : `VALLEY_TERRAIN_DEFAULTS` ; `src/v2/index.js` : export.
+- `src/v2/initialState.js` : choix du générateur (`generator` 1 par défaut, 2,
+  autre valeur refusée) ; `buildInitialGeology` construit les colonnes du
+  générateur 2 couche par couche.
+- Non modifiés : générateur 1, érosion, transport, or, prospection, jeu
+  (`src/ui/game.js` utilise toujours le générateur 1), sauvegardes.
+
+### Tests ajoutés (2)
+
+Colonnes de fond de vallée (ordre et épaisseurs des quatre couches), versants,
+absence d'or, pente maximale, part du fond et profondeur de la roche sur 5
+graines ; déterminisme, indépendance à la taille des cellules (80 m en
+cellules de 4 m et de 2 m), période sans érosion identique à l'état initial,
+générateur 1 par défaut, versions et paramètres invalides refusés.
+Contre-vérification par 2 mutations (couverture supprimée, largeur liée à la
+taille des cellules) : détectées.
+
+### Vérifications
+
+- `npm run check:full` : 99/99 + 79/79 gameplay + 28/28 + 20/20 C4 + 4/4 +
+  M11A 83/83 ; `git diff --check` propre.
+
+### Limites
+
+- Une période d'érosion M3 dégrade le fond de vallée (voir D-26) ; la façon
+  dont le jeu utilisera le générateur 2 est à décider avec GEO-02C.
+- Le checkpoint du jeu (`createCheckpointContext`, phase `afterM3`) exige une
+  période M3 : une période d'érosion nulle convient, mais `src/ui/game.js`
+  devra alors passer la période de l'érosion et non celle de la géologie
+  (restée à 0 sans dépôt).

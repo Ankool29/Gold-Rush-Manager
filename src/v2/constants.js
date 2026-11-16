@@ -284,6 +284,41 @@ export const INITIAL_STATE_DEFAULTS = Object.freeze({
   sourceMinSeparation: 5,
 });
 
+// GRM-GEO-02B (D-26) — générateur initial n° 2, toutes longueurs en mètres.
+// Ordres de grandeur d'un petit ruisseau aurifère du Yukon non glaciaire
+// (couverture stérile de 1 à 4 m sur 1 à 3 m de gravier) ; ce ne sont pas
+// des valeurs calibrées sur un site réel.
+export const VALLEY_TERRAIN_DEFAULTS = Object.freeze({
+  generator: 2,
+  baseElevation: 100,
+  valleyGradient: 0.015,
+  crossSlope: 0.01,
+  floorWidth: 28,
+  floorWidthVariation: 0.25,
+  wallSlope: 0.35,
+  wallHeight: 14,
+  uplandVariation: 0.4,
+  meanderAmplitude: 6,
+  meanderWavelength: 180,
+  thalwegOffset: 5,
+  thalwegWavelength: 90,
+  thalwegHalfWidth: 5,
+  gravelThalweg: 2.6,
+  gravelEdge: 0.8,
+  muckAxis: 1.0,
+  muckEdge: 3.5,
+  organicTop: 0.3,
+  weatheredFloor: 0.45,
+  weatheredSlope: 0.3,
+  colluviumMin: 0.3,
+  colluviumMax: 0.8,
+  tributariesPerKm: 12,
+  tributaryFloorWidth: 6,
+  tributaryGradient: 0.05,
+  tributaryGravel: 0.6,
+  tributaryMuck: 0.8,
+});
+
 export const M7_DEFAULTS = Object.freeze({
   seed: "yukon-1901",
   size: 64,

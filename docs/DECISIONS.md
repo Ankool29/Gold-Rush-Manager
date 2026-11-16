@@ -457,3 +457,32 @@ Pistes à valider le moment venu : carte régionale grossière plus géologie
 détaillée générée à la demande sur les claims, sauvegardes limitées aux
 changements, correction de la tolérance absolue du registre sédimentaire
 (`src/v2/erosionState.js`) avant tout agrandissement.
+
+## D-26 — Générateur initial n° 2 : vallée de placer en mètres (GRM-GEO-02B)
+
+`buildInitialTerrain` accepte `terrain: { generator: 2 }`
+(`src/v2/valleyTerrain.js`, paramètres `VALLEY_TERRAIN_DEFAULTS`). Le
+générateur 1 reste la valeur par défaut du moteur ; ses tests de calibration
+et ses empreintes sont inchangés.
+
+- Toutes les longueurs sont en **mètres** et le bruit est évalué à la position
+  réelle (D-25.1). Seule dépendance à la carte : l'axe de la vallée est centré.
+- Géométrie : fond plat de ≈ 28 m (± 25 %), pente longitudinale 1,5 %,
+  transversale 1 % vers le ruisseau, versants à 35 %, plateau ≈ 14 m plus haut ;
+  affluents à raison de 12 par km de vallée (un sur 80 m), fond de 6 m, pente 5 %.
+- Colonne de fond de vallée, de bas en haut : roche altérée 0,3–0,6 m
+  (`PROCESS.ROCK`, `LITHO.ROCK`), gravier 0,8–2,6 m épaissi le long d'un
+  **chenal enfoui** décalé d'au plus 5 m du ruisseau actuel, couverture stérile
+  1,0–3,5 m de silt épaissie vers les versants, coiffée de 0,3 m de matière
+  organique. Versants et plateau : colluvions 0,3–0,8 m sur roche altérée.
+- Ordres de grandeur d'un petit ruisseau du Yukon non glaciaire, non calibrés
+  sur un site réel. Aucun or : les gisements relèvent de GRM-GEO-02C.
+- Mesures (20×20, 5 graines) : fond de vallée 35–40 % de la carte, roche à
+  2,8–4,9 m (p10–p90), pente maximale 35 %, versants ≤ 1,05 m de couverture.
+- Constat : une période d'érosion M3 traite tout le fond (cellules de 16 m²)
+  comme un chenal et retire ≈ 0,5 m de couverture partout ; l'or primaire,
+  sous 2,5–4 m de couverture, n'est pas libéré (0 g). Une période d'érosion
+  nulle (`erosion: { baseDepth: 0, lateralFraction: 0 }`) conserve l'état
+  initial à l'identique ; le checkpoint pèse alors 0,88 Mio au lieu de
+  3,04 Mio (générateur 1, 1 période). Le choix pour le jeu est reporté à
+  GRM-GEO-02C, avec les gisements.
