@@ -261,8 +261,8 @@ async function generate(seed) {
   await new Promise((resolve) => setTimeout(resolve, 20));
   const genStart = performance.now();
   try {
-    const { result, context } = generateGameWorld(seed);
-    state.session = new ExtractionSession({ context, seed });
+    const { result, context, world } = generateGameWorld(seed);
+    state.session = new ExtractionSession({ context, seed, world });
     state.pendingLimit = PENDING_PAGE_SIZE;
     state.diagnostics.generationMs = performance.now() - genStart;
     state.selected = null;

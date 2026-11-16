@@ -8,8 +8,10 @@ import {
   PROSPECTION_MEASUREMENT,
   GAME_EXTRACTION_SNAPSHOT_FORMAT,
   GAME_EXTRACTION_SNAPSHOT_VERSION,
+  GAME_EXTRACTION_SNAPSHOT_CHECKPOINT_VERSION,
   GAME_EXTRACTION_SNAPSHOT_READABLE_VERSIONS,
 } from "./constants.js";
+import { normalizeGameWorld, regenerateGameWorld } from "./world.js";
 import { GameError } from "./errors.js";
 import { GameLotLedger } from "./lots.js";
 import { materialUnits, normalizeMaterial } from "./ledger.js";
@@ -200,10 +202,56 @@ function extractionProvenance(cell, extraction) {
   };
 }
 
+// GRM-GEO-04A (D-28) — rejoue, dans l'ordre du journal, les prélèvements qui
+// ont modifié la géologie (extractions et prospections destructives) et
+// exige des quantités retirées identiques au bit près à celles enregistrées.
+function replayWorldCommands(context, commands) {
+  const geology = context.state.geology;
+  for (const [commandId, record] of commands) {
+    let operation, expected;
+    if (record.type === "extract") {
+      operation = { volume: record.request.volume, sampleArea: record.request.sampleArea, reason: "extraction" };
+      expected = record.metrics;
+    } else if (record.type === "prospect" && record.sample) {
+      const spec = prospectionMethod(record.request.method);
+      const plan = samplingPlan(geology, record.request.cell, spec);
+      operation = { volume: plan.volume, sampleArea: plan.sampleArea, reason: "prospection", tool: spec.id };
+      expected = record.sample;
+    } else {
+      continue;
+    }
+    let extraction;
+    try {
+      extraction = geology.extractMaterial(record.request.cell, { ...operation, period: context.period });
+    } catch (error) {
+      throw new GameError("INVALID_SNAPSHOT", "prélèvement du journal impossible à rejouer", {
+        commandId, message: error.message,
+      });
+    }
+    const replayed = {
+      bulkVolume: extraction.removedBulkVolume,
+      solidVolume: extraction.removedSolidVolume,
+      mass: extraction.removedMass,
+      goldFine: extraction.removedGoldFine,
+      goldCoarse: extraction.removedGoldCoarse,
+    };
+    for (const metric of MATERIAL_METRICS) {
+      if (!Object.is(replayed[metric], expected[metric])) {
+        throw new GameError("INVALID_SNAPSHOT", "prélèvement rejoué différent du journal", {
+          commandId, metric, expected: expected[metric], replayed: replayed[metric],
+        });
+      }
+    }
+  }
+}
+
 export class ExtractionSession {
-  constructor({ context, seed = "extraction" } = {}) {
+  constructor({ context, seed = "extraction", world = null } = {}) {
     this.seed = validateSeed(seed);
     this.context = context;
+    // Avec `world`, le monde est reconstructible depuis sa graine : pas de
+    // checkpoint complet par commande ni dans les sauvegardes (D-28).
+    this.world = world === null ? null : normalizeGameWorld(world);
     this._validateContext();
     const sample = this.context.state.geology.budgets.sample;
     if (sample.count !== 0 || sample.removedBulkVolume !== 0 ||
@@ -229,6 +277,25 @@ export class ExtractionSession {
     return result;
   }
 
+  // Point de reprise avant une modification de la géologie. Mode « monde » :
+  // rien à copier, le journal suffit ; sinon checkpoint V2 complet.
+  async _beginMutation() {
+    if (this.world) return null;
+    return serializeCheckpoint(captureCheckpoint(this.context));
+  }
+
+  async _rollbackMutation(checkpointBytes) {
+    this.context = this.world ?
+      this._rebuildWorld(this.commands) :
+      await restoreCheckpoint(checkpointBytes);
+  }
+
+  _rebuildWorld(commands) {
+    const context = regenerateGameWorld(this.world);
+    replayWorldCommands(context, commands);
+    return context;
+  }
+
   extract(command = {}) {
     return this._enqueue(() => this._extractNow(command));
   }
@@ -246,7 +313,7 @@ export class ExtractionSession {
       return clone(existing.result);
     }
 
-    const checkpointBytes = await serializeCheckpoint(captureCheckpoint(this.context));
+    const checkpointBytes = await this._beginMutation();
     const lotsBefore = this.lotLedger.snapshot();
     try {
       const extraction = this.context.state.geology.extractMaterial(request.cell, {
@@ -292,7 +359,7 @@ export class ExtractionSession {
       return clone(result);
     } catch (error) {
       try {
-        this.context = await restoreCheckpoint(checkpointBytes);
+        await this._rollbackMutation(checkpointBytes);
         this.lotLedger = GameLotLedger.fromSnapshot(lotsBefore);
       } catch (rollbackError) {
         throw new GameError("ROLLBACK_FAILED", "rollback global impossible", {
@@ -432,7 +499,7 @@ export class ExtractionSession {
 
     const plan = samplingPlan(this.context.state.geology, request.cell, spec);
     const rng = prospectionRng(this.seed, { cell: request.cell, method: spec.id, attempt });
-    const checkpointBytes = await serializeCheckpoint(captureCheckpoint(this.context));
+    const checkpointBytes = await this._beginMutation();
     try {
       const extraction = this.context.state.geology.extractMaterial(request.cell, {
         volume: plan.volume,
@@ -464,7 +531,7 @@ export class ExtractionSession {
       });
     } catch (error) {
       try {
-        this.context = await restoreCheckpoint(checkpointBytes);
+        await this._rollbackMutation(checkpointBytes);
       } catch (rollbackError) {
         throw new GameError("ROLLBACK_FAILED", "rollback de la prospection impossible", {
           cause: rollbackError.message,
@@ -531,10 +598,20 @@ export class ExtractionSession {
   }
 
   async _snapshotNow() {
+    const common = {
+      format: GAME_EXTRACTION_SNAPSHOT_FORMAT,
+      seed: this.seed,
+      economy: { ...this.economy },
+      lots: this.lotLedger.snapshot(),
+      commands: Array.from(this.commands, ([commandId, record]) => recordSnapshot(commandId, record)),
+    };
+    if (this.world) {
+      return { ...common, version: GAME_EXTRACTION_SNAPSHOT_VERSION, world: { ...this.world } };
+    }
     const checkpoint = await serializeCheckpoint(captureCheckpoint(this.context));
     return {
       format: GAME_EXTRACTION_SNAPSHOT_FORMAT,
-      version: GAME_EXTRACTION_SNAPSHOT_VERSION,
+      version: GAME_EXTRACTION_SNAPSHOT_CHECKPOINT_VERSION,
       seed: this.seed,
       checkpoint: bytesToBase64(checkpoint),
       economy: { ...this.economy },
@@ -551,15 +628,29 @@ export class ExtractionSession {
       throw new GameError("INVALID_SNAPSHOT", "snapshot de session invalide");
     }
     const seed = validateSeed(snapshot.seed);
-    const bytes = base64ToBytes(snapshot.checkpoint);
     let context;
-    try {
-      context = await restoreCheckpoint(bytes);
-    } catch (error) {
-      throw new GameError("INVALID_SNAPSHOT", "checkpoint V2 invalide", {
-        code: error.code,
-        message: error.message,
-      });
+    let world = null;
+    if (snapshot.version >= 4) {
+      // Monde régénéré depuis son descripteur ; journal rejoué plus bas.
+      try {
+        world = normalizeGameWorld(snapshot.world);
+        context = regenerateGameWorld(world);
+      } catch (error) {
+        throw new GameError("INVALID_SNAPSHOT", "monde sauvegardé invalide", {
+          code: error.code,
+          message: error.message,
+        });
+      }
+    } else {
+      const bytes = base64ToBytes(snapshot.checkpoint);
+      try {
+        context = await restoreCheckpoint(bytes);
+      } catch (error) {
+        throw new GameError("INVALID_SNAPSHOT", "checkpoint V2 invalide", {
+          code: error.code,
+          message: error.message,
+        });
+      }
     }
     if (context.phase !== "afterM3") {
       throw new GameError("INVALID_SNAPSHOT", "frontière V2 incompatible");
@@ -623,8 +714,10 @@ export class ExtractionSession {
         });
       }
     }
+    if (world) replayWorldCommands(context, commands);
     const session = Object.create(ExtractionSession.prototype);
     session.seed = seed;
+    session.world = world;
     session.context = context;
     session.lotLedger = lotLedger;
     session.commands = commands;
@@ -640,6 +733,7 @@ export class ExtractionSession {
     return this._enqueue(async () => {
       const candidate = await ExtractionSession.fromSnapshot(snapshot);
       this.seed = candidate.seed;
+      this.world = candidate.world;
       this.context = candidate.context;
       this.lotLedger = candidate.lotLedger;
       this.commands = candidate.commands;

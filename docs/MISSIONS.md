@@ -2886,3 +2886,43 @@ Décision : D-27.
   (D-25.1) montrera davantage de tronçons stériles.
 - L'extraction d'une colonne mélange couverture stérile et gravier dans un
   seul lot : la découverture séparée relève d'une mission de jeu ultérieure.
+
+## GRM-GEO-04A — Sauvegarde par journal et annulation locale
+
+**Branche** `work/grm-geo-04a`, depuis `work/grm-geo-02c` (`8e54637`).
+Décision : D-28. Conception : GRM-GEO-03 (carte cible 1 km × 0,5 km, sauvegarde
+« carte d'origine + modifications », générateurs figés — validés).
+
+### Modification
+
+- `src/game/world.js` : descripteur `describeGameWorld`, `normalizeGameWorld`,
+  `regenerateGameWorld` (empreinte vérifiée) ; `generateGameWorld` renvoie le
+  descripteur.
+- `src/game/extractionSession.js` : option `world` ; `replayWorldCommands` ;
+  points de reprise `_beginMutation` / `_rollbackMutation` ; snapshot v4 ;
+  lecture v1–v4.
+- `src/game/constants.js` : version 4, version 3 conservée pour le mode
+  checkpoint ; `src/game/index.js` : exports ; `src/ui/game.js` : session créée
+  avec le descripteur ; `game.html` : cache `?v=04a1`.
+- Non modifiés : moteur V2, générateur, prospection, lavage, interface.
+
+### Tests ajoutés (3, `tests/regression-game.js`)
+
+Aller-retour v4 (pas de checkpoint, < 32 Kio, état géologique, budgets et
+événements identiques, partie poursuivie) ; falsifications refusées (masse,
+or, volume, ordre du journal, empreinte, générateur, graine, descripteur
+absent) ; annulation d'une extraction et d'un sondage refusés, état identique
+puis commande rejouée.
+
+### Vérifications
+
+`npm run check:full` : 100/100 + 83/83 gameplay + 28/28 + 20/20 C4 + 4/4 +
+M11A 83/83. Essai jsdom (hors dépôt) : démarrage, sondages, trésorerie, aucune
+erreur JavaScript.
+
+### Limites
+
+- Validation globale par commande proportionnelle à la carte (voir D-28).
+- Une sauvegarde v4 dépend du générateur figé et du moteur de prélèvement :
+  toute évolution de l'un ou de l'autre impose une nouvelle version et un test
+  de relecture des anciennes sauvegardes.

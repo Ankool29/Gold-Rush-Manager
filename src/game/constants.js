@@ -120,7 +120,10 @@ export const GAME_LOT_SNAPSHOT_FORMAT = "grm-game-lot-ledger";
 export const GAME_LOT_SNAPSHOT_VERSION = 2;
 export const GAME_LOT_SNAPSHOT_READABLE_VERSIONS = Object.freeze([1, 2]);
 export const GAME_EXTRACTION_SNAPSHOT_FORMAT = "grm-game-extraction-session";
-export const GAME_EXTRACTION_SNAPSHOT_VERSION = 3;
-export const GAME_EXTRACTION_SNAPSHOT_READABLE_VERSIONS = Object.freeze([1, 2, 3]);
+// Version 4 (GRM-GEO-04A, D-28) : monde décrit (graine, générateur, empreinte)
+// et journal rejoué, sans checkpoint complet.
+export const GAME_EXTRACTION_SNAPSHOT_VERSION = 4;
+export const GAME_EXTRACTION_SNAPSHOT_CHECKPOINT_VERSION = 3;
+export const GAME_EXTRACTION_SNAPSHOT_READABLE_VERSIONS = Object.freeze([1, 2, 3, 4]);
 export const GAME_SNAPSHOT_FORMAT = "grm-game-session";
 export const GAME_SNAPSHOT_VERSION = 1;

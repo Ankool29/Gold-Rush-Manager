@@ -520,3 +520,34 @@ et ses empreintes sont inchangés.
   l'hydrologie. Validé par l'utilisateur : priorité à une carte aléatoire,
   cohérente, réaliste et jouable, que l'exploitation doit transformer (voir
   GRM-GEO-03 à 05).
+
+## D-28 — Sauvegarde « monde d'origine + journal » (GRM-GEO-04A)
+
+Principe validé (GRM-GEO-03) : une partie se décrit par la carte générée et
+les modifications du joueur, pas par une copie du monde.
+
+- **Descripteur du monde** (`src/game/world.js`) : format `grm-world`,
+  générateur, graine, dimensions et empreinte de génération
+  (`summary.fingerprint`). Chaque version du générateur est **figée** une fois
+  publiée ; une évolution devient une nouvelle version. Au chargement, le monde
+  régénéré doit reproduire l'empreinte, sinon la sauvegarde est refusée.
+- **Modifications** : la géologie n'est modifiée que par
+  `GeologyState.extractMaterial` (extractions et prospections destructives),
+  dont la session tient déjà le journal ordonné. Le monde est reconstruit en
+  rejouant ces prélèvements ; les quantités retirées doivent être identiques
+  au bit près à celles enregistrées, sinon refus. Choix préféré à la copie de
+  colonnes : il ne duplique pas les invariants du moteur (événements, budgets,
+  période) et détecte toute dérive. Les futures modifications (dépôts de
+  stérile et de résidus, GEO-05) seront des opérations rejouées de la même façon.
+- **Annulation d'une commande** : plus de checkpoint complet avant chaque
+  commande ; en cas d'échec, le monde est reconstruit depuis le journal
+  validé (coût seulement en cas d'échec).
+- **Format** : snapshot version 4 (`world` à la place de `checkpoint`).
+  Versions 1 à 3 toujours lues ; une session sans descripteur (contextes
+  synthétiques des tests) garde le mode checkpoint et écrit la version 3.
+- Mesures (`yukon-1901`, 20 extractions et 10 sondages) : 51 → 15 ms par
+  commande ; sauvegarde 1 530 → 34 Kio ; chargement 106 → 69 ms.
+- Limite pour la grande carte : la validation globale après chaque commande
+  (`validateCheckpoint`) coûte 13 ms à 80 m, 237 ms à 400 m et 1,5 s à 1 km
+  (PC). Elle devra devenir locale en GEO-04B, la validation complète restant
+  faite au chargement et dans les tests.

@@ -42,7 +42,7 @@ import { GeologyState, HydrologyState, ErosionState, SedimentationState, GoldCyc
   PROCESS, LITHO, createCheckpointContext } from "../src/v2/index.js";
 import { publicCellView } from "../src/ui/v2Layers.js";
 import { MapView, fitWidthScale } from "../src/ui/mapView.js";
-import { GAME_WORLD, generateGameWorld } from "../src/game/world.js";
+import { GAME_WORLD, generateGameWorld, regenerateGameWorld } from "../src/game/world.js";
 
 const cases = [];
 const test = (name, run) => cases.push({ name, run });
@@ -2070,6 +2070,97 @@ test("Monde de jeu GEO-02C — sondage, extraction, lavage et sauvegarde", async
   assert.ok(snapshot.length < 2 * 1024 * 1024, `sauvegarde ${snapshot.length} octets`);
   const restored = await ExtractionSession.fromSnapshot(JSON.parse(snapshot));
   assert.equal(JSON.stringify(await restored.snapshot()), snapshot);
+});
+
+// GRM-GEO-04A (D-28) — sauvegarde « monde d'origine + journal rejoué ».
+async function worldSession(seed = "yukon-1901") {
+  const { context, world } = generateGameWorld(seed);
+  const session = new ExtractionSession({ context, seed: "geo-04a", world });
+  const geology = context.state.geology;
+  const goldIn = (cell) => geology.getColumn(cell).strata.reduce((t, s) => t + s.goldFine + s.goldCoarse, 0);
+  let rich = 0;
+  for (let cell = 1; cell < geology.cellCount; cell++) if (goldIn(cell) > goldIn(rich)) rich = cell;
+  return { session, world, rich };
+}
+
+async function playSome(session, rich) {
+  await session.prospect({ commandId: "o1", cell: rich, method: "observe" });
+  await session.prospect({ commandId: "d1", cell: rich, method: "drill" });
+  await session.prospect({ commandId: "s1", cell: rich + 1, method: "sample" });
+  await session.extract({ commandId: "e1", cell: rich, volume: 6, sampleArea: 16 });
+  await session.extract({ commandId: "e2", cell: rich, volume: 20, sampleArea: 16 });
+  await session.extract({ commandId: "e3", cell: rich - 1, volume: 9.5, sampleArea: 12 });
+  const lot = session.getPublicLots()[0];
+  await session.wash({ commandId: "w1", lotId: lot.id });
+}
+
+test("Sauvegarde GEO-04A — monde décrit, journal rejoué à l'identique", async () => {
+  const { session, world, rich } = await worldSession();
+  assert.equal(await session._beginMutation(), null, "aucun checkpoint complet par commande");
+  await playSome(session, rich);
+  const snapshot = await session.snapshot();
+  assert.equal(snapshot.version, 4);
+  assert.equal(snapshot.checkpoint, undefined);
+  assert.deepEqual(snapshot.world, world);
+  const text = JSON.stringify(snapshot);
+  assert.ok(text.length < 32 * 1024, `sauvegarde ${text.length} octets`);
+  const restored = await ExtractionSession.fromSnapshot(JSON.parse(text));
+  assert.equal(JSON.stringify(await restored.snapshot()), text);
+  const live = session.context.state.geology, back = restored.context.state.geology;
+  assert.deepEqual(Array.from(back.surface), Array.from(live.surface));
+  assert.deepEqual(back.totals(), live.totals());
+  assert.deepEqual(back.budgets.sample, live.budgets.sample);
+  assert.equal(back.events.length, live.events.length);
+  // La partie continue normalement après rechargement.
+  await restored.extract({ commandId: "e4", cell: rich, volume: 4, sampleArea: 16 });
+  assert.equal(restored.validate().ok, true);
+});
+
+test("Sauvegarde GEO-04A — falsifications et monde divergent refusés", async () => {
+  const { session, rich } = await worldSession();
+  await playSome(session, rich);
+  const base = JSON.parse(JSON.stringify(await session.snapshot()));
+  const reject = async (mutate, pattern) => {
+    const copy = JSON.parse(JSON.stringify(base));
+    mutate(copy);
+    await assert.rejects(ExtractionSession.fromSnapshot(copy), pattern);
+  };
+  const extract = (copy, id) => copy.commands.find((entry) => entry.commandId === id);
+  await reject((c) => { extract(c, "e1").metrics.mass *= 1.000001; }, /INVALID_SNAPSHOT|journal|incohérent|invalide/);
+  await reject((c) => { extract(c, "e2").metrics.goldCoarse += 1e-9; }, /INVALID_SNAPSHOT|journal|incohérent|invalide/);
+  await reject((c) => { extract(c, "e2").request.volume = 19; }, /INVALID_SNAPSHOT|journal|invalide/);
+  await reject((c) => {
+    const a = c.commands.findIndex((entry) => entry.commandId === "e1");
+    const b = c.commands.findIndex((entry) => entry.commandId === "e2");
+    [c.commands[a], c.commands[b]] = [c.commands[b], c.commands[a]];
+  }, /INVALID_SNAPSHOT|journal|invalide/);
+  await reject((c) => { c.world.fingerprint = "00000000-0-0-0"; }, /monde sauvegardé invalide/);
+  await reject((c) => { c.world.generator = 1; }, /monde sauvegardé invalide/);
+  await reject((c) => { c.world.seed = "eldorado"; }, /monde sauvegardé invalide/);
+  await reject((c) => { delete c.world; }, /monde sauvegardé invalide/);
+  assert.throws(() => regenerateGameWorld({ ...base.world, fingerprint: "x" }), /diffère/);
+});
+
+test("Annulation GEO-04A — commande refusée, monde reconstruit depuis le journal", async () => {
+  const { session, rich } = await worldSession();
+  await playSome(session, rich);
+  const before = JSON.stringify(await session.snapshot());
+  const surface = Array.from(session.context.state.geology.surface);
+  const validate = session._validate;
+  let failNext = true;
+  session._validate = function (...args) {
+    if (failNext) { failNext = false; return { ok: false, issues: [{ type: "injected" }] }; }
+    return validate.apply(this, args);
+  };
+  await assert.rejects(session.extract({ commandId: "x1", cell: rich, volume: 3, sampleArea: 16 }), /incohérent/);
+  failNext = true;
+  await assert.rejects(session.prospect({ commandId: "x2", cell: rich + 2, method: "drill" }), /incohérent/);
+  session._validate = validate;
+  assert.equal(JSON.stringify(await session.snapshot()), before);
+  assert.deepEqual(Array.from(session.context.state.geology.surface), surface);
+  assert.equal(session.validate().ok, true);
+  await session.extract({ commandId: "x1", cell: rich, volume: 3, sampleArea: 16 });
+  assert.equal(session.validate().ok, true);
 });
 
 let failures = 0;
