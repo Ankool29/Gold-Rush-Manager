@@ -54,7 +54,14 @@ export function routeSediment({
   let packetsRouted = 0;
   let maxStepsReached = 0;
   let travelSteps = 0;
+  let lakeSteps = 0;
+  let closedSinkDeposits = 0;
+  let aggradationBypasses = 0;
   let surfaceChanged = false;
+
+  // Thickness settled in each cell during this routing pass. Hydrology is
+  // only recomputed between periods, so this bounds local aggradation.
+  const periodDeposit = new Float64Array(cellCount);
 
   const capacityFor = (cell, grainClass) => {
     const key = cell * GRAIN_COUNT + grainClass;
@@ -76,6 +83,7 @@ export function routeSediment({
     const plan = planSedimentDeposit(geology,packet,clamped,depositLitho(packet));
     if (!plan) return;
     const { thickness, porosity, target: deposited } = plan;
+    periodDeposit[cell] += thickness;
     const { bulkVolume, solidVolume } = deposited;
     const bulkBefore = packet.remaining.bulkVolume;
     const actual = bulkVolume / bulkBefore;
@@ -232,9 +240,34 @@ export function routeSediment({
         if (outletMask[cell]) {
           exportRemaining(packet, packetIndex, cell);
         } else {
+          // Closed sink without spill path: no other receiver exists.
+          closedSinkDeposits++;
           depositFraction(packet, packetIndex, cell, 1, null);
         }
         break;
+      }
+
+      // GRM-GEO-02A (D-25): a depression is a lake whose level is the filled
+      // elevation. Its flat floor only has an epsilon slope, so its transport
+      // capacity is not physical. Settle at most the room left below the lake
+      // level, then pass the rest along the lake towards its spill point.
+      if (hydrology.depressionMask?.[cell]) {
+        lakeSteps++;
+        const room = hydrology.filled[cell] - geology.surface[cell];
+        const bulk = packet.remaining.bulkVolume;
+        if (room > 0 && bulk > 0) {
+          const fraction = Math.min(1, (room * hydrology.cellArea) / bulk);
+          depositFraction(packet, packetIndex, cell, fraction, {
+            capacity: 0,
+            energy: 0,
+            slope: slopeToReceiver(cell, receiver, hydrology),
+            discharge: hydrology.discharge[cell],
+          });
+        }
+        if (packet.status === TRANSPORT_STATUS.IN_TRANSIT) {
+          packet.currentCell = receiver;
+        }
+        continue;
       }
 
       const slope = slopeToReceiver(cell, receiver, hydrology);
@@ -267,7 +300,27 @@ export function routeSediment({
       const potentialBulk = packet.remaining.bulkVolume * fraction;
       if (potentialBulk <= TOLERANCE.volume && hasNonBulkMaterial(packet)) fraction = 1;
 
+      // GRM-GEO-02A (D-25): the slope is frozen during a period, so an
+      // over-capacity cell would keep aggrading without feedback. Like
+      // erosion (maxDepthPerPeriod), aggradation is bounded per period; the
+      // excess bypasses the saturated cell downstream.
+      let bypass = false;
       if (fraction > 0) {
+        const room = config.maxDepositPerPeriod - periodDeposit[cell];
+        const bulk = packet.remaining.bulkVolume;
+        const roomFraction =
+          room > 0 && bulk > 0 ? Math.min(1, (room * hydrology.cellArea) / bulk) : 0;
+        if (roomFraction < fraction) {
+          fraction = roomFraction;
+          bypass = true;
+          aggradationBypasses++;
+        }
+      }
+
+      if (bypass) {
+        if (fraction > 0) depositFraction(packet, packetIndex, cell, fraction, info);
+        usedCapacity[key] += Math.min(available, packet.remaining.solidVolume);
+      } else if (fraction > 0) {
         const committed = depositFraction(packet, packetIndex, cell, fraction, info);
         // A failed/rounded partial deposit must not send an over-capacity
         // remainder downstream. Keep the packet accessible at this cell.
@@ -292,6 +345,9 @@ export function routeSediment({
       exportsCount: exports.length,
       maxStepsReached,
       travelSteps,
+      lakeSteps,
+      closedSinkDeposits,
+      aggradationBypasses,
       deposited: { ...totals.deposited },
       exported: { ...totals.exported },
       inTransit: { ...totals.remaining },
@@ -410,6 +466,7 @@ export function normalizeOptions(options, hydrology = {cellArea: 1, cellCount: 1
   validateFinite(config.dischargeExponent, "dischargeExponent", Number.MIN_VALUE, Infinity);
   validateFinite(config.slopeExponent, "slopeExponent", Number.MIN_VALUE, Infinity);
   validateFinite(config.lowEnergyThreshold, "lowEnergyThreshold", 0, Infinity);
+  validateFinite(config.maxDepositPerPeriod, "maxDepositPerPeriod", Number.MIN_VALUE, Infinity);
   if (!Number.isInteger(maxTravelSteps) || maxTravelSteps < 1) {
     throw new RangeError("maxTravelSteps doit être un entier >= 1");
   }

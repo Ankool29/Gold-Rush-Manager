@@ -304,6 +304,47 @@ test('capacité partielle : reliquat non exporté au-delà de la capacité',()=>
  routeSediment({geology:g,hydrology,transport:t,period:1,options:{...options,referenceThickness:1e6,maxTravelSteps:4}});
  assertInventory(c,before);assert.ok(p.exported.bulkVolume>0);
 });
+// GRM-GEO-02A (D-25). Cell 1 is a lake 0.5 m deep whose floor only has an
+// epsilon slope; cell 3 is the outlet. Before D-25 the whole packet settled in
+// cell 1, far above the lake level (single-cell "pillar").
+function lakeHydrology(g,{lake=true,lakeDepth=0.5,drop=1e-4}={}){
+ const f1=g.surface[1]+(lake?lakeDepth:0);
+ return {size:2,cellCount:4,cellMeters:1,cellArea:1,down:Int32Array.of(1,3,-1,-1),
+  filled:Float64Array.of(g.surface[0],f1,g.surface[2],f1-drop),discharge:Float64Array.of(1,1,0,0),
+  outlets:[3],depressionMask:Uint8Array.of(0,lake?1:0,0,0),
+  network:{mask:Uint8Array.of(1,1,0,1),channelThreshold:1},basinId:Int32Array.of(0,0,0,0)};
+}
+test('lac : dépôt borné au niveau du lac, reliquat au seuil (GEO-02A)',()=>{
+ const c=fixture({size:2,area:1});add(c,{bulkVolume:1,solidVolume:1,mass:2650,goldFine:1,goldCoarse:2});
+ advanceCheckpoint(c);advanceCheckpoint(c);const before=inventory(c),g=c.state.geology,t=c.state.sedimentation.transport;
+ const hydrology=lakeHydrology(g),surface1=g.surface[1];
+ const routing=routeSediment({geology:g,hydrology,transport:t,period:0,
+  options:{referenceDischarge:1,referenceThickness:1,maxTravelSteps:4}});
+ assertInventory(c,before);const p=t.get(0);
+ assert.ok(g.surface[1]<=hydrology.filled[1],'surface du lac au plus au niveau du lac');
+ assert.ok(g.surface[1]-surface1>0.49,'le lac se remplit');
+ assert.ok(p.exported.bulkVolume>0.49,'le reliquat franchit le seuil et sort');
+ assert.ok(routing.deposits.every(d=>d.cell!==1||d.environment==='lake'));
+ // A lake already filled to its level lets everything through.
+ const c2=fixture({size:2,area:1});add(c2,{bulkVolume:1,solidVolume:1,mass:2650,goldFine:1,goldCoarse:2});
+ advanceCheckpoint(c2);advanceCheckpoint(c2);const b2=inventory(c2),g2=c2.state.geology,t2=c2.state.sedimentation.transport;
+ const full=lakeHydrology(g2,{lakeDepth:0});full.depressionMask[1]=1;const s2=g2.surface[1];
+ routeSediment({geology:g2,hydrology:full,transport:t2,period:0,options:{referenceDischarge:1,referenceThickness:1,maxTravelSteps:4}});
+ assertInventory(c2,b2);assert.equal(g2.surface[1],s2);assert.deepEqual(t2.get(0).exported,t2.get(0).initial);
+});
+test('aggradation bornée par période hors lac, excédent vers l\'aval (GEO-02A)',()=>{
+ const c=fixture({size:2,area:1});add(c,{bulkVolume:5,solidVolume:5,mass:5*2650,goldFine:1,goldCoarse:2});
+ advanceCheckpoint(c);advanceCheckpoint(c);const before=inventory(c),g=c.state.geology,t=c.state.sedimentation.transport;
+ const hydrology=lakeHydrology(g,{lake:false,drop:1e-3}),surface1=g.surface[1];
+ const options={referenceDischarge:1,referenceThickness:1,maxTravelSteps:4};
+ assert.ok(computeTransportCapacity({hydrology,cell:1,grainClass:GRAIN_CLASS.GRAVEL,options}).capacity<1);
+ routeSediment({geology:g,hydrology,transport:t,period:0,options});
+ assertInventory(c,before);const p=t.get(0);
+ assert.ok(g.surface[1]-surface1<=2,'au plus maxDepositPerPeriod (2 m)');
+ assert.ok(g.surface[1]-surface1>1.9,'la cellule saturée s\'exhausse');
+ assert.ok(p.exported.bulkVolume>2.9,'l\'excédent poursuit vers l\'aval');
+ assert.throws(()=>routeSediment({geology:g,hydrology,transport:t,period:1,options:{...options,maxDepositPerPeriod:0}}),/maxDepositPerPeriod/);
+});
 test('ingestion interrompue avant/après append : curseur et absence de doublon',()=>{
  for(const afterAppend of [false,true]){
  const c=fixture();add(c);add(c);const s=c.state.sedimentation,push=s.transport.push.bind(s.transport);let calls=0;

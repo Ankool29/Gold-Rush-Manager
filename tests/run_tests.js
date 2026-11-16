@@ -1948,20 +1948,26 @@ test("V2 sédimentation M4: historique et interface M5", () => {
   assert.equal(state.getSediment(), erosion.getSediment());
   assert.equal(state.getHydrology(), erosion.getHydrology());
   assert.ok(state.getCurrent().routing);
-  assert.ok(state.getCurrent().deposits.length > 0);
+  assert.ok(Array.isArray(state.getCurrent().deposits));
+  assert.equal(state.getCurrent().deposits.length, history.at(-1).depositsCount);
   assert.ok(state.getCurrent().exports.length >= 0);
 
   const totals = state.getTransport().totals();
   assert.ok(totals.byGrainClass.length > 0);
   assert.ok(totals.byOrigin.some((entry) => entry.key === MATERIAL.SEDIMENT));
 
-  const deposit = state.getCurrent().deposits[0];
+  // GRM-GEO-02A (D-25): the period-1 basin now fills to its spill level and
+  // becomes flat, so period 2 may legitimately be inactive. Check the dated
+  // deposit → stratum link on the latest period that deposited material.
+  const record = history.findLast((entry) => entry.depositEventIds.length > 0);
+  assert.ok(record);
+  const deposit = geology.events.get(record.depositEventIds[0]);
   const column = geology.getColumn(deposit.cell);
   const stratum = column.strata.find(
-    (entry) => entry.eventId === deposit.eventId
+    (entry) => entry.eventId === deposit.id
   );
   assert.ok(stratum);
-  assert.equal(stratum.period, 2);
+  assert.equal(stratum.period, record.period);
 });
 
 test("V2 géomorphologie M5: détecte un paléochenal abandonné depuis l'historique hydrologique", () => {
@@ -3080,6 +3086,41 @@ test("V2 intégration M7: inspection, export et instantané", () => {
   assert.ok(snapshot.geology);
   assert.equal(snapshot.validation.ok, true);
   assert.equal(summarizeV2Simulation(result).fingerprint, result.summary.fingerprint);
+});
+
+test("V2 intégration GEO-02A: lacs au niveau, aggradation bornée, pas de pilier", () => {
+  // Configuration du jeu (src/ui/game.js) : 20×20, cellules de 4 m, 1 période.
+  for (const seed of ["yukon-1901", "fortymile", "eldorado", "bonanza-1896", "klondike-x"]) {
+    const result = runV2Simulation({ seed, size: 20, cellMeters: 4, periods: 1 });
+    assert.equal(result.validation.ok, true, seed);
+    const g = result.geology, n = g.size, period = result.summary.lastPeriod ?? null;
+    const deposits = g.events.events.filter(
+      (e) => e.type === EVENT_TYPE.DEPOSIT && e.environment !== undefined &&
+        (period == null || e.period === period)
+    );
+    const lake = new Float64Array(g.cellCount), river = new Float64Array(g.cellCount);
+    for (const e of deposits) (e.environment === "lake" ? lake : river)[e.cell] += e.thickness;
+    // Hydrologie avant transport : surface finale moins les dépôts de la période.
+    const pre = Float64Array.from(g.surface, (s, i) => s - lake[i] - river[i]);
+    const h = computeHydrology({ surface: pre, size: n, cellMeters: 4 });
+    for (let c = 0; c < g.cellCount; c++) {
+      assert.ok(river[c] <= M7_SEDIMENTATION_DEFAULTS.maxDepositPerPeriod + 1e-9,
+        `${seed} cellule ${c} : aggradation ${river[c]} m`);
+      assert.ok(lake[c] <= Math.max(0, h.filled[c] - pre[c]) + 1e-6,
+        `${seed} cellule ${c} : dépôt lacustre au-dessus du niveau du lac`);
+      const x = c % n, y = (c - x) / n;
+      let minAbove = Infinity;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const nx = x + dx, ny = y + dy;
+        if ((dx || dy) && nx >= 0 && ny >= 0 && nx < n && ny < n) {
+          minAbove = Math.min(minAbove, g.surface[c] - g.surface[ny * n + nx]);
+        }
+      }
+      // Pilier : colonne d'alluvions dominant ses 8 voisines de plus de 3 m.
+      assert.ok(!(minAbove > 3 && g.surface[c] - g.bedrockTop[c] > 3),
+        `${seed} cellule ${c} : pilier de ${minAbove.toFixed(2)} m`);
+    }
+  }
 });
 
 test("V2 intégration M7: options, erreurs et isolation du pipeline", () => {

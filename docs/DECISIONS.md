@@ -408,3 +408,52 @@ enregistrés et les sauvegardes ne changent pas.
   où de l'or est observé garde son estimation et son intervalle, avec la
   mention « volume trop faible : teneur très imprécise ». Aucune valeur n'est
   masquée.
+
+## D-25 — Dépôts lacustres et aggradation bornée (GRM-GEO-02A)
+
+Correction de l'artefact de « piliers » mesuré par l'audit GRM-GEO-01 :
+colonnes d'une cellule portant 9 à 29 m de sédiment, dominant leurs voisines
+de plusieurs mètres. Deux causes, dans `routeSediment`
+(`src/v2/sedimentTransport.js`) :
+
+- **Lacs.** Dans une dépression, le niveau rempli (`hydrology.filled`) n'a
+  qu'une pente epsilon (2,5 × 10⁻⁵) : la capacité de transport y était quasi
+  nulle et tout paquet se déposait dans la première cellule du lac, sans
+  limite de niveau (≈ 1 490 m³ dans des lacs de 311 m³ sur `yukon-1901`).
+  Règle : une cellule de dépression reçoit au plus l'espace sous le niveau du
+  lac (`filled − surface`) ; le reste suit le lac jusqu'à son seuil sans test
+  de capacité (le lac n'est pas un chenal), puis le transport normal reprend.
+- **Aggradation sans rétroaction.** L'hydrologie n'est recalculée qu'entre les
+  périodes ; une fois la capacité d'une cellule consommée, chaque paquet
+  suivant s'y déposait entièrement (jusqu'à 89 dépôts sur une cellule).
+  Règle : au plus `maxDepositPerPeriod` = **2 m par cellule et par période**
+  (`SEDIMENTATION_DEFAULTS`), symétrique d'`EROSION_DEFAULTS.maxDepthPerPeriod`
+  ; l'excédent poursuit vers l'aval. Une règle « pas au-dessus de la cellule
+  amont » a été essayée puis écartée : elle aplanissait tout un versant au
+  niveau de la tête de bassin.
+- Inchangés : un puits fermé sans exutoire (`receiver < 0`) reçoit encore tout
+  le paquet, faute d'autre destination (compteur `closedSinkDeposits`) ;
+  conservation exacte (oracle C4), déterminisme, provenance des dépôts.
+- Conséquence assumée : un monde de 80 m garde moins de sédiment et d'or,
+  le surplus sortant par les exutoires au lieu d'être piégé dans des piliers.
+  Le transport de l'or (proportionnel au sédiment, sans tri par densité) sera
+  traité par GRM-GEO-02C.
+- Une même graine produit désormais un monde différent. Les sauvegardes
+  existantes ne sont pas touchées : elles contiennent leur monde complet.
+
+### D-25.1 — Orientation à long terme : grande carte à plusieurs exploitations
+
+Objectif retenu : une carte assez grande pour contenir plusieurs
+exploitations. Le format actuel (checkpoint complet par sauvegarde et par
+extraction, ≈ 8–13 Ko par cellule) ne le permet pas au-delà de quelques
+centaines de mètres sur téléphone. Les missions GEO-02 doivent donc :
+
+- exprimer les paramètres du générateur en **mètres**, pas en cellules ;
+- calculer bruit et gisements à partir de la **position dans le monde**, pas
+  de l'indice de cellule, pour qu'une zone générée plus tard soit identique ;
+- définir vallées et bandes riches à l'échelle du paysage.
+
+Pistes à valider le moment venu : carte régionale grossière plus géologie
+détaillée générée à la demande sur les claims, sauvegardes limitées aux
+changements, correction de la tolérance absolue du registre sédimentaire
+(`src/v2/erosionState.js`) avant tout agrandissement.

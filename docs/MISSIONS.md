@@ -2750,3 +2750,53 @@ cachée. Contre-vérification par 4 mutations : toutes détectées.
 
 - Mise en page portrait/paysage non vérifiée (jsdom sans rendu).
 - Le seuil de 10 % est une règle de présentation justifiée, pas une norme.
+
+## GRM-GEO-02A — Suppression des piliers de sédiment
+
+**Branche** `work/grm-geo-02a`, depuis `work/grm-game-03d` (`c643ae1`).
+Décision : D-25 (et orientation D-25.1). Audit préalable : GRM-GEO-01.
+
+### Correction
+
+- `src/v2/sedimentTransport.js` (`routeSediment`) : dépôt lacustre borné au
+  niveau du lac, reliquat acheminé jusqu'au seuil ; aggradation bornée à
+  `maxDepositPerPeriod` par cellule et par période, excédent vers l'aval ;
+  compteurs `lakeSteps`, `closedSinkDeposits`, `aggradationBypasses`.
+- `src/v2/constants.js` : `SEDIMENTATION_DEFAULTS.maxDepositPerPeriod = 2`.
+- Non modifiés : générateur initial, gisements, prospection, cellules (4 m),
+  monde (20×20, 1 période), tolérances, interface, sauvegardes.
+
+### Effet mesuré (20×20, 1 période, 5 graines, avant → après)
+
+- Pics de plus de 1 m au-dessus des 8 voisines : 23 → 2 (deux reliefs de
+  1,4–1,8 m déjà présents avant la correction, sous le seuil de pilier) ;
+  dépôt lacustre au-dessus du niveau du lac : ≈ 74–79 m·cellule par graine
+  (3 graines mesurées) → 0 sur les 5.
+- Épaisseur d'alluvions : médiane 0,94–1,25 → 0,78–0,96 m ; maximum
+  10,3–19,0 → 2,7–4,2 m ; part > 5 m 1–2 % → 0 %.
+- Sédiment déposé 1 486–1 901 → 424–882 m³ ; exporté 21–147 → 708–1 284 m³.
+- Or dans les alluvions 1 059–1 658 → 686–849 g ; exporté ≈ 0 → 210–887 g ;
+  cellules aurifères 4–7 → 2–5.
+- La démonstration réelle de GRM-GAME-03C (cellule 129 de `yukon-1901`, or à
+  7–9 m) reposait sur un pilier lacustre et n'existe plus ; les tests
+  synthétiques de gisement profond sont inchangés et passent.
+
+### Tests
+
+- Ajoutés : lac borné à son niveau puis traversé, lac plein transparent,
+  aggradation bornée hors lac (`tests/regression-c4.js`, 2 tests) ; propriété
+  sur 5 graines réelles (`tests/run_tests.js`). Les trois échouent sur le code
+  d'origine.
+- Adapté : « V2 sédimentation M4 : historique et interface M5 » supposait des
+  dépôts en période 2 ; la cuvette du plan synthétique se remplit désormais
+  jusqu'au seuil et devient plate. Le lien dépôt → strate datée est vérifié
+  sur la dernière période ayant déposé.
+- `npm run check:full` : 97/97 + 79/79 gameplay + 28/28 + 20/20 C4 + 4/4 +
+  M11A 83/83 ; diagnostic `yukon-1901` 32×2 valide.
+
+### Limites
+
+- Le seuil de 2 m par période est un choix de modèle calqué sur l'érosion,
+  pas une valeur calibrée.
+- Échec préexistant inchangé : 64×64 à partir de 3 périodes sur `yukon-1901`
+  (tolérance absolue du registre sédimentaire).

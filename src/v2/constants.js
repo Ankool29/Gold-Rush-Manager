@@ -253,6 +253,9 @@ export const SEDIMENTATION_DEFAULTS = Object.freeze({
   slopeExponent: 1,
   maxTravelSteps: null,
   lowEnergyThreshold: 0.5,
+  // GRM-GEO-02A (D-25): aggradation per cell and per period (m), symmetric to
+  // EROSION_DEFAULTS.maxDepthPerPeriod. The excess continues downstream.
+  maxDepositPerPeriod: 2,
 });
 
 export const GOLD_CYCLE_DEFAULTS = Object.freeze({
