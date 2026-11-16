@@ -577,6 +577,9 @@ export function buildHistoryTerrain({ seed, size, cellMeters, options = {} }) {
     channels, fillThickness, fillCells, fillVolume,
     valleyDistance: Float32Array.from(cellInfo, (info, cell) => Math.abs(info.nv.signed) / Math.max(valley[info.nv.index].halfWidth, 1e-9)),
     valleyNode: Int32Array.from(cellInfo, (info) => info.nv.index),
+    // Côté de la cellule par rapport à l'axe (positif à gauche du sens
+    // d'écoulement), pour reconnaître l'intérieur des courbes (GRM-UI-04).
+    valleySigned: Float32Array.from(cellInfo, (info) => info.nv.signed),
     features: {
       style,
       lodes: lodes.map(({ index, host, x, y, length: l, width }) => ({ index, host, x, y, length: l, width })),
@@ -584,6 +587,11 @@ export function buildHistoryTerrain({ seed, size, cellMeters, options = {} }) {
       workings,
       gorges: gorgeCenters,
       goldEntry,
+      step: params.step,
+      valleyKappa: Float32Array.from(valley, (p) => p.kappa),
+      valleyGorge: Float32Array.from(valley, (p) => p.gorge),
+      junctions: tributaries.map((t) => t.junction),
+      gorgeLength: params.gorgeLength,
       oldChannel: inMapPoints(oldPath),
       valleyAxis: inMapPoints(valley),
     },

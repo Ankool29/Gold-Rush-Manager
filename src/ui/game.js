@@ -1,6 +1,7 @@
-import { ExtractionSession, PROSPECTION_METHODS, generateGameWorld } from "../game/index.js";
+import { ExtractionSession, PROSPECTION_METHODS, generateGameWorld, hasLandscape } from "../game/index.js";
 import { MapView } from "./mapView.js?v=02f3";
 import { buildTerrainCanvas, publicCellView } from "./v2Layers.js?v=02f3";
+import { buildRealisticCanvas } from "./terrainRender.js?v=ui04a";
 import { formatMass, formatThickness, formatVolume, frNumber } from "./format.js";
 import {
   PENDING_PAGE_SIZE,
@@ -13,7 +14,7 @@ import {
   renderEconomy,
   renderProspectButtons,
   renderProspectReports,
-} from "./prospectViews.js?v=03d1";
+} from "./prospectViews.js?v=ui04a";
 
 const VOLUMES = [0.1, 0.5, 1.0];
 
@@ -242,7 +243,12 @@ async function washLot(lotId) {
 function rebuildMap({ recenter = false } = {}) {
   if (!state.session) return;
   const geology = state.session.context.state.geology;
-  const layer = buildTerrainCanvas(geology, { extractedCells: state.extractedCells });
+  // GRM-UI-04 : vue aérienne pour les districts du générateur 4 ; dégradé
+  // d'altitude pour les mondes plus anciens (sauvegardes).
+  const terrain = state.session.terrain;
+  const layer = hasLandscape(terrain) ?
+    buildRealisticCanvas(terrain, geology, state.extractedCells) :
+    buildTerrainCanvas(geology, { extractedCells: state.extractedCells });
   view.N = geology.size;
   view.setLayer(layer);
   if (recenter) {
@@ -262,7 +268,7 @@ async function generate(seed) {
   const genStart = performance.now();
   try {
     const { result, context, world } = generateGameWorld(seed);
-    state.session = new ExtractionSession({ context, seed, world });
+    state.session = new ExtractionSession({ context, seed, world, terrain: result.terrain });
     state.pendingLimit = PENDING_PAGE_SIZE;
     state.diagnostics.generationMs = performance.now() - genStart;
     state.selected = null;

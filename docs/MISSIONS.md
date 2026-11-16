@@ -3059,3 +3059,42 @@ profil le plus bas).
 - Génération en jeu ≈ 6 s sur PC (contre ≈ 4 s avec le générateur 3).
 - Les indices ne sont pas encore visibles dans le jeu (GRM-UI-04).
 - Paramètres non calibrés sur un site réel.
+
+## GRM-UI-04 — Rendu vue aérienne et indices d'observation
+
+**Branche** `work/grm-ui-04`, depuis `work/grm-geo-04c` (`e8bff0e`).
+Décision : D-33.
+
+### Modification
+
+- `src/ui/terrainRender.js` (nouveau) : `renderTerrainPixels` (pur),
+  `drawTerrainOverlays`, `cellStateColor`, `paintCellState`,
+  `buildRealisticCanvas`.
+- `src/game/landscape.js` (nouveau) : `describeLandscape`, `hasLandscape`.
+- `src/game/prospecting.js` : `observeSurface(context, cell, terrain)` avec
+  `clues` ; `src/game/extractionSession.js` : option `terrain`, terrain
+  régénéré au chargement ; `src/game/world.js` :
+  `regenerateGameWorldWithTerrain` ; `src/game/index.js` : exports.
+- `src/ui/game.js` : rendu réaliste si le terrain le permet ; session créée
+  avec le terrain ; `src/ui/prospectViews.js` : indices affichés ;
+  `game.html` : cache `?v=ui04a`.
+- `src/v2/historyTerrain.js` : exports supplémentaires pour les indices.
+
+### Tests
+
+- Ajouté (`tests/regression-game.js`) : indices au premier apport d'or
+  (confluence, quartz), sur un affleurement, une terrasse, un plateau, un
+  ancien puits ; aucune teneur dans les textes ; indices de l'observation
+  identiques après chargement ; terrain régénéré ; rendu déterministe, fond
+  de vallée et quartz plus clairs que la forêt ; cellule creusée plus profonde
+  que le terrain d'origine.
+- Adapté : la liste des champs publics de l'observation inclut `clues`.
+- `npm run check:full` : 104/104 + 86/86 gameplay + 28/28 + 20/20 C4 + 4/4 +
+  M11A 83/83. Essai jsdom (hors dépôt) : génération, rendu, sélection,
+  observation avec indices, aucune erreur JavaScript.
+
+### Limites
+
+- Rendu vérifié en image (aperçu hors dépôt) et dans jsdom ; à vérifier sur
+  téléphone (temps de rendu, lisibilité au doigt).
+- Pas de légende ni de réglage d'affichage pour l'instant.

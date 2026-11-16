@@ -11,7 +11,7 @@ import {
   GAME_EXTRACTION_SNAPSHOT_CHECKPOINT_VERSION,
   GAME_EXTRACTION_SNAPSHOT_READABLE_VERSIONS,
 } from "./constants.js";
-import { normalizeGameWorld, regenerateGameWorld } from "./world.js";
+import { normalizeGameWorld, regenerateGameWorld, regenerateGameWorldWithTerrain } from "./world.js";
 import { GameError } from "./errors.js";
 import { GameLotLedger } from "./lots.js";
 import { materialUnits, normalizeMaterial } from "./ledger.js";
@@ -285,12 +285,15 @@ function columnIssues(context, cell) {
 }
 
 export class ExtractionSession {
-  constructor({ context, seed = "extraction", world = null } = {}) {
+  constructor({ context, seed = "extraction", world = null, terrain = null } = {}) {
     this.seed = validateSeed(seed);
     this.context = context;
     // Avec `world`, le monde est reconstructible depuis sa graine : pas de
     // checkpoint complet par commande ni dans les sauvegardes (D-28).
     this.world = world === null ? null : normalizeGameWorld(world);
+    // Terrain généré (non sauvegardé : régénéré au chargement) : indices de
+    // paysage pour l'observation et le rendu (GRM-UI-04).
+    this.terrain = terrain;
     this._validateContext();
     const sample = this.context.state.geology.budgets.sample;
     if (sample.count !== 0 || sample.removedBulkVolume !== 0 ||
@@ -538,7 +541,7 @@ export class ExtractionSession {
     };
 
     if (!spec.destructive) {
-      return commit(null, { attempt, observation: observeSurface(this.context, request.cell) });
+      return commit(null, { attempt, observation: observeSurface(this.context, request.cell, this.terrain) });
     }
 
     const plan = samplingPlan(this.context.state.geology, request.cell, spec);
@@ -674,11 +677,12 @@ export class ExtractionSession {
     const seed = validateSeed(snapshot.seed);
     let context;
     let world = null;
+    let terrain = null;
     if (snapshot.version >= 4) {
       // Monde régénéré depuis son descripteur ; journal rejoué plus bas.
       try {
         world = normalizeGameWorld(snapshot.world);
-        context = regenerateGameWorld(world);
+        ({ context, terrain } = regenerateGameWorldWithTerrain(world));
       } catch (error) {
         throw new GameError("INVALID_SNAPSHOT", "monde sauvegardé invalide", {
           code: error.code,
@@ -762,6 +766,7 @@ export class ExtractionSession {
     const session = Object.create(ExtractionSession.prototype);
     session.seed = seed;
     session.world = world;
+    session.terrain = terrain;
     session.context = context;
     session.lotLedger = lotLedger;
     session.commands = commands;
@@ -778,6 +783,7 @@ export class ExtractionSession {
       const candidate = await ExtractionSession.fromSnapshot(snapshot);
       this.seed = candidate.seed;
       this.world = candidate.world;
+      this.terrain = candidate.terrain;
       this.context = candidate.context;
       this.lotLedger = candidate.lotLedger;
       this.commands = candidate.commands;

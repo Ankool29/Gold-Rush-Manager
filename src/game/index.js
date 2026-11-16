@@ -36,4 +36,5 @@ export {
   poissonDraw,
   prospectionRng,
 } from "./prospecting.js";
-export { GAME_WORLD, GAME_WORLD_VERSIONS, GAME_WORLD_FORMAT, generateGameWorld, describeGameWorld, regenerateGameWorld } from "./world.js";
+export { GAME_WORLD, GAME_WORLD_VERSIONS, GAME_WORLD_FORMAT, generateGameWorld, describeGameWorld, regenerateGameWorld, regenerateGameWorldWithTerrain } from "./world.js";
+export { describeLandscape, hasLandscape } from "./landscape.js";

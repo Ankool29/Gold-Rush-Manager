@@ -665,3 +665,27 @@ gisements émergent) est reprise par étapes, sans simulation cellulaire :
   2 et 3 restent régénérables pour les sauvegardes. Génération en jeu ≈ 6 s
   sur PC.
 - Le rendu de ces indices dans le jeu relève de GRM-UI-04.
+
+## D-33 — Rendu vue aérienne et indices d'observation (GRM-UI-04)
+
+- **Rendu** (`src/ui/terrainRender.js`) pour les districts du générateur 4 :
+  relief ombré, courbes de niveau tous les 5 m, forêt boréale arbre par arbre,
+  fonds de vallée (mousse, saules), terrasses (trembles), blocs de quartz,
+  ruisseaux (principal et affluents) et anciens travaux en vectoriel ; 4 pixels
+  par cellule (1 m par pixel). Le fond est calculé une fois par terrain (≈ 0,3 s
+  sur PC) ; les cellules creusées sont repeintes selon le matériau mis à nu,
+  plus sombres en profondeur. Aucune teneur affichée. Mondes des générateurs
+  2 et 3 : dégradé d'altitude inchangé.
+- **Terrain dans la session** : `ExtractionSession` reçoit le terrain généré
+  (option `terrain`), non sauvegardé ; il est régénéré au chargement d'une
+  sauvegarde v4 (`regenerateGameWorldWithTerrain`) et conservé lors d'une
+  reconstruction après échec.
+- **Observation (100 $)** : nouvelle liste `clues` (`src/game/landscape.js`),
+  qualitative et sans teneur : fond de vallée, gorge ou sortie de gorge,
+  intérieur ou extérieur de courbe, confluence proche, terrasse, vallon,
+  versant ; quartz sur la parcelle ou à proximité (≤ 160 m) ; ancien puits sur
+  la parcelle ou déblais à proximité (≤ 40 m). Enregistrée avec la commande
+  (sauvegardes inchangées dans leur format).
+- Générateur 4 : exporte en plus la courbure et le facteur de gorge des nœuds,
+  les confluences et le côté de chaque cellule (`valleySigned`), sans effet sur
+  la géologie ni l'empreinte.

@@ -43,6 +43,8 @@ import { GeologyState, HydrologyState, ErosionState, SedimentationState, GoldCyc
 import { publicCellView } from "../src/ui/v2Layers.js";
 import { MapView, fitWidthScale } from "../src/ui/mapView.js";
 import { GAME_WORLD, GAME_WORLD_VERSIONS, generateGameWorld, regenerateGameWorld } from "../src/game/world.js";
+import { describeLandscape, hasLandscape } from "../src/game/landscape.js";
+import { renderTerrainPixels, cellStateColor } from "../src/ui/terrainRender.js";
 
 const cases = [];
 const test = (name, run) => cases.push({ name, run });
@@ -1775,7 +1777,9 @@ test("Prospection — aucune donnée aurifère exacte dans le public", async () 
   assert.ok(values.length >= 4);
   for (const value of values) assert.equal(surface.includes(String(value)), false, String(value));
   const observation = session.getCommandResult("o3").report.observation;
-  assert.deepEqual(Object.keys(observation).sort(), ["bedrockOutcrop", "runoff", "stream", "surfaceDeposit"]);
+  assert.deepEqual(Object.keys(observation).sort(), ["bedrockOutcrop", "clues", "runoff", "stream", "surfaceDeposit"]);
+  // GRM-UI-04 : indices de paysage, texte qualitatif (vide sans terrain détaillé).
+  assert.ok(Array.isArray(observation.clues) && observation.clues.every((line) => typeof line === "string"));
 });
 
 test("Prospection — sauvegarde v3, anciennes sauvegardes et altérations", async () => {
@@ -2223,6 +2227,62 @@ test("Monde de jeu GEO-04B3 — district de 1 km, sondage, extraction, sauvegard
   const restored = await ExtractionSession.fromSnapshot(JSON.parse(text));
   assert.equal(JSON.stringify(await restored.snapshot()), text);
   assert.equal(restored.context.state.geology.surface[rich], geology.surface[rich]);
+});
+
+// GRM-UI-04 (D-33) — indices de paysage et rendu vue aérienne.
+test("Paysage UI-04 — indices d'observation, rendu et terrain après chargement", async () => {
+  const { result, context, world } = generateGameWorld("klondike-x");
+  const terrain = result.terrain, f = terrain.features, n = terrain.size;
+  assert.equal(hasLandscape(terrain), true);
+  assert.equal(hasLandscape(null), false);
+  assert.deepEqual(describeLandscape(null, 0), []);
+  const floor = [...terrain.zone.keys()].filter((c) => terrain.zone[c] === 1);
+  const entry = floor.find((c) => terrain.valleyNode[c] === f.goldEntry + 1);
+  const quartzCell = [...f.quartz.keys()].find((c) => f.quartz[c]);
+  const terraceCell = [...terrain.zone.keys()].find((c) => terrain.zone[c] === 3);
+  const upland = [...terrain.zone.keys()].find((c) => terrain.zone[c] === 0 && !f.quartz[c]);
+  assert.ok(describeLandscape(terrain, entry).some((l) => /Confluence/.test(l)), "confluence au premier apport");
+  assert.ok(describeLandscape(terrain, entry).some((l) => /quartz/.test(l)), "quartz près du premier apport");
+  assert.ok(describeLandscape(terrain, quartzCell).includes("Affleurement de quartz sur la parcelle."));
+  assert.ok(describeLandscape(terrain, terraceCell)[0].includes("terrasse"));
+  assert.equal(describeLandscape(terrain, upland)[0], "Versant ou plateau boisé.");
+  const working = f.workings[0];
+  assert.ok(describeLandscape(terrain, working.cell).some((l) => /Ancien puits sur la parcelle/.test(l)));
+  // Aucun chiffre ne ressemble à une teneur : distances en mètres seulement.
+  for (const cell of [entry, quartzCell, terraceCell, working.cell]) {
+    for (const line of describeLandscape(terrain, cell)) assert.ok(!/g\/m|gramme|teneur|or /i.test(line), line);
+  }
+
+  // Observation de la session : indices inclus et sauvegardés.
+  const session = new ExtractionSession({ context, seed: "ui-04", world, terrain });
+  const observed = await session.prospect({ commandId: "o1", cell: entry, method: "observe" });
+  assert.deepEqual(observed.report.observation.clues, describeLandscape(terrain, entry));
+  await session.extract({ commandId: "e1", cell: entry, volume: 30, sampleArea: 16 });
+  const restored = await ExtractionSession.fromSnapshot(JSON.parse(JSON.stringify(await session.snapshot())));
+  assert.equal(hasLandscape(restored.terrain), true, "terrain régénéré au chargement");
+  assert.deepEqual(restored.getCommandResult("o1").report.observation.clues, observed.report.observation.clues);
+
+  // Rendu : déterministe, fond de vallée plus clair que la forêt, quartz clair.
+  const a = renderTerrainPixels(terrain, { pxPerCell: 2 }), b = renderTerrainPixels(terrain, { pxPerCell: 2 });
+  assert.equal(a.width, n * 2);
+  assert.deepEqual(a.data, b.data);
+  const brightness = (cells) => {
+    let sum = 0, count = 0;
+    for (const c of cells) {
+      const x = c % n, y = (c - x) / n, o = ((y * 2 + 1) * a.width + x * 2 + 1) * 4;
+      sum += a.data[o] + a.data[o + 1] + a.data[o + 2]; count++;
+    }
+    return sum / count;
+  };
+  const forest = [...terrain.zone.keys()].filter((c) => terrain.zone[c] === 0 && !f.quartz[c]).slice(0, 2000);
+  const quartz = [...f.quartz.keys()].filter((c) => f.quartz[c]);
+  assert.ok(brightness(floor.slice(0, 2000)) > brightness(forest) + 30);
+  assert.ok(brightness(quartz) > brightness(forest) + 30);
+  // Cellule creusée : gravier mis à nu, plus sombre en profondeur.
+  const pit = cellStateColor(session.context.state.geology, terrain, entry);
+  assert.ok(pit.depth > 1);
+  const untouched = cellStateColor(session.context.state.geology, terrain, floor.find((c) => c !== entry));
+  assert.ok(untouched.depth < 1e-3, `profondeur ${untouched.depth}`); // arrondis du recalcul de surface
 });
 
 let failures = 0;

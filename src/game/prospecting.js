@@ -17,6 +17,7 @@
 // Le tirage dépend de la graine du monde, de la cellule, de la méthode et du
 // rang de la tentative sur cette cellule, jamais de l'ordre global des actions.
 
+import { describeLandscape } from "./landscape.js";
 import { createRng } from "../core/rng.js";
 import { LITHO_NAMES, PROCESS_NAMES, TOLERANCE } from "../v2/constants.js";
 import { PROSPECTION_MEASUREMENT, PROSPECTION_METHODS } from "./constants.js";
@@ -80,7 +81,7 @@ function streamIndex(current, geology, cell) {
 
 // Indices de surface uniquement : nature du dépôt affleurant, roche mère
 // affleurante, cours d'eau, ruissellement. Aucune donnée aurifère.
-export function observeSurface(context, cell) {
+export function observeSurface(context, cell, terrain = null) {
   const geology = context.state.geology;
   const column = geology.getColumn(cell);
   let top = null;
@@ -96,6 +97,8 @@ export function observeSurface(context, cell) {
     bedrockOutcrop: !(column.surface - column.bedrockTop > TOLERANCE.thickness),
     stream: streamIndex(current, geology, cell),
     runoff: dischargeClass(current, cell),
+    // GRM-UI-04 : indices de paysage (qualitatifs, sans teneur).
+    clues: describeLandscape(terrain, cell),
   };
 }
 

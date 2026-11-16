@@ -101,6 +101,10 @@ function renderObservation(observation) {
   }
   if (observation.stream) lines.push(`${escapeHtml(observation.stream[0].toUpperCase() + observation.stream.slice(1))}.`);
   if (observation.runoff) lines.push(`Ruissellement ${escapeHtml(observation.runoff)}.`);
+  // GRM-UI-04 : ce que le prospecteur voit autour de la parcelle.
+  for (const clue of Array.isArray(observation.clues) ? observation.clues : []) {
+    lines.push(escapeHtml(clue));
+  }
   return lines.map((line) => `<div>${line}</div>`).join("");
 }
 

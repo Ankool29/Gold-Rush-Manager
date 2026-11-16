@@ -62,7 +62,7 @@ export function normalizeGameWorld(world) {
 }
 
 // Régénère le monde d'origine décrit par `world` et vérifie son empreinte.
-export function regenerateGameWorld(world) {
+export function regenerateGameWorldWithTerrain(world) {
   const descriptor = normalizeGameWorld(world);
   const { result, context } = generateGameWorld(descriptor.seed, descriptor.generator);
   if (result.summary.fingerprint !== descriptor.fingerprint) {
@@ -71,7 +71,11 @@ export function regenerateGameWorld(world) {
       actual: result.summary.fingerprint,
     });
   }
-  return context;
+  return { context, terrain: result.terrain };
+}
+
+export function regenerateGameWorld(world) {
+  return regenerateGameWorldWithTerrain(world).context;
 }
 
 export function generateGameWorld(seed, generator = GAME_WORLD.generator) {
