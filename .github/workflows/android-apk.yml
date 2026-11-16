@@ -1,0 +1,68 @@
+# Construction d'une APK Android de TEST (signature debug éphémère).
+# Ne publie aucune Release : l'APK est déposée comme artefact du run.
+name: APK Android de test
+
+on:
+  push:
+    branches:
+      - "work/grm-android-*"
+    paths:
+      - "android/**"
+      - "src/**"
+      - "game.html"
+      - "game.css"
+      - "index.html"
+      - "style.css"
+      - ".github/workflows/android-apk.yml"
+  # Le bouton « Run workflow » n'apparaît que lorsque ce fichier existe
+  # aussi sur la branche par défaut (master).
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Tests du moteur (npm run check)
+        run: npm run check
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Outils Android SDK (android-34, build-tools 35.0.0)
+        run: |
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses > /dev/null
+          "$SDKMANAGER" "platforms;android-34" "build-tools;35.0.0"
+
+      - name: Construction de l'APK
+        # Aucun keystore n'est fourni : build-apk.sh génère une clé debug
+        # jetable, différente à chaque run, jamais téléversée.
+        run: |
+          AAPT2="$ANDROID_HOME/build-tools/35.0.0/aapt2" bash android/build-apk.sh
+          sha256sum android/build/gold-rush-manager-v2-debug.apk | tee android/build/SHA256.txt
+
+      - name: Dépôt de l'APK de test
+        uses: actions/upload-artifact@v4
+        with:
+          name: grm-apk-test-${{ github.sha }}
+          path: |
+            android/build/gold-rush-manager-v2-debug.apk
+            android/build/SHA256.txt
+          retention-days: 14
+          if-no-files-found: error
