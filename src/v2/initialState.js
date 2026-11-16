@@ -199,7 +199,7 @@ export function buildInitialGeology({
   if (terrain.generator === 2) {
     // GRM-GEO-02B (D-26) : colonnes construites couche par couche.
     for (let cell = 0; cell < geology.cellCount; cell++) {
-      if (terrain.layers.gravel[cell] > 0) {
+      if (terrain.layers.gravel[cell] + terrain.layers.basalGravel[cell] > 0) {
         fillCells++;
         fillVolume += terrain.fillThickness[cell] * geology.cellArea;
       }
@@ -212,8 +212,8 @@ export function buildInitialGeology({
           litho: layer.litho,
           thickness,
           porosity: layer.porosity,
-          goldFine: 0,
-          goldCoarse: 0,
+          goldFine: terrain.gold.fine[layer.key][cell],
+          goldCoarse: terrain.gold.coarse[layer.key][cell],
           eventData: { initial: true, layer: layer.key },
         });
         strataAdded++;

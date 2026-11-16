@@ -42,6 +42,7 @@ import { GeologyState, HydrologyState, ErosionState, SedimentationState, GoldCyc
   PROCESS, LITHO, createCheckpointContext } from "../src/v2/index.js";
 import { publicCellView } from "../src/ui/v2Layers.js";
 import { MapView, fitWidthScale } from "../src/ui/mapView.js";
+import { GAME_WORLD, generateGameWorld } from "../src/game/world.js";
 
 const cases = [];
 const test = (name, run) => cases.push({ name, run });
@@ -2030,6 +2031,46 @@ test("Game UI — fitWidth rafraîchit le canvas et le cadrage", () => {
   assert.equal(fake.scale, 60);
 });
 
+
+// GRM-GEO-02C (D-27) — monde de jeu réel : vallée du générateur 2 et bande
+// riche, prospectée, extraite, lavée puis sauvegardée.
+test("Monde de jeu GEO-02C — sondage, extraction, lavage et sauvegarde", async () => {
+  assert.deepEqual({ ...GAME_WORLD }, { size: 20, cellMeters: 4, generator: 2 });
+  const { result, context } = generateGameWorld("yukon-1901");
+  const again = generateGameWorld("yukon-1901");
+  assert.deepEqual(again.result.summary.fingerprint, result.summary.fingerprint);
+  assert.equal(result.validation.ok, true);
+  const geology = context.state.geology, zone = result.terrain.zone;
+  const goldIn = (cell) => geology.getColumn(cell).strata.reduce((t, s) => t + s.goldFine + s.goldCoarse, 0);
+  let rich = 0;
+  for (let cell = 1; cell < geology.cellCount; cell++) if (goldIn(cell) > goldIn(rich)) rich = cell;
+  const slope = [...zone.keys()].find((cell) => zone[cell] === 0 && goldIn(cell) === 0);
+  assert.ok(goldIn(rich) > 20 && slope != null);
+  const inPlace = goldIn(rich);
+
+  const session = new ExtractionSession({ context, seed: "geo-02c" });
+  const drill = await session.prospect({ commandId: "p1", cell: rich, method: "drill" });
+  const intervals = drill.report.intervals;
+  // Couverture stérile en tête, or détecté plus bas dans le gravier.
+  assert.equal(intervals[0].detected, false);
+  assert.ok(intervals.some((entry) => entry.detected && entry.deposit.lithology === "gravier"));
+  const barren = await session.prospect({ commandId: "p2", cell: slope, method: "drill" });
+  assert.ok(barren.report.intervals.every((entry) => !entry.detected));
+
+  const volume = geology.strata.totalThickness(rich) * geology.cellArea * 0.999;
+  await session.extract({ commandId: "e1", cell: rich, volume, sampleArea: geology.cellArea });
+  let recovered = 0;
+  for (const lot of session.getPublicLots()) {
+    recovered += (await session.wash({ commandId: `w-${lot.id}`, lotId: lot.id })).recoveredGrams;
+  }
+  assert.ok(recovered > 0.4 * inPlace && recovered < inPlace, `${recovered} / ${inPlace}`);
+  assert.equal(session.validate().ok, true);
+
+  const snapshot = JSON.stringify(await session.snapshot());
+  assert.ok(snapshot.length < 2 * 1024 * 1024, `sauvegarde ${snapshot.length} octets`);
+  const restored = await ExtractionSession.fromSnapshot(JSON.parse(snapshot));
+  assert.equal(JSON.stringify(await restored.snapshot()), snapshot);
+});
 
 let failures = 0;
 for (const { name, run } of cases) {

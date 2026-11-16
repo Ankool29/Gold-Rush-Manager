@@ -317,6 +317,17 @@ export const VALLEY_TERRAIN_DEFAULTS = Object.freeze({
   tributaryGradient: 0.05,
   tributaryGravel: 0.6,
   tributaryMuck: 0.8,
+  // GRM-GEO-02C (D-27) — bande riche. Teneurs en g par m³ en place.
+  payThickness: 0.6,
+  payMaxFraction: 0.6,
+  payCoreGrade: 5,
+  payVariation: 1,
+  payHalfWidth: 4,
+  payBackgroundGrade: 0.05,
+  payUpperFraction: 0.12,
+  payBedrockFraction: 0.4,
+  tributaryGrade: 1.5,
+  coarseFraction: Object.freeze({ weathered: 0.7, basalGravel: 0.6, gravel: 0.3 }),
 });
 
 export const M7_DEFAULTS = Object.freeze({

@@ -2839,3 +2839,50 @@ taille des cellules) : détectées.
   période M3 : une période d'érosion nulle convient, mais `src/ui/game.js`
   devra alors passer la période de l'érosion et non celle de la géologie
   (restée à 0 sans dépôt).
+
+## GRM-GEO-02C — Bande riche et monde de jeu
+
+**Branche** `work/grm-geo-02c`, depuis `work/grm-geo-02b` (`0231a1b`).
+Décision : D-27.
+
+### Modification
+
+- `src/v2/valleyTerrain.js` : gravier de base, teneurs par couche, or placé
+  (`terrain.gold`) ; `src/v2/constants.js` : paramètres `pay*`,
+  `tributaryGrade`, `coarseFraction` ; `src/v2/initialState.js` : or des
+  couches initiales.
+- `src/game/world.js` (nouveau) : `GAME_WORLD`, `generateGameWorld` ; export
+  dans `src/game/index.js`.
+- `src/ui/game.js` : génération via `generateGameWorld` ; `game.html` : cache
+  `?v=02c1`.
+- Non modifiés : érosion, transport, mesure de prospection, coûts, lavage,
+  format des sauvegardes.
+
+### Effet en jeu (`yukon-1901`)
+
+- Génération ≈ 170 ms ; sauvegarde après une prospection et une extraction
+  1,3 Mio (≈ 3 Mio avec l'ancien monde).
+- Sondage de la cellule la plus riche : stérile sur 0–1 m, or détecté dans le
+  gravier jusqu'à 4 m ; versant : rien. Extraction de la colonne (64 m³) puis
+  lavage : 69 g récupérés sur 103 g en place.
+
+### Tests
+
+- Ajoutés : bande riche continue, teneurs et conservation sur 5 graines
+  (`tests/run_tests.js`) ; monde de jeu réel : déterminisme, sondages riche et
+  stérile, extraction, lavage, sauvegarde restaurée à l'identique
+  (`tests/regression-game.js`).
+- Adapté : test GEO-02B (cinq couches de fond de vallée, or présent dans le
+  gravier et la roche altérée, absent de la couverture et des versants).
+- `npm run check:full` : 100/100 + 80/80 gameplay + 28/28 + 20/20 C4 + 4/4 +
+  M11A 83/83. Essai jsdom (hors dépôt) : sélection, sondage, observation,
+  9 sondages jusqu'à 2 400 $, aucune erreur JavaScript. Ancienne sauvegarde
+  (monde du générateur 1) relue et valide.
+
+### Limites
+
+- Teneurs et géométrie non calibrées sur un site réel.
+- Sur 80 m, la bande traverse toujours toute la carte ; une carte plus grande
+  (D-25.1) montrera davantage de tronçons stériles.
+- L'extraction d'une colonne mélange couverture stérile et gravier dans un
+  seul lot : la découverture séparée relève d'une mission de jeu ultérieure.

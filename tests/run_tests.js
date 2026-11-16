@@ -3142,7 +3142,7 @@ function valleyStats(result) {
 }
 
 test("V2 générateur GEO-02B: vallée en mètres, couverture stérile sur gravier", () => {
-  const order = [PROCESS.ROCK, PROCESS.CHANNEL, PROCESS.OVERBANK, PROCESS.SOIL];
+  const order = [PROCESS.ROCK, PROCESS.CHANNEL, PROCESS.CHANNEL, PROCESS.OVERBANK, PROCESS.SOIL];
   for (const seed of ["yukon-1901", "fortymile", "eldorado", "bonanza-1896", "klondike-x"]) {
     const result = runV2Simulation({
       seed, size: 20, cellMeters: 4, periods: 1, terrain: { generator: 2 },
@@ -3151,7 +3151,7 @@ test("V2 générateur GEO-02B: vallée en mètres, couverture stérile sur gravi
     assert.equal(result.validation.ok, true, seed);
     assert.equal(result.terrain.generator, 2);
     const stats = valleyStats(result);
-    assert.equal(stats.gold, 0, `${seed} : aucun or avant GEO-02C`);
+    assert.ok(stats.gold > 1000 && stats.gold < 8000, `${seed} : or ${stats.gold} g`);
     assert.ok(stats.floorShare > 0.25 && stats.floorShare < 0.5, `${seed} : part du fond ${stats.floorShare}`);
     assert.ok(stats.floorMedian > 2.5 && stats.floorMedian < 5, `${seed} : roche à ${stats.floorMedian} m`);
     // Versant le plus raide, plus les pentes longitudinale et transversale.
@@ -3160,16 +3160,25 @@ test("V2 générateur GEO-02B: vallée en mètres, couverture stérile sur gravi
     assert.ok(stats.maxSlope <= slopeBound, `${seed} : pente ${stats.maxSlope}`);
     for (const { c, depth, strata } of stats.floor) {
       // Colonne de fond de vallée, du bas vers le haut : roche altérée,
-      // gravier, couverture stérile (silt), matière organique en tête.
+      // gravier de base, gravier, couverture stérile (silt), matière organique.
       assert.deepEqual(strata.map((s) => s.process), order, `${seed} cellule ${c}`);
-      const [weathered, gravel, muck, organic] = strata.map((s) => s.thickness);
+      const [weathered, basal, upper, muck, organic] = strata.map((s) => s.thickness);
+      const gravel = basal + upper;
       assert.ok(weathered > 0.25 && weathered < 0.65, `${seed} ${c} roche altérée ${weathered}`);
       assert.ok(gravel > 0.6 && gravel < 3.2, `${seed} ${c} gravier ${gravel}`);
+      assert.ok(basal > 0 && basal <= VALLEY_TERRAIN_DEFAULTS.payThickness + 1e-6, `${seed} ${c} gravier de base ${basal}`);
+      // L'or est dans le gravier et la roche altérée, jamais dans la couverture.
+      const grades = strata.map((s) => (s.goldFine + s.goldCoarse) / (s.thickness * result.geology.cellArea));
+      assert.equal(grades[3] + grades[4], 0, `${seed} ${c} couverture aurifère`);
+      assert.ok(grades[1] > 0 && grades[1] > grades[2] && grades[1] > grades[0], `${seed} ${c} teneurs ${grades}`);
       assert.ok(muck + organic > 0.7 && muck + organic < 4.4, `${seed} ${c} couverture ${muck + organic}`);
       assert.ok(depth > 1.5 && depth < 8, `${seed} ${c} profondeur ${depth}`);
     }
     for (const { c, depth, strata } of stats.walls) {
       assert.ok(depth < 3, `${seed} versant ${c} : ${depth} m`);
+      if (result.terrain.zone[c] === 0) {
+        assert.equal(strata.reduce((t, s) => t + s.goldFine + s.goldCoarse, 0), 0, `${seed} versant ${c} aurifère`);
+      }
       assert.ok(strata.length >= 2 && strata[0].process === PROCESS.ROCK, `${seed} versant ${c}`);
     }
   }
@@ -3196,6 +3205,46 @@ test("V2 générateur GEO-02B: déterminisme, unités métriques et version", ()
   assert.equal(runV2Simulation({ seed: "yukon-1901", size: 16, periods: 0 }).terrain.generator, undefined);
   assert.throws(() => runV2Simulation({ size: 16, periods: 0, terrain: { generator: 3 } }), /generator/);
   assert.throws(() => runV2Simulation({ size: 16, periods: 0, terrain: { generator: 2, floorWidth: 0 } }), /floorWidth/);
+});
+
+test("V2 gisements GEO-02C: bande riche continue le long du chenal enfoui", () => {
+  for (const seed of ["yukon-1901", "fortymile", "eldorado", "bonanza-1896", "klondike-x"]) {
+    const result = runV2Simulation({
+      seed, size: 20, cellMeters: 4, periods: 1, validateEachPeriod: false,
+      terrain: { generator: 2 }, erosion: { baseDepth: 0, lateralFraction: 0 },
+    });
+    const g = result.geology, n = g.size, threshold = 1.7; // limite de détection d'une tranche de sondage
+    const pay = new Uint8Array(g.cellCount);
+    let maxGrade = 0;
+    for (let c = 0; c < g.cellCount; c++) {
+      const basal = g.getColumn(c).strata[1];
+      if (!basal || result.terrain.zone[c] !== 1) continue;
+      const grade = (basal.goldFine + basal.goldCoarse) / (basal.thickness * g.cellArea);
+      maxGrade = Math.max(maxGrade, grade);
+      if (grade > threshold) pay[c] = 1;
+    }
+    const cells = [...pay.keys()].filter((c) => pay[c]);
+    assert.ok(cells.length > 0.06 * g.cellCount && cells.length < 0.2 * g.cellCount, `${seed} : ${cells.length} cellules payantes`);
+    assert.ok(maxGrade > 4 && maxGrade < 15, `${seed} : teneur max ${maxGrade}`);
+    // Un seul amas (8-connexité), présent sur toute la longueur de la vallée.
+    const seen = new Uint8Array(g.cellCount), stack = [cells[0]];
+    seen[cells[0]] = 1;
+    let reached = 0;
+    while (stack.length) {
+      const u = stack.pop(); reached++;
+      const x = u % n, y = (u - x) / n;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const v = (y + dy) * n + x + dx;
+        if (x + dx >= 0 && x + dx < n && y + dy >= 0 && y + dy < n && pay[v] && !seen[v]) { seen[v] = 1; stack.push(v); }
+      }
+    }
+    assert.equal(reached, cells.length, `${seed} : bande fragmentée`);
+    assert.equal(new Set(cells.map((c) => c % n)).size, n, `${seed} : bande interrompue`);
+    // Conservation : l'or initial est comptabilisé comme or alluvial initial.
+    assert.equal(result.validation.ok, true);
+    const initial = result.gold.initialAlluvial;
+    assert.ok(Math.abs(initial.fine + initial.coarse - result.terrain.gold.total) <= 1e-9 * result.terrain.gold.total);
+  }
 });
 
 test("V2 intégration M7: options, erreurs et isolation du pipeline", () => {

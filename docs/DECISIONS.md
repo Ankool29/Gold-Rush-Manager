@@ -486,3 +486,37 @@ et ses empreintes sont inchangés.
   initial à l'identique ; le checkpoint pèse alors 0,88 Mio au lieu de
   3,04 Mio (générateur 1, 1 période). Le choix pour le jeu est reporté à
   GRM-GEO-02C, avec les gisements.
+
+## D-27 — Gisements placés à la génération et monde de jeu (GRM-GEO-02C)
+
+- L'or des placers résulte d'une concentration bien plus longue que la période
+  simulée : le générateur 2 le place directement (`src/v2/valleyTerrain.js`).
+  Il est comptabilisé comme or alluvial initial (`GoldCycleState.initialAlluvial`),
+  sans changement du moteur de conservation.
+- **Bande riche** le long du chenal enfoui (D-26), demi-largeur ≈ 4 m :
+  le gravier est divisé en gravier de base (≤ 0,6 m, ≤ 60 % du gravier) et
+  gravier supérieur. Teneur en place du gravier de base : cœur 5 g/m³ × facteur
+  de tronçon log-normal (bruit en mètres, `payVariation` 1 : × 0,37 à × 2,7),
+  décroissance gaussienne latérale, fond diffus 0,05 g/m³. Gravier supérieur :
+  12 % ; roche altérée : 40 % (l'or migre dans le haut de la roche). Affluent :
+  1,5 g/m³ au plus. Couverture stérile, matière organique et versants : 0.
+  Fraction grossière : 60 % (base), 30 % (supérieur), 70 % (roche altérée).
+- Ordres de grandeur de placers payants du Yukon, non calibrés sur un site
+  réel ; le cœur est choisi au-dessus de la limite de détection d'une tranche
+  de sondage (≈ 1,7 g/m³, D-24) pour que la bande se trace au sondage.
+- Mesures (20×20, 8 graines) : 2,6–4,2 kg d'or ; 37–47 cellules payantes
+  (> 1,7 g/m³ dans le gravier de base), en un seul amas traversant la carte ;
+  teneur maximale 5,7–7,8 g/m³.
+- **Monde de jeu** : `generateGameWorld` (`src/game/world.js`), partagé par
+  l'interface et les tests. Générateur 2, 20×20 cellules de 4 m, une période
+  M3 sans érosion (`baseDepth` 0) pour satisfaire le checkpoint sans altérer
+  l'état généré ; checkpoint à la période de l'érosion. Les sources primaires
+  restent dans la roche saine, inaccessibles au jeu.
+- Sauvegardes : format inchangé ; une ancienne partie garde son monde. Une
+  même graine donne un nouveau monde dans une nouvelle partie.
+- **Nature du monde de jeu** : il est généré de façon descriptive (règles
+  géologiques et bruit déterministe), sans érosion, transport ni dépôt simulés.
+  Le moteur V2 sert à stocker les couches, conserver l'or et calculer
+  l'hydrologie. Validé par l'utilisateur : priorité à une carte aléatoire,
+  cohérente, réaliste et jouable, que l'exploitation doit transformer (voir
+  GRM-GEO-03 à 05).

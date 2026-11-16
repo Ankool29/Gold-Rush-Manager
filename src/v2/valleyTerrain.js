@@ -7,8 +7,13 @@
 // Colonne type d'un fond de vallée, de haut en bas : couverture stérile
 // (« muck » : silt puis matière organique en tête), gravier de fond de vallée
 // épaissi le long d'un chenal enfoui, roche altérée, roche saine. Sur les
-// versants et le plateau : colluvions minces sur roche altérée. Aucun or ici :
-// les gisements relèvent de GRM-GEO-02C.
+// versants et le plateau : colluvions minces sur roche altérée.
+//
+// GRM-GEO-02C (D-27) : l'or des placers, accumulé sur une durée bien plus
+// longue que la période simulée, est placé à la génération. Il se concentre
+// dans la « bande riche » qui suit le chenal enfoui : gravier de base et haut
+// de la roche altérée, avec des tronçons riches et pauvres le long de la
+// vallée. La couverture stérile et les versants n'en contiennent pas.
 import { createNoise } from "../core/noise.js";
 import { createRng } from "../core/rng.js";
 import { LITHO, PROCESS, TOLERANCE, VALLEY_TERRAIN_DEFAULTS } from "./constants.js";
@@ -18,6 +23,7 @@ const TAU = Math.PI * 2;
 export const VALLEY_LAYERS = Object.freeze([
   // Ordre de dépôt : du bas vers le haut.
   Object.freeze({ key: "weathered", process: PROCESS.ROCK, litho: LITHO.ROCK, porosity: 0.2 }),
+  Object.freeze({ key: "basalGravel", process: PROCESS.CHANNEL, litho: LITHO.GRAVEL, porosity: 0.25 }),
   Object.freeze({ key: "gravel", process: PROCESS.CHANNEL, litho: LITHO.GRAVEL, porosity: 0.25 }),
   Object.freeze({ key: "colluvium", process: PROCESS.COLLUVIUM, litho: LITHO.SILT, porosity: 0.35 }),
   Object.freeze({ key: "muck", process: PROCESS.OVERBANK, litho: LITHO.SILT, porosity: 0.45 }),
@@ -56,6 +62,12 @@ export function buildValleyTerrain({ seed, size, cellMeters, options = {} }) {
     (params.floorWidth / 2) * (1 + params.floorWidthVariation * (2 * noise.fbm(xm * 0.012, 7.3, 2) - 1));
 
   const fields = Object.fromEntries(VALLEY_LAYERS.map((layer) => [layer.key, new Float32Array(cellCount)]));
+  const goldFine = Object.fromEntries(VALLEY_LAYERS.map((layer) => [layer.key, new Float64Array(cellCount)]));
+  const goldCoarse = Object.fromEntries(VALLEY_LAYERS.map((layer) => [layer.key, new Float64Array(cellCount)]));
+  // Teneur de la bande riche le long de la vallée : tronçons riches et
+  // pauvres (facteur log-normal borné, bruit évalué en mètres).
+  const payFactor = (xm) => Math.exp(params.payVariation * (2 * noise.fbm(xm * 0.02 + 113, 3.1, 3) - 1));
+  let goldTotal = 0;
   const bedrockTop = new Float32Array(cellCount);
   const surface = new Float64Array(cellCount);
   const valleyDistance = new Float32Array(cellCount);
@@ -103,12 +115,21 @@ export function buildValleyTerrain({ seed, size, cellMeters, options = {} }) {
 
       const vary = (value, amount) => value * (1 + amount * (2 * texture - 1));
       let weathered = vary(params.weatheredFloor, 0.35);
-      let gravel = 0, muck = 0, organic = 0, colluvium = 0;
+      let gravel = 0, basalGravel = 0, muck = 0, organic = 0, colluvium = 0;
+      // Teneurs en g par m³ en place, par couche ; fraction grossière.
+      const grade = { weathered: 0, basalGravel: 0, gravel: 0 };
       if (inFloor && !trib) {
         const dt = Math.abs(ym - thalwegY(xm));
         gravel = params.gravelEdge + (params.gravelThalweg - params.gravelEdge) *
           Math.exp(-Math.pow(dt / params.thalwegHalfWidth, 2));
         gravel = vary(gravel, 0.2);
+        basalGravel = Math.min(params.payThickness, gravel * params.payMaxFraction);
+        gravel -= basalGravel;
+        const pay = params.payCoreGrade * payFactor(xm) *
+          Math.exp(-Math.pow(dt / params.payHalfWidth, 2)) + params.payBackgroundGrade;
+        grade.basalGravel = pay;
+        grade.gravel = pay * params.payUpperFraction;
+        grade.weathered = pay * params.payBedrockFraction;
         const total = params.muckAxis + (params.muckEdge - params.muckAxis) * Math.min(1, distanceRatio) ** 1.5;
         const cover = vary(total, 0.25);
         organic = Math.min(cover, params.organicTop);
@@ -116,6 +137,12 @@ export function buildValleyTerrain({ seed, size, cellMeters, options = {} }) {
         zone[cell] = 1;
       } else if (inFloor && trib) {
         gravel = vary(params.tributaryGravel, 0.3);
+        basalGravel = Math.min(params.payThickness, gravel * params.payMaxFraction);
+        gravel -= basalGravel;
+        grade.basalGravel = params.tributaryGrade *
+          Math.exp(-Math.pow(trib.across / Math.max(trib.thw, 1e-9), 2));
+        grade.gravel = grade.basalGravel * params.payUpperFraction;
+        grade.weathered = grade.basalGravel * params.payBedrockFraction;
         const cover = vary(params.tributaryMuck, 0.3);
         organic = Math.min(cover, params.organicTop);
         muck = cover - organic;
@@ -125,18 +152,25 @@ export function buildValleyTerrain({ seed, size, cellMeters, options = {} }) {
         colluvium = vary(params.colluviumMin + (params.colluviumMax - params.colluviumMin) * texture, 0.15);
       }
 
-      const values = { weathered, gravel, colluvium, muck, organic };
+      const values = { weathered, basalGravel, gravel, colluvium, muck, organic };
       let total = 0;
       for (const layer of VALLEY_LAYERS) {
         const value = values[layer.key] > TOLERANCE.thickness ? values[layer.key] : 0;
         fields[layer.key][cell] = value;
         total += fields[layer.key][cell];
+        const mass = (grade[layer.key] ?? 0) * fields[layer.key][cell] * cellArea;
+        if (mass > 0) {
+          const coarse = mass * (params.coarseFraction[layer.key] ?? 0.5);
+          goldCoarse[layer.key][cell] = coarse;
+          goldFine[layer.key][cell] = mass - coarse;
+          goldTotal += mass;
+        }
       }
       bedrockTop[cell] = s - total;
       surface[cell] = s;
       fillThickness[cell] = total;
       valleyDistance[cell] = distanceRatio;
-      if (gravel > 0) {
+      if (basalGravel + gravel > 0) {
         fillCells++;
         fillVolume += total * cellArea;
       }
@@ -153,6 +187,7 @@ export function buildValleyTerrain({ seed, size, cellMeters, options = {} }) {
     bedrockTop,
     surface,
     layers: fields,
+    gold: { fine: goldFine, coarse: goldCoarse, total: goldTotal },
     zone,
     tributaries,
     valleyDistance,
@@ -169,7 +204,16 @@ function validateValleyOptions(params) {
       throw new RangeError(`${key} doit être un nombre fini >= 0`);
     }
   }
-  for (const key of ["floorWidth", "meanderWavelength", "thalwegWavelength", "thalwegHalfWidth", "tributaryFloorWidth"]) {
+  if (!params.coarseFraction || typeof params.coarseFraction !== "object") {
+    throw new RangeError("coarseFraction doit être un objet");
+  }
+  for (const value of Object.values(params.coarseFraction)) {
+    if (!(value >= 0 && value <= 1)) throw new RangeError("coarseFraction doit être dans [0, 1]");
+  }
+  if (params.payUpperFraction > 1 || params.payBedrockFraction > 1 || params.payMaxFraction > 1) {
+    throw new RangeError("fractions de teneur et d'épaisseur dans [0, 1]");
+  }
+  for (const key of ["floorWidth", "meanderWavelength", "thalwegWavelength", "thalwegHalfWidth", "tributaryFloorWidth", "payHalfWidth"]) {
     if (!(params[key] > 0)) throw new RangeError(`${key} doit être > 0`);
   }
   for (const key of ["floorWidthVariation", "uplandVariation"]) {

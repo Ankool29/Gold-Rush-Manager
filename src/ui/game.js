@@ -1,5 +1,4 @@
-import { runV2Simulation, createCheckpointContext } from "../v2/index.js";
-import { ExtractionSession, PROSPECTION_METHODS } from "../game/index.js";
+import { ExtractionSession, PROSPECTION_METHODS, generateGameWorld } from "../game/index.js";
 import { MapView } from "./mapView.js?v=02f3";
 import { buildTerrainCanvas, publicCellView } from "./v2Layers.js?v=02f3";
 import { formatMass, formatThickness, formatVolume, frNumber } from "./format.js";
@@ -16,8 +15,6 @@ import {
   renderProspectReports,
 } from "./prospectViews.js?v=03d1";
 
-const WORLD_SIZE = 20;
-const CELL_METERS = 4;
 const VOLUMES = [0.1, 0.5, 1.0];
 
 const state = {
@@ -264,17 +261,7 @@ async function generate(seed) {
   await new Promise((resolve) => setTimeout(resolve, 20));
   const genStart = performance.now();
   try {
-    const result = runV2Simulation({
-      seed,
-      size: WORLD_SIZE,
-      cellMeters: CELL_METERS,
-      periods: 1,
-      validateEachPeriod: false,
-    });
-    const context = createCheckpointContext(
-      { ...result, sediment: result.erosion.sediment },
-      { phase: "afterM3", period: result.geology.currentPeriod }
-    );
+    const { result, context } = generateGameWorld(seed);
     state.session = new ExtractionSession({ context, seed });
     state.pendingLimit = PENDING_PAGE_SIZE;
     state.diagnostics.generationMs = performance.now() - genStart;
