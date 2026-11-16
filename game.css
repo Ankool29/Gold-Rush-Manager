@@ -102,6 +102,9 @@ button.primary { border-color: var(--accent); color: var(--accent); font-weight:
 #memory-button { width: 100%; min-height: 36px; font-size: 12px; }
 .lot { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--border); }
 .lot span { color: var(--muted); }
+.lot { align-items: center; }
+.lot button { min-height: 32px; padding: 4px 12px; }
+.lot .lot-state { min-width: 48px; text-align: right; }
 .note { color: var(--muted); font-size: 11px; line-height: 1.4; }
 @media (orientation: portrait), (max-width: 700px) {
   .game-main { flex-direction: column; overflow: hidden; }

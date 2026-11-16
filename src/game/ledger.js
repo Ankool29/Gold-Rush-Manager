@@ -182,6 +182,45 @@ export function isExactPart(whole, part) {
   });
 }
 
+// Partage exact d'une quantité `whole` selon un taux de récupération `rate`.
+// Trois soustractions : par le lemme de Sterbenz, `recovered + residue` est
+// exactement égal à `whole` en binaire, sans perte ni création, et les deux
+// parts sont positives ou nulles. Le taux effectif s'écarte de `rate` d'au
+// plus un arrondi. Le résultat est vérifié en unités binaires exactes.
+export function splitExact(whole, rate) {
+  if (!Number.isFinite(whole) || whole < 0) {
+    throw new GameError("INVALID_SPLIT", "quantité à partager invalide");
+  }
+  if (!Number.isFinite(rate) || rate < 0 || rate > 1) {
+    throw new GameError("INVALID_SPLIT", "taux de partage invalide");
+  }
+  if (whole === 0) return { recovered: 0, residue: 0 };
+  const kept = whole - whole * rate;
+  const recovered = whole - kept;
+  const residue = whole - recovered;
+  if (!(recovered >= 0) || !(residue >= 0) ||
+      binary(recovered) + binary(residue) !== binary(whole)) {
+    throw new GameError("NON_EXACT_SPLIT", "partage non exact");
+  }
+  return { recovered: recovered === 0 ? 0 : recovered, residue: residue === 0 ? 0 : residue };
+}
+
+// Lot d'or récupéré : uniquement de l'or fin/grossier, sans volume ni masse
+// de matériau (D-15.1, D-16 amendée).
+export function normalizeGoldProduct(location, metrics) {
+  if (!GOLD_SET.has(location)) {
+    throw new GameError("UNKNOWN_STOCK", `stock d'or requis: ${location}`);
+  }
+  const normalized = normalizeMetrics(metrics, "lot d'or");
+  if (normalized.bulkVolume !== 0 || normalized.solidVolume !== 0 || normalized.mass !== 0) {
+    throw new GameError("INVALID_GOLD_LOT", "un lot d'or ne porte ni volume ni masse");
+  }
+  if (!(binary(normalized.goldFine) + binary(normalized.goldCoarse) > 0n)) {
+    throw new GameError("EMPTY_LOT", "lot d'or vide");
+  }
+  return normalized;
+}
+
 export function normalizeMaterial(location, metrics) {
   if (!PHYSICAL_SET.has(location)) {
     throw new GameError("UNKNOWN_STOCK", `stock physique requis: ${location}`);

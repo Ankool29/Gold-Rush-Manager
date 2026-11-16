@@ -2495,3 +2495,81 @@ conservées telles quelles.
 Les identifiants de l'audit du 2026-11-15 (`P1-1`, `P2-1`…) ne sont pas ceux
 du registre Codex (`P1-01`, `P2-01`…) de `docs/AUDIT-REGISTER.md`. Ne pas les
 confondre.
+
+## GRM-GAME-03A — Premier système de lavage
+
+Branche : `work/grm-game-03a`, base `577b0d188283c68c7d15bf48f9c49d2b57992054`.
+Origine : GRM-AUDIT-03 ; décisions validées par l'utilisateur le 2026-11-16.
+Statut : implémenté et testé — validation humaine en attente ; aucun commit.
+
+### Objectif
+
+Laver un lot de gravier entier : produire des résidus et de l'or récupéré
+avec une conservation exacte des cinq métriques, sans révéler l'or caché.
+
+### Décisions appliquées
+
+- D-15.1 amendée : l'or est compté séparément de la masse. Convention déjà
+  vraie dans V2 (`mass = volume solide × densité`) ; aucune donnée modifiée.
+- D-16 amendée : lavage de lots entiers ; le lot garde son identifiant et
+  devient `tailings` ; l'or récupéré forme un lot `recoveredGold` sans volume
+  ni masse, créé seulement s'il est positif ; pas de relavage.
+- D-18 amendée : seul le total d'or récupéré est public, sans fin/grossier.
+- D-22 : recette `wash-v1` (85 % grossier, 45 % fin), partage exact.
+
+### Réalisation
+
+- `constants.js` : `LOT_LOCATIONS`, `WASH_RECIPES`, `DEFAULT_WASH_RECIPE` ;
+  versions de sauvegarde 2, lecture 1 et 2.
+- `ledger.js` : `splitExact()` (trois soustractions, vérifié en BigInt) et
+  `normalizeGoldProduct()`.
+- `lots.js` : lots `recoveredGold` acceptés en lecture et en totaux, refusés à
+  l'entrée (`registerLot`) et au transport ; `washLot()` (candidat puis commit,
+  contrôle `Σ sorties = entrée`) ; contrôles de structure des produits de
+  lavage ; vues publiques limitées aux lots de matériau ; `getPublicStocks()`.
+- `extractionSession.js` : commandes typées (`extract`, `wash`), type inclus
+  dans la clé d'idempotence ; `wash()` sérialisé, sans checkpoint V2, rollback
+  du registre de lots ; validation : prélèvements = extractions, complétude
+  des résidus et des lots d'or, cohérence des quantités enregistrées ;
+  sauvegarde v2 et lecture v1.
+- Interface : bouton « Laver » sur les lots de gravier récents ; stocks
+  « Gravier à laver », « Résidus de lavage », « Or récupéré » ; versions de
+  cache `?v=03a1`.
+- `GameSession`, `src/v2/`, Android : inchangés.
+
+### Tests ajoutés (11)
+
+Partage exact (cas extrêmes, 1 000 relavages simulés, entrées invalides) ;
+lavage conservatif au niveau du registre ; lot sans or ; produits altérés
+refusés ; lavage réel en session ; idempotence et refus (conflit, clé
+d'extraction, relavage, lot inconnu) ; rollback (panne injectée après commit,
+validation injectée) ; or résiduel absent du public par recherche de valeur ;
+sauvegarde v2 et continuation, sauvegardes altérées refusées ; sauvegarde v1
+relue puis lavée ; lavage sérialisé avec extraction et sauvegarde.
+
+Contre-vérification par mutations (copie jetable) : 8 défauts injectés
+(création d'or, or fin public, complétude retirée, lecture v1 coupée, lavage
+hors file, relavage autorisé, rollback retiré, taux inversés) — tous détectés.
+
+### Vérifications
+
+- `npm run check:full` : 96/96 + **57/57 gameplay** + 28/28 + 18/18 + 4/4 +
+  M11A 83/83 ; `git diff --check` propre ; `audit/audit-report.json` restauré.
+- Essai sur monde réel `yukon-1901` 20×20 : une sauvegarde v1 produite par
+  `577b0d1` est relue, 5 lots aurifères lavés, conservation exacte, taux
+  effectifs 0,45 / 0,85, aucune des 30 valeurs d'or cachées présente dans les
+  sorties publiques.
+- Coût mesuré sous Node : lavage ≈ 31 ms jusqu'à 100 lots, 76 ms à 500,
+  156 ms à 1 000 (validation O(n) des lots et commandes).
+
+### Limites
+
+- Interface non testée dans un navigateur ni sur Android (aucun navigateur
+  disponible) ; seul `node --check` a été exécuté sur `game.js`.
+- Le bouton « Laver » n'apparaît que sur les 5 lots les plus récents.
+- Le total public d'un lot ne contenant qu'une classe d'or est égal à cette
+  classe : c'est la conséquence attendue de D-18, pas une fuite.
+- Les numéros de version de cache ne concernent que `game.html` ; les modules
+  `src/game/*.js` importés sans paramètre peuvent rester en cache d'un
+  navigateur mobile après mise à jour.
+- La sauvegarde contient toujours l'or en clair (P2-2, non traité).

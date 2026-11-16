@@ -197,6 +197,14 @@ M8B introduit une prospection physique sur la V2 :
   lavage, la concentration et la vente restent des opérations futures distinctes.
 - Un ledger est invalide si `totals()` ou `initialTotals()` produisent `NaN` ou
   `Infinity`, même lorsque chaque stock individuel est fini.
+- **Amendement GRM-GAME-03A (validé le 2026-11-16).** L'or est comptabilisé
+  séparément de la masse du matériau : `mass` est la masse de la matrice
+  minérale, l'or n'est porté que par `goldFine` et `goldCoarse`. C'est déjà la
+  convention du moteur V2 (`mass = volume solide × densité des grains`, or
+  suivi à part) ; aucune donnée physique historique n'est modifiée. La borne
+  `goldFine + goldCoarse <= mass × 1000` reste un contrôle de plausibilité,
+  pas une équation de conservation. Un traitement qui retire de l'or d'un lot
+  ne modifie donc ni ses volumes ni sa masse.
 
 ## D-16 — Lots extraits, provenance et conservation
 
@@ -216,6 +224,17 @@ M8B introduit une prospection physique sur la V2 :
   `goldCoarse`. Les snapshots de lots restent des données internes de sauvegarde.
 - Les lots sont limités aux stocks physiques ; les stocks d'or récupéré/vendu
   conservent leurs exceptions et ne sont pas des lots de gravier.
+- **Amendement GRM-GAME-03A (validé le 2026-11-16).**
+  - Le lavage traite un lot entier uniquement. Le lot de gravier conserve son
+    identifiant et devient un lot de résidus (`tailings`), avec volumes et masse
+    inchangés, l'or non récupéré et la provenance `treatment: <recette>`.
+  - L'or récupéré forme un lot distinct dans `recoveredGold`, sans volume ni
+    masse de matériau, avec la provenance du lot lavé, `parentLotId` et
+    `treatment`. Il n'est créé que si l'or récupéré est strictement positif.
+  - Ces lots d'or sont la seule exception à la règle « aucun lot n'est créé
+    hors de l'entrée contrôlée » : ils ne sont créés que par un lavage, jamais
+    par `registerLot`, et ne peuvent pas être transportés.
+  - Aucun relavage des résidus en 03A.
 
 ## D-17 — Agrégats dérivés des lots
 
@@ -250,6 +269,11 @@ M8B introduit une prospection physique sur la V2 :
   nécessaires à la simulation, mais ne sont pas une interface joueur.
 - L'idempotence est stricte : même clé + mêmes paramètres retourne le résultat
   enregistré ; même clé + paramètres différents est refusée.
+- **Amendement GRM-GAME-03A (validé le 2026-11-16).** Seul le total d'or
+  effectivement récupéré devient public : par lavage (`recoveredGrams`) et
+  cumulé (`getPublicStocks().recoveredGoldGrams`), sans séparation fin/grossier.
+  L'or des lots de gravier, l'or résiduel des résidus et la répartition
+  fin/grossier restent internes.
 
 ## D-19 — Première interface tactile d'extraction
 
@@ -297,3 +321,26 @@ M8B introduit une prospection physique sur la V2 :
   Ils ne modifient ni la simulation ni les registres.
 - La construction manuelle avec les outils SDK évite Gradle et les
   dépendances lourdes dans l'environnement Termux/PRoot.
+
+## D-22 — Premier lavage (GRM-GAME-03A)
+
+- Recette versionnée `wash-v1` : 85 % de l'or grossier, 45 % de l'or fin.
+  Taux provisoires de gameplay, sans prétention de réalisme. Chaque commande
+  et chaque produit enregistrent l'identifiant de recette.
+- Les taux sont appliqués par un partage exact en trois soustractions
+  (`splitExact`, lemme de Sterbenz) : `récupéré + résidu = entrée` au bit
+  près, parts positives, résultat vérifié en unités binaires. Aucun arrondi
+  ne perd ni ne crée d'or, même après des lavages répétés.
+- `GameLotLedger.washLot()` prépare le résidu et le lot d'or, vérifie
+  `Σ sorties = entrée` pour les cinq métriques, puis installe le tout ou rien.
+  Les entrées (`initialUnits`) sont inchangées.
+- `ExtractionSession.wash()` est une commande idempotente typée, sérialisée
+  avec les extractions et les sauvegardes. Elle ne touche pas la géologie :
+  pas de checkpoint V2 ; en cas d'échec, seul le registre de lots est
+  restauré.
+- La session vérifie que chaque lot de résidus provient d'un lavage
+  enregistré, et que chaque lot d'or est référencé par exactement une
+  commande, avec les mêmes quantités.
+- Sauvegardes : écriture en version 2 (commandes typées) ; lecture des
+  versions 1 et 2. Une commande v1 sans type est une extraction.
+- `GameSession` (01A) n'est pas concernée et continue de refuser `wash`.

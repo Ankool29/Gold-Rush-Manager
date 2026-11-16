@@ -1,8 +1,11 @@
 import {
   MATERIAL_METRICS,
   STOCK,
+  WASH_RECIPES,
+  DEFAULT_WASH_RECIPE,
   GAME_EXTRACTION_SNAPSHOT_FORMAT,
   GAME_EXTRACTION_SNAPSHOT_VERSION,
+  GAME_EXTRACTION_SNAPSHOT_READABLE_VERSIONS,
 } from "./constants.js";
 import { GameError } from "./errors.js";
 import { GameLotLedger } from "./lots.js";
@@ -85,8 +88,47 @@ function normalizeRequest(input, context) {
   return { cell: input.cell, volume: input.volume, sampleArea: input.sampleArea };
 }
 
-function requestKey(request) {
-  return JSON.stringify(request);
+const COMMAND_TYPES = new Set(["extract", "wash"]);
+
+function normalizeWashRequest(input) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    throw new GameError("INVALID_WASH", "paramètres de lavage invalides");
+  }
+  if (typeof input.lotId !== "string" || input.lotId.trim().length === 0) {
+    throw new GameError("INVALID_WASH", "lot à laver invalide");
+  }
+  if (typeof input.recipeId !== "string" || !Object.hasOwn(WASH_RECIPES, input.recipeId)) {
+    throw new GameError("UNKNOWN_RECIPE", `recette inconnue: ${input.recipeId}`);
+  }
+  return { lotId: input.lotId, recipeId: input.recipeId };
+}
+
+function normalizeRecovered(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value) ||
+      Object.keys(value).some((key) => key !== "goldFine" && key !== "goldCoarse")) {
+    throw new GameError("INVALID_SNAPSHOT", "or récupéré enregistré invalide");
+  }
+  for (const key of ["goldFine", "goldCoarse"]) {
+    if (!Number.isFinite(value[key]) || value[key] < 0) {
+      throw new GameError("INVALID_SNAPSHOT", `or récupéré enregistré invalide: ${key}`);
+    }
+  }
+  return { goldFine: value.goldFine, goldCoarse: value.goldCoarse };
+}
+
+// La clé d'idempotence inclut le type : une même clé ne peut pas désigner
+// une extraction puis un lavage.
+function requestKey(type, request) {
+  return JSON.stringify([type, request]);
+}
+
+function recordSnapshot(commandId, record) {
+  const base = { commandId, type: record.type, request: clone(record.request) };
+  if (record.type === "wash") {
+    return { ...base, recovered: clone(record.recovered), goldLotId: record.goldLotId,
+      result: clone(record.result) };
+  }
+  return { ...base, metrics: clone(record.metrics), result: clone(record.result) };
 }
 
 function extractionProvenance(cell, extraction) {
@@ -154,7 +196,7 @@ export class ExtractionSession {
     const request = normalizeRequest({ cell, volume, sampleArea }, this.context);
     const existing = this.commands.get(commandId);
     if (existing) {
-      if (requestKey(existing.request) !== requestKey(request)) {
+      if (requestKey(existing.type, existing.request) !== requestKey("extract", request)) {
         throw new GameError("IDEMPOTENCY_CONFLICT", "identifiant de commande réutilisé");
       }
       return clone(existing.result);
@@ -193,6 +235,7 @@ export class ExtractionSession {
       assertNoPublicGold(result);
       const commands = new Map(this.commands);
       commands.set(commandId, {
+        type: "extract",
         request: clone(request),
         metrics: clone(metrics),
         result: clone(result),
@@ -216,6 +259,62 @@ export class ExtractionSession {
     }
   }
 
+  // Lavage d'un lot de gravier entier (GRM-GAME-03A). Ne touche pas la
+  // géologie : aucun checkpoint V2, seul le registre de lots est restauré en
+  // cas d'échec. Sérialisé avec les autres opérations de la session.
+  wash(command = {}) {
+    return this._enqueue(() => this._washNow(command));
+  }
+
+  async _washNow({ commandId, lotId } = {}) {
+    if (typeof commandId !== "string" || commandId.trim().length === 0) {
+      throw new GameError("INVALID_COMMAND_ID", "identifiant de commande invalide");
+    }
+    const request = normalizeWashRequest({ lotId, recipeId: DEFAULT_WASH_RECIPE });
+    const existing = this.commands.get(commandId);
+    if (existing) {
+      if (requestKey(existing.type, existing.request) !== requestKey("wash", request)) {
+        throw new GameError("IDEMPOTENCY_CONFLICT", "identifiant de commande réutilisé");
+      }
+      return clone(existing.result);
+    }
+    const lotsBefore = this.lotLedger.snapshot();
+    try {
+      const washed = this.lotLedger.washLot({ id: request.lotId, recipeId: request.recipeId });
+      const result = {
+        status: "washed",
+        commandId,
+        lotId: washed.lotId,
+        recipeId: washed.recipeId,
+        recoveredGrams: washed.recovered.goldFine + washed.recovered.goldCoarse,
+      };
+      assertNoPublicGold(result);
+      const commands = new Map(this.commands);
+      commands.set(commandId, {
+        type: "wash",
+        request: clone(request),
+        recovered: clone(washed.recovered),
+        goldLotId: washed.goldLotId,
+        result: clone(result),
+      });
+      const validation = this._validate(commands);
+      if (!validation.ok) {
+        throw new GameError("INVALID_SESSION", "état global incohérent", validation.issues);
+      }
+      this.commands = commands;
+      return clone(result);
+    } catch (error) {
+      try {
+        this.lotLedger = GameLotLedger.fromSnapshot(lotsBefore);
+      } catch (rollbackError) {
+        throw new GameError("ROLLBACK_FAILED", "rollback du lavage impossible", {
+          cause: rollbackError.message,
+        });
+      }
+      throw error;
+    }
+  }
+
   getCommandResult(commandId) {
     const record = this.commands.get(commandId);
     return record ? clone(record.result) : null;
@@ -227,6 +326,10 @@ export class ExtractionSession {
 
   getPublicLots() {
     return this.lotLedger.getPublicLots();
+  }
+
+  getPublicStocks() {
+    return this.lotLedger.getPublicStocks();
   }
 
   getPublicInventory() {
@@ -250,19 +353,14 @@ export class ExtractionSession {
       seed: this.seed,
       checkpoint: bytesToBase64(checkpoint),
       lots: this.lotLedger.snapshot(),
-      commands: Array.from(this.commands, ([commandId, record]) => ({
-        commandId,
-        request: clone(record.request),
-        metrics: clone(record.metrics),
-        result: clone(record.result),
-      })),
+      commands: Array.from(this.commands, ([commandId, record]) => recordSnapshot(commandId, record)),
     };
   }
 
   static async fromSnapshot(snapshot) {
     if (!snapshot || typeof snapshot !== "object" ||
         snapshot.format !== GAME_EXTRACTION_SNAPSHOT_FORMAT ||
-        snapshot.version !== GAME_EXTRACTION_SNAPSHOT_VERSION ||
+        !GAME_EXTRACTION_SNAPSHOT_READABLE_VERSIONS.includes(snapshot.version) ||
         !Array.isArray(snapshot.commands)) {
       throw new GameError("INVALID_SNAPSHOT", "snapshot de session invalide");
     }
@@ -291,18 +389,35 @@ export class ExtractionSession {
           commands.has(commandId)) {
         throw new GameError("INVALID_SNAPSHOT", "identifiant enregistré invalide/dupliqué");
       }
-      const request = normalizeRequest(record.request, context);
-      const metrics = normalizeMaterial(STOCK.GRAVEL, record.metrics);
+      // Version 1 : extractions seules, sans champ `type`.
+      const type = snapshot.version === 1 ? (record.type === undefined ? "extract" : null) : record.type;
+      if (!COMMAND_TYPES.has(type)) {
+        throw new GameError("INVALID_SNAPSHOT", "type de commande enregistré invalide");
+      }
       assertNoPublicGold(record.result);
       if (!record.result || typeof record.result !== "object" ||
-          typeof record.result.lotId !== "string" || !lotLedger.getPublicLot(record.result.lotId)) {
+          typeof record.result.lotId !== "string" || !lotLedger._internalLot(record.result.lotId)) {
         throw new GameError("INVALID_SNAPSHOT", "résultat enregistré incohérent");
       }
-      commands.set(commandId, {
-        request,
-        metrics,
-        result: clone(record.result),
-      });
+      if (type === "extract") {
+        commands.set(commandId, {
+          type,
+          request: normalizeRequest(record.request, context),
+          metrics: normalizeMaterial(STOCK.GRAVEL, record.metrics),
+          result: clone(record.result),
+        });
+      } else {
+        if (record.goldLotId !== null && typeof record.goldLotId !== "string") {
+          throw new GameError("INVALID_SNAPSHOT", "lot d'or enregistré invalide");
+        }
+        commands.set(commandId, {
+          type,
+          request: normalizeWashRequest(record.request),
+          recovered: normalizeRecovered(record.recovered),
+          goldLotId: record.goldLotId,
+          result: clone(record.result),
+        });
+      }
     }
     const session = Object.create(ExtractionSession.prototype);
     session.seed = seed;
@@ -350,28 +465,54 @@ export class ExtractionSession {
       issues.push({ type: "lots", code: error.code, message: error.message });
     }
     const sample = this.context.state.geology.budgets.sample;
-    if (sample.count !== commands.size) {
-      issues.push({ type: "commandCount", value: sample.count, expected: commands.size });
-    }
+    let extractionCount = 0;
     const commandUnits = emptyUnits();
+    const washedLots = new Set();
+    const goldLots = new Set();
     for (const [commandId, record] of commands) {
       if (typeof commandId !== "string" || commandId.trim().length === 0) {
         issues.push({ type: "commandId" });
       }
       try {
-        const request = normalizeRequest(record.request, this.context);
-        if (requestKey(request) !== requestKey(record.request)) issues.push({ type: "request", commandId });
-        const metrics = normalizeMaterial(STOCK.GRAVEL, record.metrics);
-        const units = materialUnits(metrics);
-        for (const metric of MATERIAL_METRICS) commandUnits[metric] += units[metric];
         assertNoPublicGold(record.result);
         if (!record.result || typeof record.result !== "object" ||
-            typeof record.result.lotId !== "string" ||
-            !this.lotLedger.getPublicLot(record.result.lotId)) {
+            typeof record.result.lotId !== "string") {
           issues.push({ type: "commandResult", commandId });
+          continue;
+        }
+        if (record.type === "extract") {
+          extractionCount++;
+          const request = normalizeRequest(record.request, this.context);
+          if (requestKey("extract", request) !== requestKey("extract", record.request)) {
+            issues.push({ type: "request", commandId });
+          }
+          const metrics = normalizeMaterial(STOCK.GRAVEL, record.metrics);
+          const units = materialUnits(metrics);
+          for (const metric of MATERIAL_METRICS) commandUnits[metric] += units[metric];
+          const lot = this.lotLedger._internalLot(record.result.lotId);
+          if (!lot || lot.location === STOCK.RECOVERED_GOLD) {
+            issues.push({ type: "commandResult", commandId });
+          }
+        } else if (record.type === "wash") {
+          issues.push(...this._washRecordIssues(commandId, record, washedLots, goldLots));
+        } else {
+          issues.push({ type: "commandType", commandId });
         }
       } catch (error) {
         issues.push({ type: "command", commandId, code: error.code, message: error.message });
+      }
+    }
+    if (sample.count !== extractionCount) {
+      issues.push({ type: "commandCount", value: sample.count, expected: extractionCount });
+    }
+    // Complétude : tout lot de résidus provient d'un lavage enregistré, et tout
+    // lot d'or est référencé par exactement une commande de lavage.
+    for (const lot of this.lotLedger._internalLots()) {
+      if (lot.location === STOCK.TAILINGS && !washedLots.has(lot.id)) {
+        issues.push({ type: "unrecordedWash", lotId: lot.id });
+      }
+      if (lot.location === STOCK.RECOVERED_GOLD && !goldLots.has(lot.id)) {
+        issues.push({ type: "unrecordedGold", lotId: lot.id });
       }
     }
     const lotExact = this.lotLedger.totalsExact().total;
@@ -385,6 +526,45 @@ export class ExtractionSession {
       }
     }
     return { ok: issues.length === 0, issues };
+  }
+
+  _washRecordIssues(commandId, record, washedLots, goldLots) {
+    const issues = [];
+    const request = normalizeWashRequest(record.request);
+    if (requestKey("wash", request) !== requestKey("wash", record.request)) {
+      issues.push({ type: "request", commandId });
+    }
+    const recovered = normalizeRecovered(record.recovered);
+    const recipe = WASH_RECIPES[request.recipeId];
+    const lot = this.lotLedger._internalLot(request.lotId);
+    if (!lot || lot.location !== recipe.output || lot.provenance.treatment !== recipe.id) {
+      issues.push({ type: "washLot", commandId });
+    }
+    if (washedLots.has(request.lotId)) issues.push({ type: "duplicateWash", commandId });
+    washedLots.add(request.lotId);
+    const hasGold = recovered.goldFine > 0 || recovered.goldCoarse > 0;
+    if (hasGold) {
+      const gold = typeof record.goldLotId === "string" ?
+        this.lotLedger._internalLot(record.goldLotId) : null;
+      if (!gold || gold.location !== STOCK.RECOVERED_GOLD ||
+          gold.provenance.parentLotId !== request.lotId ||
+          gold.metrics.goldFine !== recovered.goldFine ||
+          gold.metrics.goldCoarse !== recovered.goldCoarse) {
+        issues.push({ type: "washGold", commandId });
+      } else {
+        if (goldLots.has(record.goldLotId)) issues.push({ type: "duplicateGold", commandId });
+        goldLots.add(record.goldLotId);
+      }
+    } else if (record.goldLotId !== null) {
+      issues.push({ type: "washGold", commandId });
+    }
+    const result = record.result;
+    if (result.status !== "washed" || result.commandId !== commandId ||
+        result.lotId !== request.lotId || result.recipeId !== request.recipeId ||
+        result.recoveredGrams !== recovered.goldFine + recovered.goldCoarse) {
+      issues.push({ type: "commandResult", commandId });
+    }
+    return issues;
   }
 
   _validateContext() {

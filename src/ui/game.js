@@ -78,6 +78,7 @@ function setBusy(busy) {
   saveButton.disabled = busy || !state.session;
   loadButton.disabled = busy;
   extractButton.disabled = busy || !state.selected;
+  for (const button of lotsEl.querySelectorAll("button[data-wash]")) button.disabled = busy;
 }
 
 function commandId() {
@@ -152,19 +153,41 @@ function updateInventory() {
     return;
   }
   const totals = state.session.getPublicInventory();
+  const stocks = state.session.getPublicStocks();
   inventoryEl.innerHTML =
-    `<div><span>Gravier extrait</span><b>${formatVolume(totals.bulkVolume)}</b></div>` +
-    `<div><span>Volume solide</span><b>${formatVolume(totals.solidVolume)}</b></div>` +
-    `<div><span>Masse matérielle</span><b>${formatMass(totals.mass * 1000)}</b></div>`;
+    `<div><span>Gravier à laver</span><b>${formatVolume(stocks.physical.gravel.bulkVolume)}</b></div>` +
+    `<div><span>Résidus de lavage</span><b>${formatVolume(stocks.physical.tailings.bulkVolume)}</b></div>` +
+    `<div><span>Masse matérielle totale</span><b>${formatMass(totals.mass * 1000)}</b></div>` +
+    `<div><span>Or récupéré</span><b>${formatMass(stocks.recoveredGoldGrams)}</b></div>`;
   const lots = state.session.getPublicLots();
   if (!lots.length) {
     lotsEl.textContent = "Aucun lot extrait.";
     return;
   }
   const last = lots.slice(-5).reverse();
-  lotsEl.innerHTML = last.map((lot) =>
-    `<div class="lot"><b>${lot.id}</b><span>Cellule ${lot.provenance.cell} · ${displayVolume(lot.bulkVolume)}</span></div>`
-  ).join("");
+  lotsEl.innerHTML = last.map((lot) => {
+    const action = lot.location === "gravel"
+      ? `<button type="button" data-wash="${lot.id}"${state.busy ? " disabled" : ""}>Laver</button>`
+      : `<span class="lot-state">${lot.location === "tailings" ? "Lavé" : ""}</span>`;
+    return `<div class="lot"><b>${lot.id}</b><span>Cellule ${lot.provenance.cell} · ${displayVolume(lot.bulkVolume)}</span>${action}</div>`;
+  }).join("");
+}
+
+async function washLot(lotId) {
+  if (state.busy || !state.session || !lotId) return;
+  setBusy(true);
+  setStatus(`Lavage du lot ${lotId}…`);
+  try {
+    const result = await state.session.wash({ commandId: commandId(), lotId });
+    updateInventory();
+    updateDiagnostics();
+    logDiagnostic("wash", { lotId: result.lotId });
+    setStatus(`Lot ${result.lotId} lavé — ${formatMass(result.recoveredGrams)} d'or récupéré.`);
+  } catch (error) {
+    setStatus(`Lavage refusé : ${error.message}`, true);
+  } finally {
+    setBusy(false);
+  }
 }
 
 function rebuildMap({ recenter = false } = {}) {
@@ -348,6 +371,10 @@ seedInput.addEventListener("keydown", (event) => {
   if (event.key === "Enter") generateButton.click();
 });
 extractButton.addEventListener("click", extract);
+lotsEl.addEventListener("click", (event) => {
+  const button = event.target.closest?.("button[data-wash]");
+  if (button) washLot(button.dataset.wash);
+});
 saveButton.addEventListener("click", saveGame);
 loadButton.addEventListener("click", () => {
   if (globalThis.GoldRushAndroid?.loadSnapshot) {

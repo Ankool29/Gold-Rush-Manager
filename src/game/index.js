@@ -6,6 +6,9 @@ export {
   PHYSICAL_STOCK_LOCATIONS,
   GOLD_STOCK_LOCATIONS,
   TRANSFER_ROUTES,
+  LOT_LOCATIONS,
+  WASH_RECIPES,
+  DEFAULT_WASH_RECIPE,
   FUTURE_COMMANDS,
   GAME_LEDGER_SNAPSHOT_VERSION,
   GAME_LOT_SNAPSHOT_FORMAT,
@@ -16,7 +19,7 @@ export {
   GAME_SNAPSHOT_VERSION,
 } from "./constants.js";
 export { GameError } from "./errors.js";
-export { GameLedger } from "./ledger.js";
+export { GameLedger, splitExact } from "./ledger.js";
 export { GameLotLedger } from "./lots.js";
 export { ExtractionSession } from "./extractionSession.js";
 export { GameSession } from "./session.js";

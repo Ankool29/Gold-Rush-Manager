@@ -1,10 +1,14 @@
 import {
   MATERIAL_METRICS,
   PHYSICAL_STOCK_LOCATIONS,
+  LOT_LOCATIONS,
+  STOCK,
   STOCK_LOCATIONS,
   TRANSFER_ROUTES,
+  WASH_RECIPES,
   GAME_LOT_SNAPSHOT_FORMAT,
   GAME_LOT_SNAPSHOT_VERSION,
+  GAME_LOT_SNAPSHOT_READABLE_VERSIONS,
 } from "./constants.js";
 import { GameError } from "./errors.js";
 import {
@@ -13,9 +17,13 @@ import {
   isProportionalPart,
   isExactPart,
   normalizeMaterial,
+  normalizeGoldProduct,
+  splitExact,
 } from "./ledger.js";
 
 const PHYSICAL_SET = new Set(PHYSICAL_STOCK_LOCATIONS);
+const LOT_SET = new Set(LOT_LOCATIONS);
+const WASH_OUTPUTS = new Set(Object.values(WASH_RECIPES).map((recipe) => recipe.output));
 const FORBIDDEN_PROVENANCE_KEYS = new Set(["goldFine", "goldCoarse", "metrics"]);
 
 function clone(value) {
@@ -37,7 +45,7 @@ function addUnits(target, metrics) {
 
 function lotUnits(lots) {
   const byLocation = Object.fromEntries(
-    PHYSICAL_STOCK_LOCATIONS.map((location) => [location, emptyUnits()])
+    LOT_LOCATIONS.map((location) => [location, emptyUnits()])
   );
   const total = emptyUnits();
   for (const lot of lots.values()) {
@@ -120,6 +128,19 @@ function normalizeProvenance(provenance) {
   }
 }
 
+function recipeFor(recipeId) {
+  if (typeof recipeId !== "string" || !Object.hasOwn(WASH_RECIPES, recipeId)) {
+    throw new GameError("UNKNOWN_RECIPE", `recette inconnue: ${recipeId}`);
+  }
+  return WASH_RECIPES[recipeId];
+}
+
+function normalizeLotMetrics(location, metrics) {
+  if (PHYSICAL_SET.has(location)) return normalizeMaterial(location, metrics);
+  if (location === STOCK.RECOVERED_GOLD) return normalizeGoldProduct(location, metrics);
+  throw new GameError("UNKNOWN_STOCK", `stock de lot invalide: ${location}`);
+}
+
 function normalizeLot(input, { allowMissingId = false } = {}) {
   if (!input || typeof input !== "object" || Array.isArray(input)) {
     throw new GameError("INVALID_LOT", "lot invalide");
@@ -127,10 +148,10 @@ function normalizeLot(input, { allowMissingId = false } = {}) {
   let id = null;
   if (input.id != null) id = validateId(input.id);
   else if (!allowMissingId) throw new GameError("INVALID_LOT_ID", "identifiant requis");
-  if (!PHYSICAL_SET.has(input.location)) {
+  if (!LOT_SET.has(input.location)) {
     throw new GameError("UNKNOWN_STOCK", `stock de lot invalide: ${input.location}`);
   }
-  const metrics = normalizeMaterial(input.location, input.metrics);
+  const metrics = normalizeLotMetrics(input.location, input.metrics);
   const provenance = normalizeProvenance(input.provenance);
   return { id, location: input.location, metrics, provenance };
 }
@@ -175,7 +196,7 @@ export class GameLotLedger {
   static fromSnapshot(snapshot) {
     if (!snapshot || typeof snapshot !== "object" ||
         snapshot.format !== GAME_LOT_SNAPSHOT_FORMAT ||
-        snapshot.version !== GAME_LOT_SNAPSHOT_VERSION ||
+        !GAME_LOT_SNAPSHOT_READABLE_VERSIONS.includes(snapshot.version) ||
         !Number.isSafeInteger(snapshot.nextLotId) || snapshot.nextLotId < 1 ||
         !Array.isArray(snapshot.lots)) {
       throw new GameError("INVALID_SNAPSHOT", "snapshot de lots invalide");
@@ -248,17 +269,46 @@ export class GameLotLedger {
     return { ...this.initialUnits };
   }
 
+  // Vues publiques : uniquement les lots de matériau. Les lots d'or récupéré
+  // ne sont exposés que par leur total (getPublicStocks), sans séparation
+  // fin/grossier (D-18 amendée).
   getPublicLot(id) {
     const lot = this.lots.get(id);
-    return lot ? publicLot(lot) : null;
+    return lot && PHYSICAL_SET.has(lot.location) ? publicLot(lot) : null;
   }
 
   getPublicLots() {
-    return Array.from(this.lots.values(), publicLot);
+    return Array.from(this.lots.values())
+      .filter((lot) => PHYSICAL_SET.has(lot.location))
+      .map(publicLot);
+  }
+
+  getPublicStocks() {
+    const stocks = this.ledger.stocks;
+    const physical = Object.fromEntries(PHYSICAL_STOCK_LOCATIONS.map((location) => [location, {
+      bulkVolume: stocks[location].bulkVolume,
+      solidVolume: stocks[location].solidVolume,
+      mass: stocks[location].mass,
+    }]));
+    const gold = stocks[STOCK.RECOVERED_GOLD];
+    return { physical, recoveredGoldGrams: gold.goldFine + gold.goldCoarse };
+  }
+
+  // Accès internes (session, sauvegarde) : contiennent l'or, jamais publics.
+  _internalLot(id) {
+    const lot = this.lots.get(id);
+    return lot ? clone(lot) : null;
+  }
+
+  _internalLots() {
+    return Array.from(this.lots.values(), clone);
   }
 
   registerLot(input = {}) {
     const normalized = normalizeLot(input, { allowMissingId: true });
+    if (!PHYSICAL_SET.has(normalized.location)) {
+      throw new GameError("UNKNOWN_STOCK", `entrée physique requise: ${normalized.location}`);
+    }
     const nextLotIdBefore = this.nextLotId;
     const id = normalized.id ?? this._allocateId();
     if (this.lots.has(id)) throw new GameError("DUPLICATE_LOT_ID", `lot dupliqué: ${id}`);
@@ -282,6 +332,9 @@ export class GameLotLedger {
     validateId(id);
     const lot = this.lots.get(id);
     if (!lot) throw new GameError("UNKNOWN_LOT", `lot inconnu: ${id}`);
+    if (!PHYSICAL_SET.has(lot.location)) {
+      throw new GameError("UNSUPPORTED_TRANSFER", "transport physique uniquement");
+    }
     if (!PHYSICAL_SET.has(to)) throw new GameError("UNKNOWN_STOCK", `stock destination invalide: ${to}`);
     if (lot.location === to) throw new GameError("SAME_STOCK", "source et destination identiques");
     if (!TRANSFER_ROUTES.some(([from, destination]) => from === lot.location && destination === to)) {
@@ -333,6 +386,89 @@ export class GameLotLedger {
       from: lot.location,
       to,
       split: true,
+    };
+  }
+
+  // Lavage d'un lot entier (GRM-GAME-03A). Le lot conserve son identifiant et
+  // devient un lot de résidus : volumes et masse inchangés (l'or n'est pas
+  // compté dans la masse, D-15.1), or non récupéré conservé dans les résidus.
+  // L'or récupéré forme un lot distinct, créé seulement s'il est positif.
+  // Retour interne (contient l'or) : la session construit le résultat public.
+  washLot({ id, recipeId, goldLotId = null } = {}) {
+    validateId(id);
+    const recipe = recipeFor(recipeId);
+    const lot = this.lots.get(id);
+    if (!lot) throw new GameError("UNKNOWN_LOT", `lot inconnu: ${id}`);
+    if (lot.location === recipe.output) {
+      throw new GameError("LOT_ALREADY_WASHED", `lot déjà lavé: ${id}`);
+    }
+    if (lot.location !== recipe.input) {
+      throw new GameError("INVALID_WASH_SOURCE", `lavage impossible depuis ${lot.location}`);
+    }
+    const fine = splitExact(lot.metrics.goldFine, recipe.recovery.goldFine);
+    const coarse = splitExact(lot.metrics.goldCoarse, recipe.recovery.goldCoarse);
+    const tailings = {
+      bulkVolume: lot.metrics.bulkVolume,
+      solidVolume: lot.metrics.solidVolume,
+      mass: lot.metrics.mass,
+      goldFine: fine.residue,
+      goldCoarse: coarse.residue,
+    };
+    const recovered = {
+      bulkVolume: 0,
+      solidVolume: 0,
+      mass: 0,
+      goldFine: fine.recovered,
+      goldCoarse: coarse.recovered,
+    };
+    const inputUnits = materialUnits(lot.metrics);
+    const tailingsUnits = materialUnits(tailings);
+    const recoveredUnits = materialUnits(recovered);
+    for (const metric of MATERIAL_METRICS) {
+      if (tailingsUnits[metric] + recoveredUnits[metric] !== inputUnits[metric]) {
+        throw new GameError("NON_EXACT_PROCESS", `lavage non conservatif: ${metric}`);
+      }
+    }
+    const hasGold = recoveredUnits.goldFine + recoveredUnits.goldCoarse > 0n;
+    const nextLotIdBefore = this.nextLotId;
+    let goldId = null;
+    if (hasGold) {
+      if (goldLotId == null) goldId = this._allocateId();
+      else {
+        goldId = validateId(goldLotId);
+        if (this.lots.has(goldId)) {
+          throw new GameError("DUPLICATE_LOT_ID", `lot dupliqué: ${goldId}`);
+        }
+      }
+    }
+    const candidateLots = new Map(this.lots);
+    candidateLots.set(id, {
+      ...lot,
+      location: recipe.output,
+      metrics: tailings,
+      provenance: { ...clone(lot.provenance), treatment: recipe.id },
+    });
+    if (hasGold) {
+      candidateLots.set(goldId, {
+        id: goldId,
+        location: STOCK.RECOVERED_GOLD,
+        metrics: recovered,
+        provenance: { ...clone(lot.provenance), parentLotId: id, treatment: recipe.id },
+      });
+    }
+    let ledger;
+    try {
+      ledger = buildView(candidateLots);
+    } catch (error) {
+      this.nextLotId = nextLotIdBefore;
+      throw error;
+    }
+    this._commit(candidateLots, this.initialUnits, ledger);
+    return {
+      lotId: id,
+      goldLotId: goldId,
+      recipeId: recipe.id,
+      recovered: { goldFine: recovered.goldFine, goldCoarse: recovered.goldCoarse },
     };
   }
 
@@ -389,12 +525,13 @@ export class GameLotLedger {
       seen.add(lot.id);
       try {
         validateId(lot.id);
-        normalizeMaterial(lot.location, lot.metrics);
+        normalizeLotMetrics(lot.location, lot.metrics);
         normalizeProvenance(lot.provenance);
       } catch (error) {
         issues.push({ type: "lot", id: lot.id, code: error.code, message: error.message });
       }
     }
+    issues.push(...this._treatmentIssues());
     let expected;
     try {
       expected = buildView(this.lots);
@@ -418,5 +555,30 @@ export class GameLotLedger {
     if (!result.ok) {
       throw new GameError("INVALID_LOT_LEDGER", "lot ledger invalide", result.issues);
     }
+  }
+
+  // Cohérence structurelle des produits de lavage : un lot de résidus porte
+  // une recette connue ; un lot d'or désigne un lot de résidus existant, lavé
+  // par la même recette, et chaque lot de résidus a au plus un lot d'or.
+  _treatmentIssues() {
+    const issues = [];
+    const goldParents = new Set();
+    for (const lot of this.lots.values()) {
+      if (WASH_OUTPUTS.has(lot.location) &&
+          !Object.hasOwn(WASH_RECIPES, lot.provenance?.treatment ?? "")) {
+        issues.push({ type: "treatment", id: lot.id });
+      }
+      if (lot.location !== STOCK.RECOVERED_GOLD) continue;
+      const parentId = lot.provenance?.parentLotId;
+      const parent = typeof parentId === "string" ? this.lots.get(parentId) : null;
+      if (!parent || !WASH_OUTPUTS.has(parent.location) ||
+          parent.provenance?.treatment !== lot.provenance?.treatment) {
+        issues.push({ type: "goldParent", id: lot.id });
+      } else if (goldParents.has(parentId)) {
+        issues.push({ type: "duplicateGoldParent", id: lot.id });
+      }
+      goldParents.add(parentId);
+    }
+    return issues;
   }
 }

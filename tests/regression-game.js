@@ -10,6 +10,8 @@ import {
   STOCK,
   STOCK_LOCATIONS,
   FUTURE_COMMANDS,
+  WASH_RECIPES,
+  splitExact,
 } from "../src/game/index.js";
 import { GeologyState, HydrologyState, ErosionState, SedimentationState, GoldCycleState,
   PROCESS, LITHO, createCheckpointContext } from "../src/v2/index.js";
@@ -981,6 +983,338 @@ test("ExtractionSession — une erreur n'interrompt pas la file", async () => {
 });
 
 
+
+// ---------------------------------------------------------------------------
+// GRM-GAME-03A — lavage
+// ---------------------------------------------------------------------------
+
+function sumUnits(lots) {
+  const totals = Object.fromEntries(MATERIAL_METRICS.map((metric) => [metric, 0n]));
+  for (const lot of lots) {
+    for (const metric of MATERIAL_METRICS) totals[metric] += units(lot.metrics[metric]);
+  }
+  return totals;
+}
+
+function publicSurface(session) {
+  return JSON.stringify([
+    session.getPublicLots(),
+    session.getPublicStocks(),
+    session.getPublicInventory(),
+    Array.from(session.commands.keys(), (id) => session.getCommandResult(id)),
+  ]);
+}
+
+async function washedSession(seed) {
+  const session = new ExtractionSession({ context: extractionContext(), seed });
+  const fine = await session.extract({ commandId: "e-fine", cell: 0, volume: 0.01, sampleArea: 0.1 });
+  const coarse = await session.extract({ commandId: "e-coarse", cell: 1, volume: 0.02, sampleArea: 0.2 });
+  return { session, fine, coarse };
+}
+
+test("Lavage — partage exact sans perte ni création", () => {
+  const values = [0, 5e-324, 1e-320, 2.2250738585072014e-308, 1e-300, 1e-12, 0.1, 1 / 3,
+    2, 3, 123.456, 1e6, 1.7e308, Number.MAX_VALUE];
+  const rates = [0, 1, 0.85, 0.45, 0.5, 0.999, 0.001, WASH_RECIPES["wash-v1"].recovery.goldFine,
+    WASH_RECIPES["wash-v1"].recovery.goldCoarse];
+  for (const whole of values) {
+    for (const rate of rates) {
+      const { recovered, residue } = splitExact(whole, rate);
+      assert.ok(recovered >= 0 && residue >= 0, `${whole} × ${rate}`);
+      assert.ok(recovered <= whole, `${whole} × ${rate}`);
+      assert.equal(units(recovered) + units(residue), units(whole), `${whole} × ${rate}`);
+    }
+  }
+  let residue = 1234.5678;
+  let recoveredTotal = 0n;
+  for (let index = 0; index < 1000; index++) {
+    const split = splitExact(residue, 0.45);
+    recoveredTotal += units(split.recovered);
+    residue = split.residue;
+  }
+  assert.equal(recoveredTotal + units(residue), units(1234.5678));
+  for (const [whole, rate] of [[-1, 0.5], [Number.NaN, 0.5], [Infinity, 0.5], [1, -0.1], [1, 1.5], [1, Number.NaN]]) {
+    expectError("INVALID_SPLIT", () => splitExact(whole, rate));
+  }
+});
+
+test("GameLotLedger — lavage d'un lot entier conservatif", () => {
+  const ledger = new GameLotLedger();
+  const provenance = { cell: 4, stratum: 2, eventId: 7, period: 0 };
+  ledger.registerLot(makeLot("A", {
+    values: { bulkVolume: 2, solidVolume: 1.5, mass: 3975, goldFine: 10, goldCoarse: 20 },
+    provenance,
+  }));
+  const before = ledger._internalLot("A");
+  const entries = ledger.initialTotalsExact();
+  const result = ledger.washLot({ id: "A", recipeId: "wash-v1" });
+  assert.equal(result.lotId, "A");
+  assert.equal(typeof result.goldLotId, "string");
+  const tailings = ledger._internalLot("A");
+  const gold = ledger._internalLot(result.goldLotId);
+  assert.equal(tailings.location, STOCK.TAILINGS);
+  assert.equal(gold.location, STOCK.RECOVERED_GOLD);
+  for (const metric of ["bulkVolume", "solidVolume", "mass"]) {
+    assert.equal(tailings.metrics[metric], before.metrics[metric]);
+    assert.equal(gold.metrics[metric], 0);
+  }
+  for (const metric of MATERIAL_METRICS) {
+    assert.equal(units(tailings.metrics[metric]) + units(gold.metrics[metric]),
+      units(before.metrics[metric]), metric);
+  }
+  assert.deepEqual(gold.metrics.goldFine, splitExact(10, 0.45).recovered);
+  assert.deepEqual(gold.metrics.goldCoarse, splitExact(20, 0.85).recovered);
+  assert.deepEqual(ledger.initialTotalsExact(), entries);
+  assert.deepEqual(ledger.totalsExact().total, entries);
+  assert.deepEqual(gold.provenance, { ...provenance, parentLotId: "A", treatment: "wash-v1" });
+  assert.deepEqual(tailings.provenance, { ...provenance, treatment: "wash-v1" });
+  assert.ok(ledger.validate().ok, JSON.stringify(ledger.validate().issues));
+  assert.deepEqual(ledger.getPublicLots().map((lot) => lot.id), ["A"]);
+  assert.equal(ledger.getPublicLot(result.goldLotId), null);
+  assertNoPublicGold(ledger.getPublicLots());
+  assert.equal(ledger.getPublicStocks().recoveredGoldGrams,
+    gold.metrics.goldFine + gold.metrics.goldCoarse);
+  const snapshot = JSON.parse(JSON.stringify(ledger.snapshot()));
+  assert.equal(snapshot.version, 2);
+  assert.deepEqual(GameLotLedger.fromSnapshot(snapshot).snapshot(), snapshot);
+  const frozen = ledger.snapshot();
+  expectError("LOT_ALREADY_WASHED", () => ledger.washLot({ id: "A", recipeId: "wash-v1" }));
+  expectError("INVALID_WASH_SOURCE", () => ledger.washLot({ id: result.goldLotId, recipeId: "wash-v1" }));
+  expectError("UNKNOWN_LOT", () => ledger.washLot({ id: "Z", recipeId: "wash-v1" }));
+  expectError("UNKNOWN_RECIPE", () => ledger.washLot({ id: "A", recipeId: "wash-v9" }));
+  expectError("UNSUPPORTED_TRANSFER", () => ledger.transferLot({ id: result.goldLotId, to: STOCK.TRANSIT }));
+  expectError("UNKNOWN_STOCK", () => ledger.registerLot({ location: STOCK.RECOVERED_GOLD,
+    metrics: metrics({ goldFine: 1 }), provenance: { cell: 0, stratum: 0 } }));
+  assert.deepEqual(ledger.snapshot(), frozen);
+});
+
+test("GameLotLedger — lavage d'un lot sans or", () => {
+  const ledger = new GameLotLedger();
+  ledger.registerLot(makeLot("B", { values: { bulkVolume: 1, solidVolume: 0.7, mass: 1855 } }));
+  const result = ledger.washLot({ id: "B", recipeId: "wash-v1" });
+  assert.equal(result.goldLotId, null);
+  assert.deepEqual(result.recovered, { goldFine: 0, goldCoarse: 0 });
+  assert.equal(ledger.snapshot().lots.length, 1);
+  assert.equal(ledger._internalLot("B").location, STOCK.TAILINGS);
+  assert.equal(ledger.getPublicStocks().recoveredGoldGrams, 0);
+  assert.ok(ledger.validate().ok, JSON.stringify(ledger.validate().issues));
+});
+
+test("GameLotLedger — produits de lavage altérés refusés", () => {
+  const ledger = new GameLotLedger();
+  ledger.registerLot(makeLot("A", { values: { bulkVolume: 1, solidVolume: 0.7, mass: 1855, goldFine: 4, goldCoarse: 6 } }));
+  ledger.registerLot(makeLot("B", { values: { bulkVolume: 1, solidVolume: 0.7, mass: 1855, goldFine: 1, goldCoarse: 1 } }));
+  const washed = ledger.washLot({ id: "A", recipeId: "wash-v1" });
+  const base = JSON.parse(JSON.stringify(ledger.snapshot()));
+  const tamper = (edit) => {
+    const copy = JSON.parse(JSON.stringify(base));
+    edit(copy);
+    return copy;
+  };
+  const goldIndex = base.lots.findIndex((lot) => lot.id === washed.goldLotId);
+  const tailIndex = base.lots.findIndex((lot) => lot.id === "A");
+  const cases = [
+    tamper((copy) => { copy.lots.splice(goldIndex, 1); }),
+    tamper((copy) => { copy.lots[goldIndex].provenance.parentLotId = "B"; }),
+    tamper((copy) => { delete copy.lots[tailIndex].provenance.treatment; }),
+    tamper((copy) => { copy.lots[goldIndex].metrics.mass = 1; }),
+    tamper((copy) => { copy.lots[tailIndex].metrics.goldFine += 1; }),
+  ];
+  for (const snapshot of cases) {
+    assert.throws(() => GameLotLedger.fromSnapshot(snapshot), (error) => error instanceof GameError);
+  }
+  assert.deepEqual(GameLotLedger.fromSnapshot(base).snapshot(), base);
+});
+
+test("ExtractionSession — lavage réel, conservation et résultat public", async () => {
+  const { session, fine, coarse } = await washedSession("wash-01");
+  const entries = session.lotLedger.initialTotalsExact();
+  const washFine = await session.wash({ commandId: "w-fine", lotId: fine.lotId });
+  const washCoarse = await session.wash({ commandId: "w-coarse", lotId: coarse.lotId });
+  for (const result of [washFine, washCoarse]) {
+    assert.deepEqual(Object.keys(result), ["status", "commandId", "lotId", "recipeId", "recoveredGrams"]);
+    assert.equal(result.status, "washed");
+    assert.equal(result.recipeId, "wash-v1");
+    assert.ok(result.recoveredGrams > 0);
+    assertNoPublicGold(result);
+  }
+  assert.equal(washFine.lotId, fine.lotId);
+  const lots = session.lotLedger._internalLots();
+  assert.deepEqual(sumUnits(lots), entries);
+  assert.deepEqual(session.lotLedger.initialTotalsExact(), entries);
+  assert.equal(lots.filter((lot) => lot.location === STOCK.TAILINGS).length, 2);
+  assert.equal(lots.filter((lot) => lot.location === STOCK.RECOVERED_GOLD).length, 2);
+  assert.equal(session.context.state.geology.budgets.sample.count, 2);
+  assert.equal(session.commands.size, 4);
+  const stocks = session.getPublicStocks();
+  assert.equal(stocks.physical.gravel.bulkVolume, 0);
+  assert.equal(stocks.physical.tailings.bulkVolume, fine.volume + coarse.volume);
+  assert.equal(stocks.recoveredGoldGrams, washFine.recoveredGrams + washCoarse.recoveredGrams);
+  const fineLot = session.commands.get("e-fine").metrics;
+  assert.equal(washFine.recoveredGrams, splitExact(fineLot.goldFine, 0.45).recovered);
+  const coarseLot = session.commands.get("e-coarse").metrics;
+  assert.equal(washCoarse.recoveredGrams, splitExact(coarseLot.goldCoarse, 0.85).recovered);
+  assert.ok(session.validate().ok, JSON.stringify(session.validate().issues));
+  const next = await session.extract({ commandId: "e-next", cell: 0, volume: 0.01, sampleArea: 0.1 });
+  assert.equal(next.status, "extracted");
+  assert.equal(session.context.state.geology.budgets.sample.count, 3);
+  assert.ok(session.validate().ok, JSON.stringify(session.validate().issues));
+});
+
+test("ExtractionSession — idempotence et refus du lavage", async () => {
+  const { session, fine, coarse } = await washedSession("wash-02");
+  const first = await session.wash({ commandId: "w1", lotId: fine.lotId });
+  const before = await session.snapshot();
+  assert.deepEqual(await session.wash({ commandId: "w1", lotId: fine.lotId }), first);
+  assert.deepEqual(await session.snapshot(), before);
+  const refusals = [
+    ["IDEMPOTENCY_CONFLICT", { commandId: "w1", lotId: coarse.lotId }],
+    ["IDEMPOTENCY_CONFLICT", { commandId: "e-fine", lotId: fine.lotId }],
+    ["LOT_ALREADY_WASHED", { commandId: "w2", lotId: fine.lotId }],
+    ["UNKNOWN_LOT", { commandId: "w3", lotId: "lot-404" }],
+    ["INVALID_WASH", { commandId: "w4", lotId: "" }],
+    ["INVALID_COMMAND_ID", { commandId: "", lotId: coarse.lotId }],
+  ];
+  for (const [code, command] of refusals) {
+    await assert.rejects(() => session.wash(command),
+      (error) => error instanceof GameError && error.code === code, code);
+    assert.deepEqual(await session.snapshot(), before);
+  }
+  await assert.rejects(() => session.extract({ commandId: "w1", cell: 0, volume: 0.01, sampleArea: 0.1 }),
+    (error) => error instanceof GameError && error.code === "IDEMPOTENCY_CONFLICT");
+  assert.deepEqual(await session.snapshot(), before);
+});
+
+test("ExtractionSession — rollback du lavage", async () => {
+  const { session, fine } = await washedSession("wash-03");
+  const before = await session.snapshot();
+  const original = session.lotLedger.washLot.bind(session.lotLedger);
+  session.lotLedger.washLot = (args) => {
+    original(args);
+    throw new Error("wash injected");
+  };
+  await assert.rejects(() => session.wash({ commandId: "w1", lotId: fine.lotId }), /wash injected/);
+  assert.deepEqual(await session.snapshot(), before);
+  const validate = session._validate.bind(session);
+  session._validate = () => ({ ok: false, issues: [{ type: "injected" }] });
+  await assert.rejects(() => session.wash({ commandId: "w1", lotId: fine.lotId }),
+    (error) => error instanceof GameError && error.code === "INVALID_SESSION");
+  session._validate = validate;
+  assert.deepEqual(await session.snapshot(), before);
+  assert.equal(session.commands.size, 2);
+  const retry = await session.wash({ commandId: "w1", lotId: fine.lotId });
+  assert.equal(retry.status, "washed");
+  assert.ok(session.validate().ok, JSON.stringify(session.validate().issues));
+});
+
+test("ExtractionSession — or résiduel jamais public (recherche par valeur)", async () => {
+  const { session, fine, coarse } = await washedSession("wash-04");
+  await session.wash({ commandId: "w1", lotId: fine.lotId });
+  await session.wash({ commandId: "w2", lotId: coarse.lotId });
+  const hidden = [];
+  for (const record of session.commands.values()) {
+    if (record.type === "extract") hidden.push(record.metrics.goldFine, record.metrics.goldCoarse);
+    if (record.type === "wash") hidden.push(record.recovered.goldFine, record.recovered.goldCoarse);
+  }
+  for (const lot of session.lotLedger._internalLots()) hidden.push(lot.metrics.goldFine, lot.metrics.goldCoarse);
+  const surface = publicSurface(session);
+  assert.equal(/goldFine|goldCoarse/.test(surface), false);
+  const values = [...new Set(hidden.filter((value) => value > 0))];
+  assert.ok(values.length >= 4);
+  for (const value of values) {
+    // Un lot ne contenant qu'une classe d'or a un total public égal à cette
+    // classe : seule la somme fin + grossier récupérée est publique (D-18).
+    const recoveredTotals = Array.from(session.commands.values())
+      .filter((record) => record.type === "wash")
+      .map((record) => record.recovered.goldFine + record.recovered.goldCoarse);
+    if (recoveredTotals.includes(value)) continue;
+    assert.equal(surface.includes(String(value)), false, `valeur cachée exposée: ${value}`);
+  }
+});
+
+test("ExtractionSession — sauvegarde v2 après lavage et continuation", async () => {
+  const { session, fine, coarse } = await washedSession("wash-05");
+  const washed = await session.wash({ commandId: "w1", lotId: fine.lotId });
+  const snapshot = JSON.parse(JSON.stringify(await session.snapshot()));
+  assert.equal(snapshot.version, 2);
+  assert.equal(snapshot.lots.version, 2);
+  assert.deepEqual(snapshot.commands.map((record) => record.type), ["extract", "extract", "wash"]);
+  const restored = await ExtractionSession.fromSnapshot(snapshot);
+  assert.deepEqual(await restored.snapshot(), snapshot);
+  assert.deepEqual(await restored.wash({ commandId: "w1", lotId: fine.lotId }), washed);
+  await restored.wash({ commandId: "w2", lotId: coarse.lotId });
+  await session.wash({ commandId: "w2", lotId: coarse.lotId });
+  assert.deepEqual(await restored.snapshot(), await session.snapshot());
+  const tampered = [
+    (copy) => { copy.commands.pop(); },
+    (copy) => { copy.commands[2].result.recoveredGrams += 1; },
+    (copy) => { copy.commands[2].recovered.goldFine += 1; },
+    (copy) => { copy.commands[2].goldLotId = null; },
+    (copy) => { delete copy.commands[0].type; },
+    (copy) => { copy.commands[2].type = "sell"; },
+  ];
+  for (const edit of tampered) {
+    const copy = JSON.parse(JSON.stringify(snapshot));
+    edit(copy);
+    await assert.rejects(() => ExtractionSession.fromSnapshot(copy),
+      (error) => error instanceof GameError);
+  }
+});
+
+test("ExtractionSession — sauvegarde v1 relue puis lavée", async () => {
+  const { session, fine } = await washedSession("wash-06");
+  // Format v1 tel qu'écrit avant 03A : versions 1, commandes sans `type`.
+  const v1 = JSON.parse(JSON.stringify(await session.snapshot()));
+  v1.version = 1;
+  v1.lots.version = 1;
+  for (const record of v1.commands) delete record.type;
+  const restored = await ExtractionSession.fromSnapshot(v1);
+  assert.ok(restored.validate().ok, JSON.stringify(restored.validate().issues));
+  assert.deepEqual(await restored.extract({ commandId: "e-fine", cell: 0, volume: 0.01, sampleArea: 0.1 }),
+    session.getCommandResult("e-fine"));
+  const washed = await restored.wash({ commandId: "w1", lotId: fine.lotId });
+  assert.equal(washed.status, "washed");
+  const after = await restored.snapshot();
+  assert.equal(after.version, 2);
+  assert.equal(after.lots.version, 2);
+  const withType = JSON.parse(JSON.stringify(v1));
+  withType.commands[0].type = "wash";
+  await assert.rejects(() => ExtractionSession.fromSnapshot(withType),
+    (error) => error instanceof GameError && error.code === "INVALID_SNAPSHOT");
+});
+
+test("ExtractionSession — lavage sérialisé avec extraction et sauvegarde", async () => {
+  const { session, fine, coarse } = await washedSession("wash-07");
+  const [washA, washB, extracted, snapshot] = await Promise.allSettled([
+    session.wash({ commandId: "w1", lotId: fine.lotId }),
+    session.wash({ commandId: "w2", lotId: fine.lotId }),
+    session.extract({ commandId: "e3", cell: 1, volume: 0.01, sampleArea: 0.1 }),
+    session.snapshot(),
+  ]);
+  assert.equal(washA.status, "fulfilled");
+  assert.equal(washB.status, "rejected");
+  assert.equal(washB.reason.code, "LOT_ALREADY_WASHED");
+  assert.equal(extracted.status, "fulfilled");
+  assert.equal(snapshot.status, "fulfilled");
+  assert.deepEqual(snapshot.value.commands.map((record) => record.commandId),
+    ["e-fine", "e-coarse", "w1", "e3"]);
+  const restored = await ExtractionSession.fromSnapshot(JSON.parse(JSON.stringify(snapshot.value)));
+  assert.ok(restored.validate().ok, JSON.stringify(restored.validate().issues));
+  await session.wash({ commandId: "w4", lotId: coarse.lotId });
+  assert.ok(session.validate().ok, JSON.stringify(session.validate().issues));
+  // Un lavage demandé juste après l'extraction qui crée son lot attend cette
+  // extraction ; une sauvegarde demandée avant le lavage ne le contient pas.
+  const pendingExtract = session.extract({ commandId: "e5", cell: 0, volume: 0.01, sampleArea: 0.1 });
+  const earlySnapshot = session.snapshot();
+  const pendingWash = session.wash({ commandId: "w5", lotId: "lot-6" })
+    .then((value) => ({ value }), (error) => ({ error }));
+  assert.equal((await pendingExtract).lotId, "lot-6");
+  assert.deepEqual((await earlySnapshot).commands.map((record) => record.commandId).slice(-1), ["e5"]);
+  const washed = await pendingWash;
+  assert.equal(washed.error, undefined, washed.error?.message);
+  assert.equal(washed.value.lotId, "lot-6");
+  assert.ok(session.validate().ok, JSON.stringify(session.validate().issues));
+});
 
 test("Game UI — vue publique de cellule sans or", async () => {
   const session = new ExtractionSession({ context: extractionContext(), seed: "ui-01" });
