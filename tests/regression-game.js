@@ -2163,6 +2163,34 @@ test("Annulation GEO-04A — commande refusée, monde reconstruit depuis le jour
   assert.equal(session.validate().ok, true);
 });
 
+// GRM-GEO-04B1 (D-29) — contrôle local de la colonne touchée.
+test("Validation GEO-04B1 — contrôle local après commande, complet sur demande", async () => {
+  const { session, rich } = await worldSession();
+  await session.extract({ commandId: "e1", cell: rich, volume: 8, sampleArea: 16 });
+  const geology = session.context.state.geology;
+  const local = () => session._validate(session.commands, session.economy, [rich]);
+  assert.equal(local().ok, true);
+  // Une strate vidée garde une épaisseur nulle : c'est valide.
+  assert.ok(geology.getColumn(rich).strata.some((s) => s.thickness === 0));
+  const surface = geology.surface[rich];
+  geology.surface[rich] = surface + 0.01;
+  assert.ok(local().issues.some((i) => i.type === "column" && i.reason === "surface"));
+  assert.equal(session.validate().ok, false, "validate() reste complet");
+  geology.surface[rich] = surface;
+  const top = geology.strata.top[rich];
+  const gold = geology.strata.goldFine[top];
+  geology.strata.goldFine[top] = -1;
+  assert.ok(local().issues.some((i) => i.type === "column" && i.reason === "strate"));
+  geology.strata.goldFine[top] = gold;
+  const index = geology.getColumn(rich).strata.findLast((s) => s.thickness > 0).eventId;
+  const event = geology.events.byId.get(index);
+  geology.events.byId.delete(index);
+  assert.ok(local().issues.some((i) => i.type === "column" && i.reason === "strate"));
+  geology.events.byId.set(index, event);
+  assert.equal(local().ok, true);
+  assert.equal(session.validate().ok, true);
+});
+
 let failures = 0;
 for (const { name, run } of cases) {
   try {

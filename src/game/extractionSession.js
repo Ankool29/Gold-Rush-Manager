@@ -245,6 +245,45 @@ function replayWorldCommands(context, commands) {
   }
 }
 
+// Contrôle local d'une colonne (GRM-GEO-04B1, D-29) : chaîne de strates
+// finie et cohérente, surface égale à la roche plus les épaisseurs.
+function columnIssues(context, cell) {
+  const geology = context.state.geology;
+  const issues = [];
+  if (!Number.isInteger(cell) || cell < 0 || cell >= geology.cellCount) {
+    return [{ type: "column", cell, reason: "cellule" }];
+  }
+  let column;
+  try {
+    column = geology.getColumn(cell);
+  } catch (error) {
+    return [{ type: "column", cell, reason: "chaîne", message: error.message }];
+  }
+  // Mêmes règles que le contrôle complet (`validateCheckpoint`) pour une
+  // colonne : stocks finis et >= 0 (une strate vidée garde une épaisseur
+  // nulle), porosité <= 1, chronologie croissante vers le haut, événement
+  // présent pour toute strate non vide.
+  const finiteStock = (value) => Number.isFinite(value) && value >= 0;
+  let thickness = 0;
+  let lastPeriod = -Infinity;
+  for (const stratum of column.strata) {
+    if (!finiteStock(stratum.thickness) || !finiteStock(stratum.goldFine) ||
+        !finiteStock(stratum.goldCoarse) || !finiteStock(stratum.porosity) || stratum.porosity > 1 ||
+        stratum.period < lastPeriod || stratum.period > geology.currentPeriod ||
+        (stratum.thickness > 0 && !geology.events.get(stratum.eventId))) {
+      issues.push({ type: "column", cell, reason: "strate", eventId: stratum.eventId });
+    }
+    lastPeriod = stratum.period;
+    thickness += stratum.thickness;
+  }
+  const expected = geology.bedrockTop[cell] + thickness;
+  if (!Number.isFinite(geology.surface[cell]) ||
+      Math.abs(geology.surface[cell] - expected) > 1e-6 * Math.max(1, Math.abs(expected))) {
+    issues.push({ type: "column", cell, reason: "surface" });
+  }
+  return issues;
+}
+
 export class ExtractionSession {
   constructor({ context, seed = "extraction", world = null } = {}) {
     this.seed = validateSeed(seed);
@@ -351,7 +390,7 @@ export class ExtractionSession {
         metrics: clone(metrics),
         result: clone(result),
       });
-      const validation = this._validate(commands);
+      const validation = this._validate(commands, this.economy, [request.cell]);
       if (!validation.ok) {
         throw new GameError("INVALID_SESSION", "état global incohérent", validation.issues);
       }
@@ -408,7 +447,7 @@ export class ExtractionSession {
         goldLotId: washed.goldLotId,
         result: clone(result),
       });
-      const validation = this._validate(commands);
+      const validation = this._validate(commands, this.economy, []);
       if (!validation.ok) {
         throw new GameError("INVALID_SESSION", "état global incohérent", validation.issues);
       }
@@ -484,7 +523,7 @@ export class ExtractionSession {
         sample: sample ? clone(sample) : null,
         result: clone(result),
       });
-      const validation = this._validate(commands, economy);
+      const validation = this._validate(commands, economy, [request.cell]);
       if (!validation.ok) {
         throw new GameError("INVALID_SESSION", "état global incohérent", validation.issues);
       }
@@ -754,12 +793,20 @@ export class ExtractionSession {
     }
   }
 
-  _validate(commands, economy = this.economy) {
+  // `touchedCells` (GRM-GEO-04B1, D-29) : en mode « monde », une commande ne
+  // revalide que les colonnes qu'elle a modifiées ; le contrôle structurel
+  // complet (`validateCheckpoint`, proportionnel à la carte) reste fait à la
+  // création, au chargement et sur appel de `validate()`.
+  _validate(commands, economy = this.economy, touchedCells = null) {
     const issues = [];
-    try {
-      validateCheckpoint(this.context);
-    } catch (error) {
-      issues.push({ type: "checkpoint", code: error.code, message: error.message });
+    if (this.world && touchedCells !== null) {
+      for (const cell of touchedCells) issues.push(...columnIssues(this.context, cell));
+    } else {
+      try {
+        validateCheckpoint(this.context);
+      } catch (error) {
+        issues.push({ type: "checkpoint", code: error.code, message: error.message });
+      }
     }
     try {
       const lotValidation = this.lotLedger.validate();

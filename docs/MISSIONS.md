@@ -2926,3 +2926,17 @@ erreur JavaScript.
 - Une sauvegarde v4 dépend du générateur figé et du moteur de prélèvement :
   toute évolution de l'un ou de l'autre impose une nouvelle version et un test
   de relecture des anciennes sauvegardes.
+
+## GRM-GEO-04B1 — Contrôle local après chaque commande
+
+**Branche** `work/grm-geo-04b`, depuis `work/grm-geo-04a` (`e0bd532`).
+Décision : D-29. Carte cible retenue pour GEO-04B : **carré de 1 km × 1 km**
+(250 × 250 cellules de 4 m ; le moteur ne gère que des cartes carrées).
+
+- `src/game/extractionSession.js` : `columnIssues` ; `_validate` accepte les
+  cellules touchées (extraction, prospection : la cellule ; lavage : aucune).
+- Test ajouté (`tests/regression-game.js`) : colonne corrompue (surface, or
+  négatif, événement absent) détectée localement ; strate vidée d'épaisseur
+  nulle acceptée ; `validate()` reste complet.
+- `npm run check:full` : 100/100 + 84/84 gameplay + 28/28 + 20/20 C4 + 4/4 +
+  M11A 83/83.

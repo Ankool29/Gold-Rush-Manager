@@ -551,3 +551,20 @@ les modifications du joueur, pas par une copie du monde.
   (`validateCheckpoint`) coûte 13 ms à 80 m, 237 ms à 400 m et 1,5 s à 1 km
   (PC). Elle devra devenir locale en GEO-04B, la validation complète restant
   faite au chargement et dans les tests.
+
+## D-29 — Contrôle local après chaque commande (GRM-GEO-04B1)
+
+- En mode « monde » (D-28), une commande ne revalide plus toute la structure
+  (`validateCheckpoint`, 1,5 s à 1 km sur PC) mais seulement les colonnes
+  qu'elle a modifiées (`columnIssues`, `src/game/extractionSession.js`) :
+  mêmes règles que le contrôle complet pour une colonne (stocks finis et
+  positifs ou nuls, porosité au plus 1, chronologie croissante vers le haut,
+  événement présent pour toute strate non vide) et surface égale à la roche
+  plus les épaisseurs.
+- Inchangés et toujours exécutés à chaque commande : budgets de prélèvement
+  contre journal, registre des lots exact, économie, complétude des lavages
+  (coût proportionnel au journal, pas à la carte).
+- Contrôle complet conservé : création de la session, chargement (après
+  régénération et rejeu), `validate()` explicite, et toujours en mode
+  checkpoint (contextes synthétiques).
+- Mesure (`yukon-1901`, 80 m) : 15 → 2 ms par commande.
