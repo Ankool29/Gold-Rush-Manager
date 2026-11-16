@@ -4,18 +4,21 @@
 // monde reste l'état actuel généré (voir D-26).
 import { runV2Simulation, createCheckpointContext } from "../v2/index.js";
 
-export const GAME_WORLD = Object.freeze({
-  size: 20,
-  cellMeters: 4,
-  generator: 2,
+// GRM-GEO-04B3 (D-31) : nouvelles parties sur le district de 1 km
+// (générateur 3). Les versions publiées restent régénérables pour relire les
+// sauvegardes (D-28 : générateurs figés).
+export const GAME_WORLD_VERSIONS = Object.freeze({
+  2: Object.freeze({ size: 20, cellMeters: 4, generator: 2 }),
+  3: Object.freeze({ size: 250, cellMeters: 4, generator: 3 }),
 });
+export const GAME_WORLD = GAME_WORLD_VERSIONS[3];
 
 // GRM-GEO-04A (D-28) — descripteur du monde d'une partie. Une sauvegarde le
 // conserve à la place du monde complet ; le monde est régénéré puis les
 // prélèvements du journal sont rejoués. Chaque version du générateur est
 // figée une fois publiée : l'empreinte vérifie qu'elle n'a pas dérivé.
 export const GAME_WORLD_FORMAT = "grm-world";
-export const GAME_WORLD_GENERATORS = Object.freeze([2]);
+export const GAME_WORLD_GENERATORS = Object.freeze(Object.keys(GAME_WORLD_VERSIONS).map(Number));
 
 export class GameWorldError extends Error {
   constructor(code, message, details = null) {
@@ -26,13 +29,13 @@ export class GameWorldError extends Error {
   }
 }
 
-export function describeGameWorld(seed, result) {
+export function describeGameWorld(seed, result, version = GAME_WORLD) {
   return {
     format: GAME_WORLD_FORMAT,
-    generator: GAME_WORLD.generator,
+    generator: version.generator,
     seed: String(seed),
-    size: GAME_WORLD.size,
-    cellMeters: GAME_WORLD.cellMeters,
+    size: version.size,
+    cellMeters: version.cellMeters,
     fingerprint: result.summary.fingerprint,
   };
 }
@@ -44,7 +47,8 @@ export function normalizeGameWorld(world) {
   if (!GAME_WORLD_GENERATORS.includes(world.generator)) {
     throw new GameWorldError("UNSUPPORTED_GENERATOR", `générateur ${world.generator} non pris en charge`);
   }
-  if (world.size !== GAME_WORLD.size || world.cellMeters !== GAME_WORLD.cellMeters) {
+  const version = GAME_WORLD_VERSIONS[world.generator];
+  if (world.size !== version.size || world.cellMeters !== version.cellMeters) {
     throw new GameWorldError("INVALID_WORLD", "dimensions du monde non prises en charge");
   }
   if (typeof world.seed !== "string" || world.seed.length === 0 ||
@@ -58,7 +62,7 @@ export function normalizeGameWorld(world) {
 // Régénère le monde d'origine décrit par `world` et vérifie son empreinte.
 export function regenerateGameWorld(world) {
   const descriptor = normalizeGameWorld(world);
-  const { result, context } = generateGameWorld(descriptor.seed);
+  const { result, context } = generateGameWorld(descriptor.seed, descriptor.generator);
   if (result.summary.fingerprint !== descriptor.fingerprint) {
     throw new GameWorldError("WORLD_MISMATCH", "le monde régénéré diffère du monde sauvegardé", {
       expected: descriptor.fingerprint,
@@ -68,14 +72,18 @@ export function regenerateGameWorld(world) {
   return context;
 }
 
-export function generateGameWorld(seed) {
+export function generateGameWorld(seed, generator = GAME_WORLD.generator) {
+  const version = GAME_WORLD_VERSIONS[generator];
+  if (!version) {
+    throw new GameWorldError("UNSUPPORTED_GENERATOR", `générateur ${generator} non pris en charge`);
+  }
   const result = runV2Simulation({
     seed,
-    size: GAME_WORLD.size,
-    cellMeters: GAME_WORLD.cellMeters,
+    size: version.size,
+    cellMeters: version.cellMeters,
     periods: 1,
     validateEachPeriod: false,
-    terrain: { generator: GAME_WORLD.generator },
+    terrain: { generator: version.generator },
     erosion: { baseDepth: 0, lateralFraction: 0 },
   });
   // Sans dépôt, la géologie reste à la période 0 : le checkpoint suit la
@@ -84,5 +92,5 @@ export function generateGameWorld(seed) {
     { ...result, sediment: result.erosion.sediment },
     { phase: "afterM3", period: result.erosion.currentPeriod }
   );
-  return { result, context, world: describeGameWorld(seed, result) };
+  return { result, context, world: describeGameWorld(seed, result, version) };
 }

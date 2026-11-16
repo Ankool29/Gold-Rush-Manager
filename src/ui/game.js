@@ -257,7 +257,7 @@ function rebuildMap({ recenter = false } = {}) {
 async function generate(seed) {
   if (state.busy) return;
   setBusy(true);
-  setStatus("Génération du monde V2…");
+  setStatus("Génération du district (1 km × 1 km) — quelques secondes…");
   await new Promise((resolve) => setTimeout(resolve, 20));
   const genStart = performance.now();
   try {

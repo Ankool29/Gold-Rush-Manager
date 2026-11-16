@@ -599,3 +599,22 @@ longueurs en mètres, bruit à la position réelle (D-25.1).
   3–4 %, plateaux 81–83 % ; relief 76–81 m ; pente maximale 37–49 % ;
   160–230 kg d'or, 1 800–2 700 cellules payantes ; 3,5–3,8 s de génération et
   ≈ 155 000 strates sur PC.
+
+## D-31 — Le jeu sur le district de 1 km (GRM-GEO-04B3)
+
+- Nouvelles parties : générateur 3, 250 × 250 cellules de 4 m
+  (`GAME_WORLD = GAME_WORLD_VERSIONS[3]`, `src/game/world.js`). Le générateur 2
+  (80 m) reste régénérable : les sauvegardes v4 qui le désignent se relisent.
+- Génération : les mêmes vérifications, moins souvent répétées.
+  - `src/v2/events.js` : classement des noms de champs mémorisé et parcours
+    sans allocation (règles et ordre de parcours inchangés) ;
+  - `ExtractionSession` : le constructeur ne refait plus le contrôle complet
+    juste fait par `_validateContext` sur le même contexte inchangé.
+  Génération + création de session sur PC : 7,3 → 4,1 s. Le contrôle complet
+  reste fait à la fin de la simulation, à la création du contexte et au
+  démarrage de la session.
+- Mesures sur PC (`yukon-1901`) : mémoire ≈ 46 Mio ; 2,3 ms par commande ;
+  sauvegarde 29 Kio en 1 ms ; chargement 3,9 s (régénération et rejeu).
+- Interface : carte de 250 × 250, zoom jusqu'à 256 pixels physiques par
+  cellule (inchangé), message de génération adapté. Rendu toujours en dégradé
+  d'altitude : le rendu réaliste relève de GRM-UI-04.

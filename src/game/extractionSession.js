@@ -301,7 +301,12 @@ export class ExtractionSession {
     this.lotLedger = new GameLotLedger();
     this.commands = new Map();
     this.economy = { treasury: START_TREASURY, day: START_DAY };
-    this.assertValid();
+    // `_validateContext` vient de faire le contrôle complet (GRM-GEO-04B3) :
+    // ne pas le refaire, seulement les registres de la session.
+    const validation = this._validate(this.commands, this.economy, null, true);
+    if (!validation.ok) {
+      throw new GameError("INVALID_SESSION", "session invalide", validation.issues);
+    }
   }
 
   // Les opérations asynchrones qui lisent ou remplacent l'état de la session
@@ -797,9 +802,11 @@ export class ExtractionSession {
   // revalide que les colonnes qu'elle a modifiées ; le contrôle structurel
   // complet (`validateCheckpoint`, proportionnel à la carte) reste fait à la
   // création, au chargement et sur appel de `validate()`.
-  _validate(commands, economy = this.economy, touchedCells = null) {
+  _validate(commands, economy = this.economy, touchedCells = null, checkpointChecked = false) {
     const issues = [];
-    if (this.world && touchedCells !== null) {
+    if (checkpointChecked) {
+      // Contrôle structurel complet déjà fait sur ce même contexte, inchangé.
+    } else if (this.world && touchedCells !== null) {
       for (const cell of touchedCells) issues.push(...columnIssues(this.context, cell));
     } else {
       try {

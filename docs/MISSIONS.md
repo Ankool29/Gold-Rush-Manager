@@ -2983,3 +2983,34 @@ d'affluent inversé (pente forte à la confluence).
   strates : à traiter en GEO-04B3 (génération progressive, mémoire, rendu).
 - 12–17 petites dépressions par carte, surtout sur les plateaux (cuvettes du
   relief ondulé).
+
+## GRM-GEO-04B3 — Le jeu sur le district de 1 km
+
+**Branche** `work/grm-geo-04b` (suite de GEO-04B2, `cb4730c`). Décision : D-31.
+
+### Modification
+
+- `src/game/world.js` : `GAME_WORLD_VERSIONS` (2 : 80 m, 3 : 1 km),
+  `generateGameWorld(seed, generator)`, descripteur selon la version.
+- `src/game/extractionSession.js` : contrôle complet non dupliqué à la
+  création ; `src/v2/events.js` : validation des événements accélérée, mêmes
+  règles ; `src/game/index.js` : export ; `src/ui/game.js` : message ;
+  `game.html` : cache `?v=04b3`.
+
+### Tests
+
+- Ajouté (`tests/regression-game.js`) : partie sur le district de 1 km
+  (descripteur, sondage riche et sondage de plateau stérile, extraction,
+  sauvegarde < 32 Kio relue à l'identique).
+- Adaptés : le test GEO-02C et la logique de sauvegarde GEO-04A utilisent
+  explicitement le monde de 80 m (générateur 2, toujours pris en charge).
+- `npm run check:full` : 102/102 + 85/85 gameplay + 28/28 + 20/20 C4 + 4/4 +
+  M11A 83/83. Essai jsdom (hors dépôt) : génération, sélection, sondages,
+  trésorerie, aucune erreur JavaScript.
+
+### Limites
+
+- Génération ≈ 4 s et chargement ≈ 4 s sur PC : sans doute 10–15 s sur
+  téléphone, interface figée pendant ce temps. À mesurer sur l'APK.
+- Sélection d'une cellule de 4 m : zoom nécessaire (≈ 4 pixels par cellule
+  carte entière).

@@ -2,7 +2,22 @@ import { EVENT_TYPE, PROCESS, LITHO } from './constants.js';
 const uint = n => Number.isInteger(n) && n >= 0 && n <= 0xffffffff;
 const cellBounds = new WeakMap(); // Derived owner metadata, not checkpoint state.
 const types = new Set(Object.values(EVENT_TYPE));
-const nonnegative = /^(.*GoldFine|.*GoldCoarse|goldFine|goldCoarse|releasedFine|releasedCoarse|reworkedFine|reworkedCoarse|movedFine|movedCoarse|.*Volume|.*Mass|mass|.*Thickness|thickness|porosity|sampleArea|sampleDepth|sampleFraction|area|length|width|age|burialDepth|maxBurialDepth|meanDischarge|maxDischarge|meanAccum|maxAccum|preservedFraction)$/;
+const nonnegativePattern = /^(.*GoldFine|.*GoldCoarse|goldFine|goldCoarse|releasedFine|releasedCoarse|reworkedFine|reworkedCoarse|movedFine|movedCoarse|.*Volume|.*Mass|mass|.*Thickness|thickness|porosity|sampleArea|sampleDepth|sampleFraction|area|length|width|age|burialDepth|maxBurialDepth|meanDischarge|maxDischarge|meanAccum|maxAccum|preservedFraction)$/;
+const indexPattern = /^(period|sourcePeriod|activeFrom|activeTo|abandonedPeriod|.*Count)$/;
+// GRM-GEO-04B3 : classement mémorisé par nom de champ. Les deux expressions
+// étaient évaluées pour chaque nombre de chaque événement (≈ 1 s pour une
+// carte de 1 km) ; les noms de champs sont peu nombreux. Règles inchangées.
+const keyRules = new Map();
+function keyRule(key) {
+  let rule = keyRules.get(key);
+  if (rule === undefined) {
+    rule = (indexPattern.test(key) ? 1 : 0) | (nonnegativePattern.test(key) ? 2 : 0);
+    keyRules.set(key, rule);
+  }
+  return rule;
+}
+const processValues = new Set(Object.values(PROCESS));
+const lithoValues = new Set(Object.values(LITHO));
 
 // Context-free payload checks plus map bounds/references when supplied by owner.
 // Signed altitudes, differences, corrections and residuals are deliberately not
@@ -13,10 +28,14 @@ export function validateEvent(event, {cellCount = 0x100000000, log = null, legac
   const reference = value => { if(!uint(value) || (log && (!log.get(value) || log.get(value).period>event.period))) throw new RangeError('référence événement invalide'); };
   const walk = (value,key='') => {
     if(typeof value==='number') {
-      if ((/^(period|sourcePeriod|activeFrom|activeTo|abandonedPeriod|.*Count)$/.test(key)) && !uint(value)) throw new RangeError(`indice événement invalide: ${key}`);
-      if(!Number.isFinite(value) || (nonnegative.test(key) && value<0)) throw new RangeError(`quantité événement invalide: ${key}`);
+      const rule = keyRule(key);
+      if ((rule & 1) && !uint(value)) throw new RangeError(`indice événement invalide: ${key}`);
+      if(!Number.isFinite(value) || ((rule & 2) && value<0)) throw new RangeError(`quantité événement invalide: ${key}`);
     } else if(value && typeof value==='object') {
-      for(const [k,v] of Object.entries(value)) walk(v,Array.isArray(value)?key:k);
+      // Même parcours qu'`Object.entries` (propriétés propres énumérables, dans
+      // le même ordre), sans allouer de tableaux intermédiaires.
+      if(Array.isArray(value)) { for(let i=0;i<value.length;i++) walk(value[i],key); }
+      else for(const k in value) if(Object.prototype.hasOwnProperty.call(value,k)) walk(value[k],k);
     }
   };
   walk(event);
@@ -39,8 +58,8 @@ export function validateEvent(event, {cellCount = 0x100000000, log = null, legac
   for(const key of ['sourceEventId','hydrologyBeforeEventId','hydrologyAfterEventId','paleochannelId','terraceId'])
     if(event[key]!=null) reference(event[key]);
   for(const key of ['depositEventIds','exportEventIds','bodyEventIds']) if(event[key]!=null) event[key].forEach(reference);
-  if(event.process!=null && !Object.values(PROCESS).includes(event.process)) throw new RangeError('processus événement invalide');
-  if(event.litho!=null && !Object.values(LITHO).includes(event.litho)) throw new RangeError('lithologie événement invalide');
+  if(event.process!=null && !processValues.has(event.process)) throw new RangeError('processus événement invalide');
+  if(event.litho!=null && !lithoValues.has(event.litho)) throw new RangeError('lithologie événement invalide');
   if(event.porosity!=null && event.porosity>1) throw new RangeError('porosité événement invalide');
   if(event.type===EVENT_TYPE.GOLD_RELEASE) {
     if(!Number.isFinite(event.releasedFine) || !Number.isFinite(event.releasedCoarse) ||

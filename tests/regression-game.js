@@ -42,7 +42,7 @@ import { GeologyState, HydrologyState, ErosionState, SedimentationState, GoldCyc
   PROCESS, LITHO, createCheckpointContext } from "../src/v2/index.js";
 import { publicCellView } from "../src/ui/v2Layers.js";
 import { MapView, fitWidthScale } from "../src/ui/mapView.js";
-import { GAME_WORLD, generateGameWorld, regenerateGameWorld } from "../src/game/world.js";
+import { GAME_WORLD, GAME_WORLD_VERSIONS, generateGameWorld, regenerateGameWorld } from "../src/game/world.js";
 
 const cases = [];
 const test = (name, run) => cases.push({ name, run });
@@ -2035,9 +2035,10 @@ test("Game UI — fitWidth rafraîchit le canvas et le cadrage", () => {
 // GRM-GEO-02C (D-27) — monde de jeu réel : vallée du générateur 2 et bande
 // riche, prospectée, extraite, lavée puis sauvegardée.
 test("Monde de jeu GEO-02C — sondage, extraction, lavage et sauvegarde", async () => {
-  assert.deepEqual({ ...GAME_WORLD }, { size: 20, cellMeters: 4, generator: 2 });
-  const { result, context } = generateGameWorld("yukon-1901");
-  const again = generateGameWorld("yukon-1901");
+  // Monde de 80 m (générateur 2), toujours régénérable pour les sauvegardes.
+  assert.deepEqual({ ...GAME_WORLD_VERSIONS[2] }, { size: 20, cellMeters: 4, generator: 2 });
+  const { result, context } = generateGameWorld("yukon-1901", 2);
+  const again = generateGameWorld("yukon-1901", 2);
   assert.deepEqual(again.result.summary.fingerprint, result.summary.fingerprint);
   assert.equal(result.validation.ok, true);
   const geology = context.state.geology, zone = result.terrain.zone;
@@ -2073,8 +2074,10 @@ test("Monde de jeu GEO-02C — sondage, extraction, lavage et sauvegarde", async
 });
 
 // GRM-GEO-04A (D-28) — sauvegarde « monde d'origine + journal rejoué ».
-async function worldSession(seed = "yukon-1901") {
-  const { context, world } = generateGameWorld(seed);
+// Logique de sauvegarde vérifiée sur le monde de 80 m (rapide) ; le district
+// de 1 km a son propre test de bout en bout (GEO-04B3).
+async function worldSession(seed = "yukon-1901", generator = 2) {
+  const { context, world } = generateGameWorld(seed, generator);
   const session = new ExtractionSession({ context, seed: "geo-04a", world });
   const geology = context.state.geology;
   const goldIn = (cell) => geology.getColumn(cell).strata.reduce((t, s) => t + s.goldFine + s.goldCoarse, 0);
@@ -2189,6 +2192,35 @@ test("Validation GEO-04B1 — contrôle local après commande, complet sur deman
   geology.events.byId.set(index, event);
   assert.equal(local().ok, true);
   assert.equal(session.validate().ok, true);
+});
+
+// GRM-GEO-04B3 (D-31) — partie sur le district de 1 km.
+test("Monde de jeu GEO-04B3 — district de 1 km, sondage, extraction, sauvegarde", async () => {
+  assert.deepEqual({ ...GAME_WORLD }, { size: 250, cellMeters: 4, generator: 3 });
+  const { result, context, world } = generateGameWorld("yukon-1901");
+  assert.equal(result.validation.ok, true);
+  assert.equal(world.generator, 3);
+  assert.equal(world.size, 250);
+  const geology = context.state.geology, zone = result.terrain.zone;
+  // Cellule la plus riche du fond de vallée et un plateau stérile.
+  let rich = -1, best = 0, upland = -1;
+  for (let cell = 0; cell < geology.cellCount; cell++) {
+    if (zone[cell] === 0) { if (upland < 0) upland = cell; continue; }
+    const gold = geology.getColumn(cell).strata.reduce((t, s) => t + s.goldFine + s.goldCoarse, 0);
+    if (gold > best) { best = gold; rich = cell; }
+  }
+  const session = new ExtractionSession({ context, seed: "geo-04b3", world });
+  const drill = await session.prospect({ commandId: "d1", cell: rich, method: "drill" });
+  assert.equal(drill.report.intervals[0].detected, false, "couverture stérile en tête");
+  assert.ok(drill.report.intervals.some((i) => i.detected && i.deposit.lithology === "gravier"));
+  const barren = await session.prospect({ commandId: "d2", cell: upland, method: "drill" });
+  assert.ok(barren.report.intervals.every((i) => !i.detected));
+  await session.extract({ commandId: "e1", cell: rich, volume: 40, sampleArea: geology.cellArea });
+  const text = JSON.stringify(await session.snapshot());
+  assert.ok(text.length < 32 * 1024, `sauvegarde ${text.length} octets`);
+  const restored = await ExtractionSession.fromSnapshot(JSON.parse(text));
+  assert.equal(JSON.stringify(await restored.snapshot()), text);
+  assert.equal(restored.context.state.geology.surface[rich], geology.surface[rich]);
 });
 
 let failures = 0;
