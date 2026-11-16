@@ -344,3 +344,43 @@ M8B introduit une prospection physique sur la V2 :
 - Sauvegardes : écriture en version 2 (commandes typées) ; lecture des
   versions 1 et 2. Une commande v1 sans type est une extraction.
 - `GameSession` (01A) n'est pas concernée et continue de refuser `wash`.
+
+## D-23 — Prospection en jeu, trésorerie et calendrier (GRM-GAME-03C)
+
+Décisions validées par l'utilisateur le 2026-11-16 (options A, B2, C2, D).
+
+- **Architecture (A).** La prospection est une commande `prospect` de
+  `ExtractionSession`, typée, idempotente, sérialisée avec les extractions,
+  lavages et sauvegardes. `ProspectionService` (M8B) n'est pas utilisé en jeu ;
+  `src/prospection/` et `src/v2/` ne sont pas modifiés.
+- **Méthodes (paramètres de gameplay).**
+  - Observation du terrain : 100 $, 1 jour, non destructive ; indices de
+    surface uniquement (dépôt affleurant, roche mère affleurante, cours d'eau,
+    ruissellement).
+  - Échantillonnage : 600 $, 2 jours ; trou de 0,1 m² jusqu'à 1,2 m ; une
+    tranche d'analyse.
+  - Sondage (C2) : 2 500 $, 5 jours ; trou de 0,01 m² jusqu'à 12 m ou la roche
+    mère ; analyse par tranches de 1 m.
+- **Prélèvements.** Ils passent par `GeologyState.extractMaterial` (rollback
+  par checkpoint V2), sont détruits par l'analyse et ne produisent aucun lot ni
+  or commercialisable. Leur matière et leur or exacts sont enregistrés en
+  interne ; la session vérifie que le budget géologique `sample` correspond aux
+  extractions et prélèvements enregistrés (corrige P2-6 et P2-8).
+- **Modèle de mesure (B2, `nugget-poisson-v1`).** Le nombre de paillettes
+  observées suit Poisson(or de la tranche / masse d'une paillette × taux de
+  récupération), par classe (masses et taux de M8B). Estimation et intervalle
+  de confiance (≥ 90 %, bornes de Byar, somme des classes) sont calculés
+  uniquement à partir des paillettes comptées. Un résultat négatif donne une
+  limite de détection et reste non concluant. Le rapport ne contient ni or
+  exact ni séparation fin/grossier.
+- **Déterminisme.** Le tirage dépend de la graine du monde, de la cellule, de la
+  méthode et du rang de la tentative sur cette cellule, jamais de l'ordre global
+  des actions : recharger une sauvegarde et refaire la même action redonne le
+  même rapport.
+- **Trésorerie et calendrier.** 25 000 $ et jour 1 au départ, entiers ; seule la
+  prospection est facturée et avance le temps ; refus sans frais si les fonds
+  sont insuffisants. L'extraction et le lavage restent gratuits et
+  instantanés. Les sauvegardes v1 et v2 sont relues avec 25 000 $ et le jour 1.
+- **Sauvegarde v3** : ajoute `economy` et les commandes `prospect` ; la
+  trésorerie et le jour enregistrés doivent égaler ceux dérivés des
+  prospections.

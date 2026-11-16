@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Gold Rush Manager — Extraction V2</title>
-<link rel="stylesheet" href="game.css?v=03b1">
+<link rel="stylesheet" href="game.css?v=03c1">
 </head>
 <body>
 <header class="game-header">
@@ -26,6 +26,12 @@
     <section class="panel-block">
       <h2>Cellule</h2>
       <div id="cell-info">Touchez une cellule pour inspecter le terrain.</div>
+    </section>
+    <section class="panel-block">
+      <h2>Prospection</h2>
+      <div id="economy" class="inventory">—</div>
+      <div id="prospect-buttons" class="prospect-row"></div>
+      <div id="prospect-reports" class="reports">Touchez une cellule pour prospecter.</div>
     </section>
     <section class="panel-block">
       <h2>Extraction</h2>
@@ -54,6 +60,6 @@
     <p class="note">La teneur en or des lots n'est pas affichée : seul l'or récupéré au lavage est indiqué. Sauvegarde interne par fichier JSON.</p>
   </aside>
 </main>
-<script type="module" src="src/ui/game.js?v=03b1"></script>
+<script type="module" src="src/ui/game.js?v=03c1"></script>
 </body>
 </html>

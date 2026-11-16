@@ -1,5 +1,5 @@
 import { runV2Simulation, createCheckpointContext } from "../v2/index.js";
-import { ExtractionSession } from "../game/index.js";
+import { ExtractionSession, PROSPECTION_METHODS } from "../game/index.js";
 import { MapView } from "./mapView.js?v=02f3";
 import { buildTerrainCanvas, publicCellView } from "./v2Layers.js?v=02f3";
 import { formatMass, formatThickness, formatVolume, frNumber } from "./format.js";
@@ -9,6 +9,12 @@ import {
   renderPendingLots,
   renderRecentLots,
 } from "./lotViews.js?v=03b1";
+import {
+  formatDollars,
+  renderEconomy,
+  renderProspectButtons,
+  renderProspectReports,
+} from "./prospectViews.js?v=03c1";
 
 const WORLD_SIZE = 20;
 const CELL_METERS = 4;
@@ -39,6 +45,9 @@ const inventoryEl = document.getElementById("inventory");
 const lotsEl = document.getElementById("lots");
 const pendingEl = document.getElementById("pending-lots");
 const pendingCountEl = document.getElementById("pending-count");
+const economyEl = document.getElementById("economy");
+const prospectButtonsEl = document.getElementById("prospect-buttons");
+const prospectReportsEl = document.getElementById("prospect-reports");
 const diagnosticsEl = document.getElementById("diagnostics");
 const memoryEl = document.getElementById("memory");
 const memoryButton = document.getElementById("memory-button");
@@ -88,6 +97,7 @@ function setBusy(busy) {
   loadButton.disabled = busy;
   extractButton.disabled = busy || !state.selected;
   for (const button of pendingEl.querySelectorAll("button")) button.disabled = busy;
+  updateProspection();
 }
 
 function commandId() {
@@ -126,6 +136,7 @@ function selectCell(x, y) {
   state.selected = { x, y, cell: y * size + x };
   view.setSelection(x, y);
   renderCellInfo();
+  updateProspection();
   extractButton.disabled = state.busy;
 }
 
@@ -149,7 +160,49 @@ function renderCellInfo() {
   buildVolumeButtons(info);
 }
 
+// Trésorerie, calendrier, boutons et rapports de la cellule sélectionnée :
+// uniquement des données publiques.
+function updateProspection() {
+  if (!state.session) {
+    economyEl.textContent = "—";
+    prospectButtonsEl.innerHTML = "";
+    prospectReportsEl.textContent = "";
+    return;
+  }
+  const economy = state.session.getPublicEconomy();
+  economyEl.innerHTML = renderEconomy(economy);
+  prospectButtonsEl.innerHTML = renderProspectButtons(PROSPECTION_METHODS, {
+    economy,
+    hasCell: Boolean(state.selected),
+    busy: state.busy,
+  });
+  prospectReportsEl.innerHTML = state.selected
+    ? renderProspectReports(state.session.getPublicProspectReports(state.selected.cell))
+    : "Touchez une cellule pour prospecter.";
+}
+
+async function runProspect(method) {
+  if (state.busy || !state.session || !state.selected) return;
+  const spec = PROSPECTION_METHODS[method];
+  if (!spec) return;
+  setBusy(true);
+  setStatus(`${spec.label} en cours…`);
+  try {
+    const result = await state.session.prospect({ commandId: commandId(), cell: state.selected.cell, method });
+    renderCellInfo();
+    updateInventory();
+    updateDiagnostics();
+    logDiagnostic("prospect", { method, cell: result.cell });
+    setStatus(`${result.label} terminé — jour ${result.dayEnd}, trésorerie ${formatDollars(result.treasury)}.`);
+  } catch (error) {
+    setStatus(`Prospection refusée : ${error.message}`, true);
+  } finally {
+    setBusy(false);
+  }
+}
+
 function updateInventory() {
+  updateProspection();
   if (!state.session) {
     inventoryEl.textContent = "Aucune session.";
     pendingEl.textContent = "";
@@ -372,6 +425,10 @@ seedInput.addEventListener("keydown", (event) => {
   if (event.key === "Enter") generateButton.click();
 });
 extractButton.addEventListener("click", extract);
+prospectButtonsEl.addEventListener("click", (event) => {
+  const button = event.target.closest?.("button[data-prospect]");
+  if (button && !button.disabled) runProspect(button.dataset.prospect);
+});
 pendingEl.addEventListener("click", (event) => {
   const washButton = event.target.closest?.("button[data-wash]");
   if (washButton) {

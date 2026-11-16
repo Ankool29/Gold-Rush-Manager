@@ -2620,3 +2620,80 @@ détectées.
 - jsdom ne fait ni mise en page ni rendu : présentation portrait/paysage non
   vérifiée, à contrôler sur téléphone.
 - Pas de bouton « Tout laver » (hors périmètre).
+
+## GRM-GAME-03C — Prospection, calendrier et trésorerie
+
+Branche : `work/grm-game-03c`, base `7edc6a7b2e2e972999e00e80d7c458285b37aac9`.
+Origine : inspection 03C (blocage du sondage M8B à 2 m) ; décisions A, B2, C2
+et D validées par l'utilisateur le 2026-11-16 (D-23).
+Statut : implémenté et testé — validation humaine en attente ; aucun commit.
+
+### Réalisation
+
+- `src/game/constants.js` : `START_TREASURY`, `START_DAY`,
+  `PROSPECTION_METHODS`, `PROSPECTION_MEASUREMENT` (masses et taux repris de
+  M8B par import) ; sauvegarde version 3, lecture 1 à 3.
+- `src/game/prospecting.js` (nouveau) : observation de surface, plan de
+  prélèvement, découpage en tranches de l'or retiré, mesure à effet pépite,
+  bornes de Poisson, interprétation.
+- `src/game/extractionSession.js` : commande `prospect` (fonds vérifiés avant
+  toute mutation, checkpoint V2 et rollback pour les méthodes destructives,
+  idempotence typée) ; `getPublicEconomy`, `getPublicProspectReports`,
+  `prospectionSampleTotalsExact` ; validation : prélèvements géologiques =
+  extractions + prospections destructives (nombre et quantités), trésorerie
+  et calendrier dérivés des prospections, rangs de tentative ; le contrôle
+  `lotId` est limité aux extractions et lavages.
+- Interface : section « Prospection » (trésorerie, jour, trois boutons avec
+  coût et durée, rapports de la cellule sélectionnée) ; module pur
+  `src/ui/prospectViews.js` (rendu échappé) ; cache `?v=03c1`.
+- Non modifiés : `src/v2/`, `src/prospection/`, `GameSession`, Android.
+
+### Tests ajoutés (13)
+
+Trésorerie et calendrier exacts ; fonds insuffisants, cellule sans matériau,
+méthode et cellule invalides refusés sans frais ; gisement profond (7,0–7,6 m)
+détecté par le sondage seul, valeur vraie dans l'intervalle ; très faible
+teneur et cellule stérile non concluantes ; calibration du modèle (couverture
+≥ 88 % sur 400 tirages, biais < 10 %, dispersion réelle) ; indépendance de
+l'ordre et absence de reroll après restauration ; idempotence sans double
+facturation ; rollback (panne après prélèvement, validation injectée) ;
+conservation exacte de l'or (géologie + lots + prélèvements = initial) et aucun
+or commercialisable ; confidentialité par recherche de valeurs ; sauvegarde v3,
+lecture v2 à 25 000 $/jour 1, 8 altérations refusées ; sérialisation avec
+extraction, lavage et sauvegarde ; vues d'interface échappées.
+
+Deux assertions de 03A attendant une sauvegarde en version 2 passent à la
+version 3 (évolution de format) ; le registre de lots reste en version 2.
+
+Contre-vérification par 10 mutations (fonds, facturation, ordre global, or
+exact dans le rapport, rollback, double facturation, budget géologique, ancien
+format à 0 $, effet pépite, cohérence de la trésorerie) : toutes détectées.
+
+### Vérifications
+
+- `npm run check:full` : 96/96 + **76/76 gameplay** + 28/28 + 18/18 + 4/4 +
+  M11A 83/83 ; `git diff --check` propre ; `audit/audit-report.json` restauré.
+- Monde réel `yukon-1901` 20×20 : sondage de la cellule 129 → or observé entre
+  7 et 9 m (12,3 g/m³ [9,6–16,4] et 7,9 g/m³ [5,7–11,5], pour ≈ 13,9 et 8,0
+  attendus) ; échantillonnage de la même cellule non concluant ; cellule 27 :
+  19,3 g/m³ [18,1–20,6] pour ≈ 18,3 attendus ; conservation de l'or exacte.
+- Essai de bout en bout dans jsdom (hors dépôt) : sélection d'une cellule,
+  sondage, observation, 9 sondages → 2 400 $ au jour 47, bouton « Sonder »
+  désactivé, aucune erreur JavaScript.
+- Coût sous Node : observation ≈ 35 ms, échantillonnage et sondage ≈ 140 ms
+  (checkpoint V2).
+
+### Limites
+
+- Mise en page portrait/paysage non vérifiée (jsdom sans rendu).
+- Le modèle répartit l'or uniformément dans chaque couche d'une cellule :
+  l'incertitude provient du comptage des paillettes, pas d'une variabilité
+  latérale (non modélisée).
+- La borne haute inclut l'or grossier non détecté (≈ 3 paillettes) : les
+  intervalles sont larges pour les petits volumes, notamment les tranches de
+  sondage (limite ≈ 1,7 g/m³).
+- Les indices d'observation sont faibles sur `yukon-1901` (les cellules riches
+  ont une surface « lac / limon ») ; question de modèle géologique, hors
+  périmètre.
+- L'hydrologie utilisée par l'observation est celle de la génération ; elle
+  n'est pas recalculée après extraction.

@@ -126,3 +126,14 @@ button.primary { border-color: var(--accent); color: var(--accent); font-weight:
   .game-main { flex-direction: row; }
   .game-panel { width: 360px; max-height: none; }
 }
+/* GRM-GAME-03C — prospection */
+.prospect-row { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
+.prospect-row button { flex: 1; min-width: 96px; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.prospect-row button small { font-size: 11px; color: var(--muted); }
+.reports { display: flex; flex-direction: column; gap: 8px; font-size: 12px; }
+.report { border-top: 1px solid var(--border); padding-top: 6px; }
+.report-head { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 2px; }
+.report-head span, .report-note { color: var(--muted); }
+.interval { display: flex; justify-content: space-between; gap: 8px; padding: 1px 0; }
+.interval span:first-child { color: var(--muted); }
+.interval.detected span:last-child { color: var(--accent); }

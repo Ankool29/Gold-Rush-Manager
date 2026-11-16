@@ -12,7 +12,18 @@ import {
   FUTURE_COMMANDS,
   WASH_RECIPES,
   splitExact,
+  START_TREASURY,
+  START_DAY,
+  PROSPECTION_METHODS,
+  estimateFromCounts,
+  poissonDraw,
+  prospectionRng,
 } from "../src/game/index.js";
+import {
+  renderEconomy,
+  renderProspectButtons,
+  renderProspectReports,
+} from "../src/ui/prospectViews.js";
 import {
   PENDING_PAGE_SIZE,
   pendingWashLots,
@@ -1243,7 +1254,7 @@ test("ExtractionSession — sauvegarde v2 après lavage et continuation", async 
   const { session, fine, coarse } = await washedSession("wash-05");
   const washed = await session.wash({ commandId: "w1", lotId: fine.lotId });
   const snapshot = JSON.parse(JSON.stringify(await session.snapshot()));
-  assert.equal(snapshot.version, 2);
+  assert.equal(snapshot.version, 3);
   assert.equal(snapshot.lots.version, 2);
   assert.deepEqual(snapshot.commands.map((record) => record.type), ["extract", "extract", "wash"]);
   const restored = await ExtractionSession.fromSnapshot(snapshot);
@@ -1274,6 +1285,7 @@ test("ExtractionSession — sauvegarde v1 relue puis lavée", async () => {
   const v1 = JSON.parse(JSON.stringify(await session.snapshot()));
   v1.version = 1;
   v1.lots.version = 1;
+  delete v1.economy;
   for (const record of v1.commands) delete record.type;
   const restored = await ExtractionSession.fromSnapshot(v1);
   assert.ok(restored.validate().ok, JSON.stringify(restored.validate().issues));
@@ -1282,8 +1294,9 @@ test("ExtractionSession — sauvegarde v1 relue puis lavée", async () => {
   const washed = await restored.wash({ commandId: "w1", lotId: fine.lotId });
   assert.equal(washed.status, "washed");
   const after = await restored.snapshot();
-  assert.equal(after.version, 2);
+  assert.equal(after.version, 3);
   assert.equal(after.lots.version, 2);
+  assert.deepEqual(after.economy, { treasury: 25000, day: 1 });
   const withType = JSON.parse(JSON.stringify(v1));
   withType.commands[0].type = "wash";
   await assert.rejects(() => ExtractionSession.fromSnapshot(withType),
@@ -1458,6 +1471,394 @@ test("Game UI 03B — vues des lots échappées et sans or", async () => {
     .filter((value) => value > 0);
   assert.ok(hidden.length > 0);
   for (const value of hidden) assert.equal(html.includes(String(value)), false, String(value));
+});
+
+// ---------------------------------------------------------------------------
+// GRM-GAME-03C — prospection, calendrier et trésorerie
+// ---------------------------------------------------------------------------
+
+// Cellule 0 : 7 m de sable stérile sur 0,6 m de gravier aurifère (50 g fin,
+// 30 g grossier). Cellule 1 : très faible teneur (0,001 g). Cellule 2 :
+// stérile. Cellule 3 : 1 m aurifère en surface. Cellules 4 à 8 : sans matériau.
+function prospectContext() {
+  const geology = new GeologyState({ size: 3, cellMeters: 4,
+    bedrockTop: [1000, 999, 998, 997, 996, 995, 994, 993, 992] });
+  geology.addDeposit(0, { period: 0, process: PROCESS.CHANNEL, litho: LITHO.GRAVEL,
+    thickness: 0.6, porosity: 0.3, goldFine: 50, goldCoarse: 30 });
+  geology.addDeposit(0, { period: 0, process: PROCESS.OVERBANK, litho: LITHO.SAND,
+    thickness: 7, porosity: 0.3, goldFine: 0, goldCoarse: 0 });
+  geology.addDeposit(1, { period: 0, process: PROCESS.CHANNEL, litho: LITHO.SAND,
+    thickness: 1, porosity: 0.25, goldFine: 0.001, goldCoarse: 0 });
+  geology.addDeposit(2, { period: 0, process: PROCESS.CHANNEL, litho: LITHO.SAND,
+    thickness: 2, porosity: 0.25, goldFine: 0, goldCoarse: 0 });
+  geology.addDeposit(3, { period: 0, process: PROCESS.CHANNEL, litho: LITHO.GRAVEL,
+    thickness: 1, porosity: 0.3, goldFine: 20, goldCoarse: 10 });
+  const hydrology = new HydrologyState({ geology, boundary: "closed", channelThreshold: 1 });
+  const erosion = new ErosionState({ geology, hydrologyState: hydrology });
+  const sediment = erosion.sediment;
+  const sedimentation = new SedimentationState({ erosionState: erosion });
+  const gold = new GoldCycleState({ geology, erosionState: erosion, sedimentationState: sedimentation });
+  erosion.erodePeriod({ period: 0, baseDepth: 0 });
+  return createCheckpointContext({ geology, hydrology, erosion, sediment, sedimentation, gold },
+    { phase: "afterM3", period: 0 });
+}
+
+function prospectSession(seed = "prospect-01") {
+  return new ExtractionSession({ context: prospectContext(), seed });
+}
+
+function geologyGoldUnits(session) {
+  const strata = session.context.state.geology.strata;
+  let fine = 0n;
+  let coarse = 0n;
+  strata.forEachStratum((index) => {
+    fine += units(strata.goldFine[index]);
+    coarse += units(strata.goldCoarse[index]);
+  });
+  return { fine, coarse };
+}
+
+test("Prospection — trésorerie et calendrier exacts", async () => {
+  const session = prospectSession();
+  assert.deepEqual(session.getPublicEconomy(), { treasury: START_TREASURY, day: START_DAY });
+  assert.deepEqual([START_TREASURY, START_DAY], [25000, 1]);
+  assert.deepEqual(Object.values(PROSPECTION_METHODS).map((method) => [method.id, method.cost, method.days]),
+    [["observe", 100, 1], ["sample", 600, 2], ["drill", 2500, 5]]);
+  const steps = [
+    ["p1", "observe", 2, 24900, 2],
+    ["p2", "sample", 3, 24300, 4],
+    ["p3", "drill", 0, 21800, 9],
+  ];
+  for (const [commandId, method, cell, treasury, day] of steps) {
+    const before = session.getPublicEconomy();
+    const result = await session.prospect({ commandId, cell, method });
+    assert.equal(result.status, "prospected");
+    assert.equal(result.dayStart, before.day);
+    assert.equal(result.dayEnd, day);
+    assert.equal(result.treasury, treasury);
+    assert.deepEqual(session.getPublicEconomy(), { treasury, day });
+  }
+  const extracted = await session.extract({ commandId: "e1", cell: 2, volume: 0.1, sampleArea: 1 });
+  await session.wash({ commandId: "w1", lotId: extracted.lotId });
+  assert.deepEqual(session.getPublicEconomy(), { treasury: 21800, day: 9 });
+  assert.ok(session.validate().ok, JSON.stringify(session.validate().issues));
+});
+
+test("Prospection — fonds insuffisants et cellule sans matériau refusés sans frais", async () => {
+  const session = prospectSession("prospect-02");
+  for (let index = 0; index < 10; index++) {
+    await session.prospect({ commandId: `d${index}`, cell: index % 2 === 0 ? 0 : 2, method: "drill" });
+  }
+  assert.deepEqual(session.getPublicEconomy(), { treasury: 0, day: 51 });
+  const before = await session.snapshot();
+  for (const method of ["observe", "sample", "drill"]) {
+    await assert.rejects(() => session.prospect({ commandId: `x-${method}`, cell: 3, method }),
+      (error) => error instanceof GameError && error.code === "INSUFFICIENT_FUNDS");
+  }
+  assert.deepEqual(await session.snapshot(), before);
+  const fresh = prospectSession("prospect-03");
+  const freshBefore = await fresh.snapshot();
+  for (const method of ["sample", "drill"]) {
+    await assert.rejects(() => fresh.prospect({ commandId: `n-${method}`, cell: 4, method }),
+      (error) => error instanceof GameError && error.code === "NO_MATERIAL");
+  }
+  await assert.rejects(() => fresh.prospect({ commandId: "u", cell: 3, method: "laser" }),
+    (error) => error instanceof GameError && error.code === "UNKNOWN_METHOD");
+  await assert.rejects(() => fresh.prospect({ commandId: "v", cell: 99, method: "observe" }),
+    (error) => error instanceof GameError && error.code === "INVALID_PROSPECTION");
+  assert.deepEqual(await fresh.snapshot(), freshBefore);
+  const outcrop = await fresh.prospect({ commandId: "o", cell: 4, method: "observe" });
+  assert.equal(outcrop.report.observation.bedrockOutcrop, true);
+});
+
+test("Prospection — gisement profond détecté par le sondage seulement", async () => {
+  const session = prospectSession("prospect-04");
+  const drill = await session.prospect({ commandId: "d", cell: 0, method: "drill" });
+  const intervals = drill.report.intervals;
+  assert.ok(Math.abs(drill.report.depthReached - 7.6) < 1e-6, String(drill.report.depthReached));
+  assert.deepEqual(intervals.map((interval) => interval.fromDepth), [0, 1, 2, 3, 4, 5, 6, 7]);
+  assert.ok(Math.abs(intervals[7].toDepth - 7.6) < 1e-6);
+  assert.deepEqual(intervals.slice(0, 7).map((interval) => interval.detected), Array(7).fill(false));
+  const deep = intervals[7];
+  assert.equal(deep.detected, true);
+  assert.ok(deep.particles > 0);
+  assert.ok(deep.gradeLow <= deep.estimatedGrade && deep.estimatedGrade <= deep.gradeHigh);
+  // Teneur vraie de la couche : 80 g / (0,6 m × 16 m²) ≈ 8,33 g/m³.
+  const trueGrade = 80 / (0.6 * 16);
+  assert.ok(deep.gradeLow <= trueGrade && trueGrade <= deep.gradeHigh,
+    `${deep.gradeLow} ≤ ${trueGrade} ≤ ${deep.gradeHigh}`);
+  assert.deepEqual(deep.deposit, { process: "chenal", lithology: "gravier" });
+  assert.match(drill.report.interpretation, /entre 7,0 m et 7,6 m/);
+  const sample = await session.prospect({ commandId: "s", cell: 0, method: "sample" });
+  assert.equal(sample.report.intervals.length, 1);
+  assert.ok(Math.abs(sample.report.depthReached - 1.2) < 1e-9);
+  assert.equal(sample.report.intervals[0].detected, false);
+  assert.ok(sample.report.intervals[0].gradeHigh > 0);
+  assert.match(sample.report.interpretation, /ne prouve pas l'absence/);
+});
+
+test("Prospection — très faible teneur et cellule stérile non concluantes", async () => {
+  const session = prospectSession("prospect-05");
+  const low = await session.prospect({ commandId: "low", cell: 1, method: "sample" });
+  const barren = await session.prospect({ commandId: "barren", cell: 2, method: "drill" });
+  for (const interval of [...low.report.intervals, ...barren.report.intervals]) {
+    assert.equal(interval.detected, false);
+    assert.equal(interval.particles, 0);
+    assert.equal(interval.estimatedGrade, 0);
+    assert.equal(interval.gradeLow, 0);
+    assert.ok(interval.gradeHigh > 0);
+  }
+  // La limite de détection dépend du volume analysé : plus fine pour
+  // l'échantillonnage (0,1 m² × 1 m) que pour une tranche de sondage (0,01 m²).
+  assert.ok(low.report.intervals[0].gradeHigh < barren.report.intervals[0].gradeHigh);
+});
+
+test("Prospection — modèle d'effet pépite : incertitude réelle et intervalles calibrés", () => {
+  const cases = [
+    { fine: 0.02, coarse: 0, volume: 0.01 },
+    { fine: 0, coarse: 0.02, volume: 0.01 },
+    { fine: 0.01, coarse: 0.01, volume: 0.006 },
+  ];
+  for (const [caseIndex, entry] of cases.entries()) {
+    const trueGrade = (entry.fine + entry.coarse) / entry.volume;
+    const estimates = [];
+    let covered = 0;
+    const draws = 400;
+    for (let draw = 0; draw < draws; draw++) {
+      const rng = prospectionRng("calibration", { cell: caseIndex, method: "drill", attempt: draw + 1 });
+      const fineCount = poissonDraw(entry.fine / 0.0002 * 0.78, rng.fork("fine"));
+      const coarseCount = poissonDraw(entry.coarse / 0.005 * 0.94, rng.fork("coarse"));
+      const estimate = estimateFromCounts({ fineCount, coarseCount, volume: entry.volume });
+      estimates.push(estimate.estimatedGrade);
+      if (estimate.gradeLow <= trueGrade && trueGrade <= estimate.gradeHigh) covered++;
+    }
+    const mean = estimates.reduce((sum, value) => sum + value, 0) / draws;
+    const spread = Math.sqrt(estimates.reduce((sum, value) => sum + (value - mean) ** 2, 0) / draws);
+    assert.ok(covered / draws >= 0.88, `couverture ${covered / draws}`);
+    assert.ok(Math.abs(mean - trueGrade) / trueGrade < 0.1, `biais ${mean} / ${trueGrade}`);
+    assert.ok(spread / trueGrade > 0.05, `dispersion ${spread / trueGrade}`);
+  }
+  // L'or grossier (peu de paillettes) est bien plus incertain que l'or fin.
+  // La borne haute inclut toujours l'or grossier non détecté (≈ 3 paillettes).
+  const fine = estimateFromCounts({ fineCount: 78, coarseCount: 0, volume: 0.01 });
+  const coarse = estimateFromCounts({ fineCount: 0, coarseCount: 4, volume: 0.01 });
+  assert.ok((coarse.estimatedGrade - coarse.gradeLow) / coarse.estimatedGrade >
+    3 * (fine.estimatedGrade - fine.gradeLow) / fine.estimatedGrade);
+  const empty = estimateFromCounts({ fineCount: 0, coarseCount: 0, volume: 0.01 });
+  assert.ok(empty.gradeHigh > fine.estimatedGrade - fine.gradeLow);
+});
+
+test("Prospection — résultats indépendants de l'ordre et sans reroll", async () => {
+  const first = prospectSession("prospect-06");
+  const second = prospectSession("prospect-06");
+  await first.prospect({ commandId: "a", cell: 0, method: "drill" });
+  await first.prospect({ commandId: "b", cell: 3, method: "drill" });
+  await second.prospect({ commandId: "c", cell: 3, method: "drill" });
+  await second.prospect({ commandId: "d", cell: 2, method: "observe" });
+  await second.prospect({ commandId: "e", cell: 0, method: "drill" });
+  assert.deepEqual(first.getCommandResult("a").report, second.getCommandResult("e").report);
+  assert.deepEqual(first.getCommandResult("b").report, second.getCommandResult("c").report);
+  const saved = JSON.parse(JSON.stringify(await first.snapshot()));
+  const original = await first.prospect({ commandId: "f", cell: 3, method: "sample" });
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const reloaded = await ExtractionSession.fromSnapshot(saved);
+    await reloaded.prospect({ commandId: `g${attempt}`, cell: 2, method: "observe" });
+    const again = await reloaded.prospect({ commandId: `h${attempt}`, cell: 3, method: "sample" });
+    assert.deepEqual(again.report, original.report);
+  }
+  const repeat = await first.prospect({ commandId: "i", cell: 3, method: "sample" });
+  assert.equal(repeat.report.attempt, 2);
+  assert.notDeepEqual(repeat.report.intervals, original.report.intervals);
+  assert.equal(repeat.cost, 600);
+});
+
+test("Prospection — idempotence sans double facturation", async () => {
+  const session = prospectSession("prospect-07");
+  const first = await session.prospect({ commandId: "p1", cell: 3, method: "drill" });
+  await session.extract({ commandId: "e1", cell: 2, volume: 0.1, sampleArea: 1 });
+  const before = await session.snapshot();
+  assert.deepEqual(await session.prospect({ commandId: "p1", cell: 3, method: "drill" }), first);
+  assert.deepEqual(await session.snapshot(), before);
+  assert.deepEqual(session.getPublicEconomy(), { treasury: 22500, day: 6 });
+  for (const command of [
+    { commandId: "p1", cell: 2, method: "drill" },
+    { commandId: "p1", cell: 3, method: "sample" },
+    { commandId: "e1", cell: 3, method: "observe" },
+  ]) {
+    await assert.rejects(() => session.prospect(command),
+      (error) => error instanceof GameError && error.code === "IDEMPOTENCY_CONFLICT");
+  }
+  await assert.rejects(() => session.extract({ commandId: "p1", cell: 2, volume: 0.1, sampleArea: 1 }),
+    (error) => error instanceof GameError && error.code === "IDEMPOTENCY_CONFLICT");
+  assert.deepEqual(await session.snapshot(), before);
+});
+
+test("Prospection — rollback complet en cas d'échec", async () => {
+  const session = prospectSession("prospect-08");
+  await session.prospect({ commandId: "p0", cell: 3, method: "observe" });
+  const before = await session.snapshot();
+  const prototype = Object.getPrototypeOf(session.context.state.geology);
+  const original = prototype.extractMaterial;
+  prototype.extractMaterial = function injected(...args) {
+    original.apply(this, args);
+    throw new Error("prospect injected");
+  };
+  try {
+    await assert.rejects(() => session.prospect({ commandId: "p1", cell: 0, method: "drill" }), /prospect injected/);
+  } finally {
+    prototype.extractMaterial = original;
+  }
+  assert.deepEqual(await session.snapshot(), before);
+  const validate = session._validate.bind(session);
+  session._validate = () => ({ ok: false, issues: [{ type: "injected" }] });
+  for (const method of ["drill", "observe"]) {
+    await assert.rejects(() => session.prospect({ commandId: "p1", cell: 0, method }),
+      (error) => error instanceof GameError && error.code === "INVALID_SESSION");
+  }
+  session._validate = validate;
+  assert.deepEqual(await session.snapshot(), before);
+  assert.deepEqual(session.getPublicEconomy(), { treasury: 24900, day: 2 });
+  const retry = await session.prospect({ commandId: "p1", cell: 0, method: "drill" });
+  assert.equal(retry.report.attempt, 1);
+  assert.ok(session.validate().ok, JSON.stringify(session.validate().issues));
+});
+
+test("Prospection — conservation exacte des prélèvements, aucun or commercialisable", async () => {
+  const session = prospectSession("prospect-09");
+  const initial = geologyGoldUnits(session);
+  await session.prospect({ commandId: "d0", cell: 0, method: "drill" });
+  await session.prospect({ commandId: "s3", cell: 3, method: "sample" });
+  await session.prospect({ commandId: "d3", cell: 3, method: "drill" });
+  await session.prospect({ commandId: "o1", cell: 1, method: "observe" });
+  const extracted = await session.extract({ commandId: "e3", cell: 3, volume: 1, sampleArea: 16 });
+  const washed = await session.wash({ commandId: "w3", lotId: extracted.lotId });
+  const samples = session.prospectionSampleTotalsExact();
+  const lots = session.lotLedger.totalsExact().total;
+  const now = geologyGoldUnits(session);
+  assert.equal(now.fine + lots.goldFine + samples.goldFine, initial.fine);
+  assert.equal(now.coarse + lots.goldCoarse + samples.goldCoarse, initial.coarse);
+  assert.ok(samples.goldFine > 0n && samples.goldCoarse > 0n);
+  const budget = session.context.state.geology.budgets.sample;
+  assert.equal(budget.count, 4);
+  assert.equal(session.getPublicStocks().recoveredGoldGrams, washed.recoveredGrams);
+  assert.equal(session.getPublicLots().length, 1);
+  assert.ok(session.validate().ok, JSON.stringify(session.validate().issues));
+});
+
+test("Prospection — aucune donnée aurifère exacte dans le public", async () => {
+  const session = prospectSession("prospect-10");
+  await session.prospect({ commandId: "d0", cell: 0, method: "drill" });
+  await session.prospect({ commandId: "s3", cell: 3, method: "sample" });
+  await session.prospect({ commandId: "o3", cell: 3, method: "observe" });
+  const surface = JSON.stringify([
+    session.getPublicProspectReports(),
+    session.getPublicEconomy(),
+    Array.from(session.commands.keys(), (id) => session.getCommandResult(id)),
+    renderProspectReports(session.getPublicProspectReports()),
+  ]);
+  assert.equal(/goldFine|goldCoarse/.test(surface), false);
+  const hidden = [];
+  for (const record of session.commands.values()) {
+    if (record.sample) hidden.push(record.sample.goldFine, record.sample.goldCoarse);
+  }
+  const strata = session.context.state.geology.strata;
+  strata.forEachStratum((index) => hidden.push(strata.goldFine[index], strata.goldCoarse[index]));
+  const values = hidden.filter((value) => value > 0);
+  assert.ok(values.length >= 4);
+  for (const value of values) assert.equal(surface.includes(String(value)), false, String(value));
+  const observation = session.getCommandResult("o3").report.observation;
+  assert.deepEqual(Object.keys(observation).sort(), ["bedrockOutcrop", "runoff", "stream", "surfaceDeposit"]);
+});
+
+test("Prospection — sauvegarde v3, anciennes sauvegardes et altérations", async () => {
+  const session = prospectSession("prospect-11");
+  await session.prospect({ commandId: "d0", cell: 0, method: "drill" });
+  const extracted = await session.extract({ commandId: "e2", cell: 2, volume: 0.1, sampleArea: 1 });
+  await session.prospect({ commandId: "o2", cell: 2, method: "observe" });
+  const snapshot = JSON.parse(JSON.stringify(await session.snapshot()));
+  assert.equal(snapshot.version, 3);
+  assert.deepEqual(snapshot.economy, { treasury: 22400, day: 7 });
+  const restored = await ExtractionSession.fromSnapshot(snapshot);
+  assert.deepEqual(await restored.snapshot(), snapshot);
+  assert.deepEqual(restored.getPublicProspectReports(0), session.getPublicProspectReports(0));
+  await restored.prospect({ commandId: "d3", cell: 3, method: "drill" });
+  await session.prospect({ commandId: "d3", cell: 3, method: "drill" });
+  assert.deepEqual(await restored.snapshot(), await session.snapshot());
+  await restored.wash({ commandId: "w2", lotId: extracted.lotId });
+  const tampered = [
+    (copy) => { copy.economy.treasury += 2500; },
+    (copy) => { copy.economy.day = 1; },
+    (copy) => { delete copy.economy; },
+    (copy) => { copy.commands.splice(0, 1); },
+    (copy) => { copy.commands[0].result.cost = 0; },
+    (copy) => { copy.commands[0].attempt = 2; },
+    (copy) => { copy.commands[0].sample.goldFine += 1; },
+    (copy) => { copy.commands[2].sample = { ...copy.commands[0].sample }; },
+  ];
+  for (const edit of tampered) {
+    const copy = JSON.parse(JSON.stringify(snapshot));
+    edit(copy);
+    await assert.rejects(() => ExtractionSession.fromSnapshot(copy), (error) => error instanceof GameError);
+  }
+  // Format 03A/03B (version 2, sans trésorerie) : 25 000 $ et jour 1.
+  const legacy = prospectSession("prospect-12");
+  const lot = await legacy.extract({ commandId: "e", cell: 3, volume: 0.1, sampleArea: 1 });
+  await legacy.wash({ commandId: "w", lotId: lot.lotId });
+  const v2 = JSON.parse(JSON.stringify(await legacy.snapshot()));
+  v2.version = 2;
+  delete v2.economy;
+  const reloaded = await ExtractionSession.fromSnapshot(v2);
+  assert.deepEqual(reloaded.getPublicEconomy(), { treasury: 25000, day: 1 });
+  assert.equal((await reloaded.prospect({ commandId: "p", cell: 0, method: "sample" })).treasury, 24400);
+  const v2WithProspect = JSON.parse(JSON.stringify(snapshot));
+  v2WithProspect.version = 2;
+  delete v2WithProspect.economy;
+  await assert.rejects(() => ExtractionSession.fromSnapshot(v2WithProspect),
+    (error) => error instanceof GameError && error.code === "INVALID_SNAPSHOT");
+});
+
+test("Prospection — sérialisée avec extraction, lavage et sauvegarde", async () => {
+  const session = prospectSession("prospect-13");
+  const extracted = session.extract({ commandId: "e", cell: 3, volume: 0.1, sampleArea: 1 });
+  const drilled = session.prospect({ commandId: "d", cell: 3, method: "drill" });
+  const saved = session.snapshot();
+  const washed = session.wash({ commandId: "w", lotId: "lot-1" });
+  const [e, d, snapshot, w] = await Promise.all([extracted, drilled, saved, washed]);
+  assert.equal(e.lotId, "lot-1");
+  assert.equal(d.status, "prospected");
+  assert.equal(w.status, "washed");
+  assert.deepEqual(snapshot.commands.map((record) => record.commandId), ["e", "d"]);
+  assert.deepEqual(snapshot.economy, { treasury: 22500, day: 6 });
+  const restored = await ExtractionSession.fromSnapshot(JSON.parse(JSON.stringify(snapshot)));
+  assert.ok(restored.validate().ok, JSON.stringify(restored.validate().issues));
+  assert.ok(session.validate().ok, JSON.stringify(session.validate().issues));
+});
+
+test("Game UI 03C — vues de prospection publiques et échappées", async () => {
+  assert.match(renderEconomy({ treasury: 25000, day: 1 }), /25 000 \$/);
+  const buttons = renderProspectButtons(PROSPECTION_METHODS,
+    { economy: { treasury: 600, day: 3 }, hasCell: true, busy: false });
+  assert.match(buttons, /data-prospect="observe">/);
+  assert.match(buttons, /data-prospect="sample">/);
+  assert.match(buttons, /data-prospect="drill" disabled title="Fonds insuffisants">/);
+  const none = renderProspectButtons(PROSPECTION_METHODS,
+    { economy: { treasury: 25000, day: 1 }, hasCell: false, busy: false });
+  assert.equal((none.match(/ disabled/g) ?? []).length, 3);
+  const session = prospectSession("prospect-14");
+  await session.prospect({ commandId: "d", cell: 0, method: "drill" });
+  const html = renderProspectReports(session.getPublicProspectReports(0));
+  assert.match(html, /non détecté \(&lt; /);
+  assert.match(html, /7,0–7,6 m · chenal \/ gravier/);
+  assert.match(html, /intervalles à 90 %/);
+  const hostile = renderProspectReports([{
+    label: "<script>x</script>", dayStart: 1, dayEnd: 2, cost: 100,
+    report: { attempt: 1, observation: { surfaceDeposit: { process: "<b>", lithology: "x" },
+      bedrockOutcrop: false, stream: "<i>", runoff: "<u>" } },
+  }]);
+  assert.equal(hostile.includes("<script>"), false);
+  for (const escaped of ["&lt;script&gt;", "&lt;b&gt;", "&lt;i&gt;", "&lt;u&gt;"]) {
+    assert.ok(hostile.includes(escaped), escaped);
+  }
 });
 
 test("Game UI — vue publique de cellule sans or", async () => {

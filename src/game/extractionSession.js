@@ -3,6 +3,9 @@ import {
   STOCK,
   WASH_RECIPES,
   DEFAULT_WASH_RECIPE,
+  START_TREASURY,
+  START_DAY,
+  PROSPECTION_MEASUREMENT,
   GAME_EXTRACTION_SNAPSHOT_FORMAT,
   GAME_EXTRACTION_SNAPSHOT_VERSION,
   GAME_EXTRACTION_SNAPSHOT_READABLE_VERSIONS,
@@ -10,6 +13,15 @@ import {
 import { GameError } from "./errors.js";
 import { GameLotLedger } from "./lots.js";
 import { materialUnits, normalizeMaterial } from "./ledger.js";
+import {
+  binRemovedStrata,
+  interpretIntervals,
+  measureBins,
+  observeSurface,
+  prospectionMethod,
+  prospectionRng,
+  samplingPlan,
+} from "./prospecting.js";
 import {
   captureCheckpoint,
   restoreCheckpoint,
@@ -88,7 +100,35 @@ function normalizeRequest(input, context) {
   return { cell: input.cell, volume: input.volume, sampleArea: input.sampleArea };
 }
 
-const COMMAND_TYPES = new Set(["extract", "wash"]);
+const COMMAND_TYPES = new Set(["extract", "wash", "prospect"]);
+const SAMPLE_BUDGET_FIELDS = Object.freeze({
+  bulkVolume: "removedBulkVolume",
+  solidVolume: "removedSolidVolume",
+  mass: "removedMass",
+  goldFine: "removedGoldFine",
+  goldCoarse: "removedGoldCoarse",
+});
+
+function normalizeProspectRequest(input, context) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    throw new GameError("INVALID_PROSPECTION", "paramètres de prospection invalides");
+  }
+  const geology = context.state.geology;
+  if (!Number.isInteger(input.cell) || input.cell < 0 || input.cell >= geology.cellCount) {
+    throw new GameError("INVALID_PROSPECTION", "cellule de prospection invalide");
+  }
+  prospectionMethod(input.method);
+  return { cell: input.cell, method: input.method };
+}
+
+function normalizeEconomy(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value) ||
+      !Number.isSafeInteger(value.treasury) || value.treasury < 0 ||
+      !Number.isSafeInteger(value.day) || value.day < START_DAY) {
+    throw new GameError("INVALID_SNAPSHOT", "trésorerie ou calendrier invalide");
+  }
+  return { treasury: value.treasury, day: value.day };
+}
 
 function normalizeWashRequest(input) {
   if (!input || typeof input !== "object" || Array.isArray(input)) {
@@ -124,6 +164,9 @@ function requestKey(type, request) {
 
 function recordSnapshot(commandId, record) {
   const base = { commandId, type: record.type, request: clone(record.request) };
+  if (record.type === "prospect") {
+    return { ...base, attempt: record.attempt, sample: clone(record.sample), result: clone(record.result) };
+  }
   if (record.type === "wash") {
     return { ...base, recovered: clone(record.recovered), goldLotId: record.goldLotId,
       result: clone(record.result) };
@@ -170,6 +213,7 @@ export class ExtractionSession {
     }
     this.lotLedger = new GameLotLedger();
     this.commands = new Map();
+    this.economy = { treasury: START_TREASURY, day: START_DAY };
     this.assertValid();
   }
 
@@ -315,6 +359,147 @@ export class ExtractionSession {
     }
   }
 
+  // Prospection (GRM-GAME-03C) : facture la méthode et avance le calendrier.
+  // L'observation est non destructive ; l'échantillonnage et le sondage
+  // prélèvent un trou étroit dans la colonne (géologie modifiée, rollback par
+  // checkpoint V2). Le prélèvement est détruit par l'analyse : sa matière et
+  // son or exacts sont enregistrés en interne, aucun lot n'est créé.
+  prospect(command = {}) {
+    return this._enqueue(() => this._prospectNow(command));
+  }
+
+  async _prospectNow({ commandId, cell, method } = {}) {
+    if (typeof commandId !== "string" || commandId.trim().length === 0) {
+      throw new GameError("INVALID_COMMAND_ID", "identifiant de commande invalide");
+    }
+    const request = normalizeProspectRequest({ cell, method }, this.context);
+    const existing = this.commands.get(commandId);
+    if (existing) {
+      if (requestKey(existing.type, existing.request) !== requestKey("prospect", request)) {
+        throw new GameError("IDEMPOTENCY_CONFLICT", "identifiant de commande réutilisé");
+      }
+      return clone(existing.result);
+    }
+    const spec = prospectionMethod(request.method);
+    if (this.economy.treasury < spec.cost) {
+      throw new GameError("INSUFFICIENT_FUNDS",
+        `fonds insuffisants : ${spec.cost} $ requis, ${this.economy.treasury} $ disponibles`);
+    }
+    let attempt = 1;
+    for (const record of this.commands.values()) {
+      if (record.type === "prospect" && record.request.cell === request.cell &&
+          record.request.method === request.method) attempt++;
+    }
+    const economy = {
+      treasury: this.economy.treasury - spec.cost,
+      day: this.economy.day + spec.days,
+    };
+    const base = {
+      status: "prospected",
+      commandId,
+      cell: request.cell,
+      method: spec.id,
+      label: spec.label,
+      cost: spec.cost,
+      days: spec.days,
+      dayStart: this.economy.day,
+      dayEnd: economy.day,
+      treasury: economy.treasury,
+    };
+    const commit = (sample, report) => {
+      const result = { ...base, report };
+      assertNoPublicGold(result);
+      const commands = new Map(this.commands);
+      commands.set(commandId, {
+        type: "prospect",
+        request: clone(request),
+        attempt,
+        sample: sample ? clone(sample) : null,
+        result: clone(result),
+      });
+      const validation = this._validate(commands, economy);
+      if (!validation.ok) {
+        throw new GameError("INVALID_SESSION", "état global incohérent", validation.issues);
+      }
+      this.commands = commands;
+      this.economy = economy;
+      return clone(result);
+    };
+
+    if (!spec.destructive) {
+      return commit(null, { attempt, observation: observeSurface(this.context, request.cell) });
+    }
+
+    const plan = samplingPlan(this.context.state.geology, request.cell, spec);
+    const rng = prospectionRng(this.seed, { cell: request.cell, method: spec.id, attempt });
+    const checkpointBytes = await serializeCheckpoint(captureCheckpoint(this.context));
+    try {
+      const extraction = this.context.state.geology.extractMaterial(request.cell, {
+        volume: plan.volume,
+        sampleArea: plan.sampleArea,
+        period: this.context.period,
+        reason: "prospection",
+        tool: spec.id,
+      });
+      if (!(extraction.removedBulkVolume > 0)) {
+        throw new GameError("NO_MATERIAL", "aucun matériau effectivement prélevé");
+      }
+      const sample = {
+        bulkVolume: extraction.removedBulkVolume,
+        solidVolume: extraction.removedSolidVolume,
+        mass: extraction.removedMass,
+        goldFine: extraction.removedGoldFine,
+        goldCoarse: extraction.removedGoldCoarse,
+      };
+      const { totalDepth, bins } = binRemovedStrata(extraction.removedStrata, spec.binDepth);
+      const intervals = measureBins(bins, { sampleArea: plan.sampleArea, rng });
+      return commit(sample, {
+        attempt,
+        model: PROSPECTION_MEASUREMENT.model,
+        confidence: PROSPECTION_MEASUREMENT.confidence,
+        depthReached: totalDepth,
+        sampleVolume: extraction.removedBulkVolume,
+        intervals,
+        interpretation: interpretIntervals(intervals),
+      });
+    } catch (error) {
+      try {
+        this.context = await restoreCheckpoint(checkpointBytes);
+      } catch (rollbackError) {
+        throw new GameError("ROLLBACK_FAILED", "rollback de la prospection impossible", {
+          cause: rollbackError.message,
+        });
+      }
+      throw error;
+    }
+  }
+
+  getPublicEconomy() {
+    return { ...this.economy };
+  }
+
+  // Rapports de prospection publics, du plus ancien au plus récent.
+  getPublicProspectReports(cell = null) {
+    const reports = [];
+    for (const record of this.commands.values()) {
+      if (record.type !== "prospect") continue;
+      if (cell != null && record.request.cell !== cell) continue;
+      reports.push(clone(record.result));
+    }
+    return reports;
+  }
+
+  // Matière et or exacts retirés par les prélèvements de prospection (interne).
+  prospectionSampleTotalsExact() {
+    const totals = emptyUnits();
+    for (const record of this.commands.values()) {
+      if (record.type !== "prospect" || !record.sample) continue;
+      const units = materialUnits(record.sample);
+      for (const metric of MATERIAL_METRICS) totals[metric] += units[metric];
+    }
+    return totals;
+  }
+
   getCommandResult(commandId) {
     const record = this.commands.get(commandId);
     return record ? clone(record.result) : null;
@@ -352,6 +537,7 @@ export class ExtractionSession {
       version: GAME_EXTRACTION_SNAPSHOT_VERSION,
       seed: this.seed,
       checkpoint: bytesToBase64(checkpoint),
+      economy: { ...this.economy },
       lots: this.lotLedger.snapshot(),
       commands: Array.from(this.commands, ([commandId, record]) => recordSnapshot(commandId, record)),
     };
@@ -395,8 +581,26 @@ export class ExtractionSession {
         throw new GameError("INVALID_SNAPSHOT", "type de commande enregistré invalide");
       }
       assertNoPublicGold(record.result);
-      if (!record.result || typeof record.result !== "object" ||
-          typeof record.result.lotId !== "string" || !lotLedger._internalLot(record.result.lotId)) {
+      if (!record.result || typeof record.result !== "object") {
+        throw new GameError("INVALID_SNAPSHOT", "résultat enregistré incohérent");
+      }
+      if (type === "prospect") {
+        if (snapshot.version < 3) {
+          throw new GameError("INVALID_SNAPSHOT", "prospection absente des versions 1 et 2");
+        }
+        if (!Number.isSafeInteger(record.attempt) || record.attempt < 1) {
+          throw new GameError("INVALID_SNAPSHOT", "rang de prospection invalide");
+        }
+        commands.set(commandId, {
+          type,
+          request: normalizeProspectRequest(record.request, context),
+          attempt: record.attempt,
+          sample: record.sample === null ? null : normalizeMaterial(STOCK.GRAVEL, record.sample),
+          result: clone(record.result),
+        });
+        continue;
+      }
+      if (typeof record.result.lotId !== "string" || !lotLedger._internalLot(record.result.lotId)) {
         throw new GameError("INVALID_SNAPSHOT", "résultat enregistré incohérent");
       }
       if (type === "extract") {
@@ -424,6 +628,10 @@ export class ExtractionSession {
     session.context = context;
     session.lotLedger = lotLedger;
     session.commands = commands;
+    // Versions 1 et 2 : trésorerie et calendrier initiaux (décision 03C).
+    session.economy = snapshot.version >= 3 ?
+      normalizeEconomy(snapshot.economy) :
+      { treasury: START_TREASURY, day: START_DAY };
     session.assertValid();
     return session;
   }
@@ -435,6 +643,7 @@ export class ExtractionSession {
       this.context = candidate.context;
       this.lotLedger = candidate.lotLedger;
       this.commands = candidate.commands;
+      this.economy = candidate.economy;
       return this;
     });
   }
@@ -451,7 +660,7 @@ export class ExtractionSession {
     }
   }
 
-  _validate(commands) {
+  _validate(commands, economy = this.economy) {
     const issues = [];
     try {
       validateCheckpoint(this.context);
@@ -466,17 +675,31 @@ export class ExtractionSession {
     }
     const sample = this.context.state.geology.budgets.sample;
     let extractionCount = 0;
+    let prospectSampleCount = 0;
     const commandUnits = emptyUnits();
+    const removedNumbers = Object.fromEntries(MATERIAL_METRICS.map((metric) => [metric, 0]));
     const washedLots = new Set();
     const goldLots = new Set();
+    const ledger = { treasury: START_TREASURY, day: START_DAY, attempts: new Map() };
     for (const [commandId, record] of commands) {
       if (typeof commandId !== "string" || commandId.trim().length === 0) {
         issues.push({ type: "commandId" });
       }
       try {
         assertNoPublicGold(record.result);
-        if (!record.result || typeof record.result !== "object" ||
-            typeof record.result.lotId !== "string") {
+        if (!record.result || typeof record.result !== "object") {
+          issues.push({ type: "commandResult", commandId });
+          continue;
+        }
+        if (record.type === "prospect") {
+          issues.push(...this._prospectRecordIssues(commandId, record, ledger));
+          if (record.sample) {
+            prospectSampleCount++;
+            for (const metric of MATERIAL_METRICS) removedNumbers[metric] += record.sample[metric];
+          }
+          continue;
+        }
+        if (typeof record.result.lotId !== "string") {
           issues.push({ type: "commandResult", commandId });
           continue;
         }
@@ -488,7 +711,10 @@ export class ExtractionSession {
           }
           const metrics = normalizeMaterial(STOCK.GRAVEL, record.metrics);
           const units = materialUnits(metrics);
-          for (const metric of MATERIAL_METRICS) commandUnits[metric] += units[metric];
+          for (const metric of MATERIAL_METRICS) {
+            commandUnits[metric] += units[metric];
+            removedNumbers[metric] += metrics[metric];
+          }
           const lot = this.lotLedger._internalLot(record.result.lotId);
           if (!lot || lot.location === STOCK.RECOVERED_GOLD) {
             issues.push({ type: "commandResult", commandId });
@@ -502,8 +728,30 @@ export class ExtractionSession {
         issues.push({ type: "command", commandId, code: error.code, message: error.message });
       }
     }
-    if (sample.count !== extractionCount) {
-      issues.push({ type: "commandCount", value: sample.count, expected: extractionCount });
+    // Tout prélèvement géologique provient d'une extraction ou d'une
+    // prospection destructive enregistrée, avec les mêmes quantités (P2-6,
+    // P2-8). Le budget géologique est un cumul flottant : tolérance relative.
+    if (sample.count !== extractionCount + prospectSampleCount) {
+      issues.push({ type: "commandCount", value: sample.count,
+        expected: extractionCount + prospectSampleCount });
+    }
+    for (const metric of MATERIAL_METRICS) {
+      const budget = sample[SAMPLE_BUDGET_FIELDS[metric]];
+      const recorded = removedNumbers[metric];
+      if (!(Math.abs(budget - recorded) <= 1e-9 * Math.max(1, Math.abs(recorded)))) {
+        issues.push({ type: "sampleBudget", metric });
+      }
+    }
+    // Trésorerie et calendrier : entièrement dérivés des prospections.
+    let normalizedEconomy = null;
+    try {
+      normalizedEconomy = normalizeEconomy(economy);
+    } catch {
+      issues.push({ type: "economy" });
+    }
+    if (normalizedEconomy && (normalizedEconomy.treasury !== ledger.treasury ||
+        normalizedEconomy.day !== ledger.day)) {
+      issues.push({ type: "economy" });
     }
     // Complétude : tout lot de résidus provient d'un lavage enregistré, et tout
     // lot d'or est référencé par exactement une commande de lavage.
@@ -526,6 +774,38 @@ export class ExtractionSession {
       }
     }
     return { ok: issues.length === 0, issues };
+  }
+
+  _prospectRecordIssues(commandId, record, ledger) {
+    const issues = [];
+    const request = normalizeProspectRequest(record.request, this.context);
+    if (requestKey("prospect", request) !== requestKey("prospect", record.request)) {
+      issues.push({ type: "request", commandId });
+    }
+    const spec = prospectionMethod(request.method);
+    const key = `${request.cell}/${request.method}`;
+    const attempt = (ledger.attempts.get(key) ?? 0) + 1;
+    ledger.attempts.set(key, attempt);
+    if (record.attempt !== attempt) issues.push({ type: "prospectAttempt", commandId });
+    if (spec.destructive !== (record.sample !== null)) {
+      issues.push({ type: "prospectSample", commandId });
+    } else if (record.sample) {
+      normalizeMaterial(STOCK.GRAVEL, record.sample);
+    }
+    const dayStart = ledger.day;
+    ledger.treasury -= spec.cost;
+    ledger.day += spec.days;
+    if (ledger.treasury < 0) issues.push({ type: "prospectFunds", commandId });
+    const result = record.result;
+    if (result.status !== "prospected" || result.commandId !== commandId ||
+        result.cell !== request.cell || result.method !== spec.id ||
+        result.cost !== spec.cost || result.days !== spec.days ||
+        result.dayStart !== dayStart || result.dayEnd !== ledger.day ||
+        result.treasury !== ledger.treasury ||
+        !result.report || result.report.attempt !== attempt) {
+      issues.push({ type: "commandResult", commandId });
+    }
+    return issues;
   }
 
   _washRecordIssues(commandId, record, washedLots, goldLots) {

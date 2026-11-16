@@ -1,3 +1,5 @@
+import { PROSPECTION_DEFAULTS, PROSPECTION_TOOLS } from "../prospection/constants.js";
+
 export const MATERIAL_METRICS = Object.freeze([
   "bulkVolume",
   "solidVolume",
@@ -64,6 +66,44 @@ export const WASH_RECIPES = Object.freeze({
 });
 export const DEFAULT_WASH_RECIPE = "wash-v1";
 
+// Trésorerie et calendrier (GRM-GAME-03C). Montants en dollars entiers, jours
+// entiers. Seule la prospection est facturée ; le temps n'avance que par elle.
+export const START_TREASURY = 25000;
+export const START_DAY = 1;
+
+// Méthodes de prospection (GRM-GAME-03C). Tarifs et durées : paramètres de
+// gameplay provisoires. `sampleArea` (m²) et `maxDepth` (m) définissent le trou
+// prélevé dans la colonne de la cellule ; `binDepth` (m) le découpage de
+// l'analyse (null : une seule tranche). Les prélèvements sont détruits par
+// l'analyse et ne produisent aucun or commercialisable.
+export const PROSPECTION_METHODS = Object.freeze({
+  observe: Object.freeze({
+    id: "observe", label: "Observation du terrain", cost: 100, days: 1,
+    destructive: false,
+  }),
+  sample: Object.freeze({
+    id: "sample", label: "Échantillonnage", cost: 600, days: 2,
+    destructive: true, sampleArea: 0.1, maxDepth: 1.2, binDepth: null,
+  }),
+  drill: Object.freeze({
+    id: "drill", label: "Sondage", cost: 2500, days: 5,
+    destructive: true, sampleArea: 0.01, maxDepth: 12, binDepth: 1,
+  }),
+});
+
+// Modèle d'observation (effet pépite) : nombre de paillettes de l'échantillon
+// tiré selon une loi de Poisson, puis récupération à la battée. Masses et taux
+// repris du moteur M8B (src/prospection/constants.js).
+export const PROSPECTION_MEASUREMENT = Object.freeze({
+  model: "nugget-poisson-v1",
+  fineParticleMass: PROSPECTION_DEFAULTS.fineParticleMass,
+  coarseParticleMass: PROSPECTION_DEFAULTS.coarseParticleMass,
+  recoveryFine: PROSPECTION_TOOLS.pan.recoveryFine,
+  recoveryCoarse: PROSPECTION_TOOLS.pan.recoveryCoarse,
+  confidence: 0.9,
+  z: 1.6448536269514722,
+});
+
 // Commandes non implémentées par GameSession (01A). Le lavage est implémenté
 // uniquement par ExtractionSession (GRM-GAME-03A).
 export const FUTURE_COMMANDS = Object.freeze([
@@ -80,7 +120,7 @@ export const GAME_LOT_SNAPSHOT_FORMAT = "grm-game-lot-ledger";
 export const GAME_LOT_SNAPSHOT_VERSION = 2;
 export const GAME_LOT_SNAPSHOT_READABLE_VERSIONS = Object.freeze([1, 2]);
 export const GAME_EXTRACTION_SNAPSHOT_FORMAT = "grm-game-extraction-session";
-export const GAME_EXTRACTION_SNAPSHOT_VERSION = 2;
-export const GAME_EXTRACTION_SNAPSHOT_READABLE_VERSIONS = Object.freeze([1, 2]);
+export const GAME_EXTRACTION_SNAPSHOT_VERSION = 3;
+export const GAME_EXTRACTION_SNAPSHOT_READABLE_VERSIONS = Object.freeze([1, 2, 3]);
 export const GAME_SNAPSHOT_FORMAT = "grm-game-session";
 export const GAME_SNAPSHOT_VERSION = 1;
