@@ -384,3 +384,27 @@ Décisions validées par l'utilisateur le 2026-11-16 (options A, B2, C2, D).
 - **Sauvegarde v3** : ajoute `economy` et les commandes `prospect` ; la
   trésorerie et le jour enregistrés doivent égaler ceux dérivés des
   prospections.
+
+## D-24 — Présentation des tranches de prospection (GRM-GAME-03D)
+
+Règles d'affichage uniquement ; le moteur, le modèle de mesure, les rapports
+enregistrés et les sauvegardes ne changent pas.
+
+- La précision des profondeurs suit l'épaisseur réelle de la tranche : une
+  décimale à partir de 10 cm, deux à partir de 1 cm, trois en dessous, et plus
+  si les deux bornes restent identiques. Une tranche de moins de 10 cm indique
+  son épaisseur en millimètres ; une tranche d'épaisseur positive n'est jamais
+  affichée comme nulle.
+- Une tranche dont le volume analysé est inférieur à **10 % du volume nominal
+  de la méthode** (tranche complète de sondage : 0,01 m³ ; échantillon
+  complet : 0,12 m³) est signalée comme peu informative. Justification : la
+  limite de détection est inversement proportionnelle au volume analysé ; sous
+  ce seuil, elle est au moins dix fois moins bonne que celle pour laquelle la
+  méthode est conçue, et une non-détection ne permet pas une conclusion
+  comparable aux autres tranches. Le seuil d'un ordre de grandeur est un choix
+  de présentation, pas une norme scientifique.
+- Une tranche peu informative non détectée affiche « Échantillon trop faible
+  pour conclure », avec sa limite de détection ; une tranche peu informative
+  où de l'or est observé garde son estimation et son intervalle, avec la
+  mention « volume trop faible : teneur très imprécise ». Aucune valeur n'est
+  masquée.

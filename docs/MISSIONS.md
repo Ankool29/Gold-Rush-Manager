@@ -2697,3 +2697,56 @@ format à 0 $, effet pépite, cohérence de la trésorerie) : toutes détectées
   périmètre.
 - L'hydrologie utilisée par l'observation est celle de la génération ; elle
   n'est pas recalculée après extraction.
+
+## GRM-GAME-03D — Finition des rapports de prospection
+
+Branche : `work/grm-game-03d`, base `8f214314d1f8fba4ef942e393bf722336a14e118`.
+Origine : test sur appareil de 03C (tranche « 1,0–1,0 m », limite
+« 303,7 g/m³ »).
+Statut : implémenté et testé — validation humaine en attente ; aucun commit.
+
+### Diagnostic
+
+- Le sondage découpe le trou en tranches de 1 m jusqu'à la profondeur
+  atteinte. Quand la colonne dépasse à peine un mètre entier, la dernière
+  tranche ne fait que quelques millimètres. Le moteur et ses valeurs sont
+  corrects ; l'affichage à une décimale faisait paraître la tranche nulle.
+- La limite de détection d'une tranche vaut ≈ 0,01655 g / volume analysé :
+  303,7 g/m³ correspond à 5,45 × 10⁻⁵ m³, soit une tranche de 5,45 mm dans le
+  trou de 0,01 m².
+- Sur `yukon-1901` 20×20, 12 cellules produisent naturellement une tranche
+  résiduelle de moins de 5 cm (ex. cellule 101 : 0,76 mm, limite
+  2 181,5 g/m³) ; une extraction ou un échantillonnage préalable peut aussi en
+  créer.
+
+### Correction (présentation uniquement, D-24)
+
+- `src/ui/prospectViews.js` : `formatDepthRange` (précision adaptée,
+  épaisseur des tranches de moins de 10 cm), `formatDepth` (profondeur
+  atteinte au millimètre si nécessaire), `isLowInformation` /
+  `nominalVolume` (seuil documenté de 10 % du volume nominal), message
+  « Échantillon trop faible pour conclure » avec la limite de détection ;
+  `renderInterval` exporté.
+- `game.css` : intervalles repliables sur deux lignes, tranches peu
+  informatives en italique atténué. Cache `?v=03d1`.
+- Non modifiés : moteur, modèle de mesure, coûts, durées, comptabilité,
+  sauvegardes, Android.
+
+### Tests ajoutés (3)
+
+Tranche extrêmement mince (cas observé et propriété sur 77 combinaisons de
+profondeur et d'épaisseur) ; tranches ordinaires et limites de détection
+inchangées, seuil documenté ; rapport réel avec tranche résiduelle de 5,5 mm,
+identique après sauvegarde/restauration (données et HTML), sans valeur d'or
+cachée. Contre-vérification par 4 mutations : toutes détectées.
+
+### Vérifications
+
+- `npm run check:full` : 96/96 + **79/79 gameplay** + 28/28 + 18/18 + 4/4 +
+  M11A 83/83 ; `git diff --check` propre ; `audit/audit-report.json` restauré.
+- Essai de bout en bout jsdom (hors dépôt) : aucune erreur JavaScript.
+
+### Limites
+
+- Mise en page portrait/paysage non vérifiée (jsdom sans rendu).
+- Le seuil de 10 % est une règle de présentation justifiée, pas une norme.

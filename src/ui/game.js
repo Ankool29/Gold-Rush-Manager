@@ -14,7 +14,7 @@ import {
   renderEconomy,
   renderProspectButtons,
   renderProspectReports,
-} from "./prospectViews.js?v=03c1";
+} from "./prospectViews.js?v=03d1";
 
 const WORLD_SIZE = 20;
 const CELL_METERS = 4;

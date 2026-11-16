@@ -137,3 +137,6 @@ button.primary { border-color: var(--accent); color: var(--accent); font-weight:
 .interval { display: flex; justify-content: space-between; gap: 8px; padding: 1px 0; }
 .interval span:first-child { color: var(--muted); }
 .interval.detected span:last-child { color: var(--accent); }
+.interval { flex-wrap: wrap; }
+.interval span:last-child { text-align: right; margin-left: auto; }
+.interval.low-info span:last-child { color: var(--muted); font-style: italic; }

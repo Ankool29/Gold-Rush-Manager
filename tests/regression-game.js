@@ -20,7 +20,14 @@ import {
   prospectionRng,
 } from "../src/game/index.js";
 import {
+  LOW_INFORMATION_VOLUME_RATIO,
+  formatDepth,
+  formatDepthRange,
+  formatGradeShort,
+  isLowInformation,
+  nominalVolume,
   renderEconomy,
+  renderInterval,
   renderProspectButtons,
   renderProspectReports,
 } from "../src/ui/prospectViews.js";
@@ -1858,6 +1865,122 @@ test("Game UI 03C — vues de prospection publiques et échappées", async () =>
   assert.equal(hostile.includes("<script>"), false);
   for (const escaped of ["&lt;script&gt;", "&lt;b&gt;", "&lt;i&gt;", "&lt;u&gt;"]) {
     assert.ok(hostile.includes(escaped), escaped);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// GRM-GAME-03D — présentation des tranches de prospection
+// ---------------------------------------------------------------------------
+
+function textOf(html) {
+  return html.replace(/<[^>]+>/g, " ").replace(/&lt;/g, "<").replace(/\s+/g, " ").trim();
+}
+
+function displayedRange(text) {
+  const match = text.match(/^(?:à )?([\d, ]+)(?:–([\d, ]+))? m/);
+  return match ? [match[1], match[2] ?? match[1]] : null;
+}
+
+test("Game UI 03D — tranche extrêmement mince jamais affichée d'épaisseur nulle", () => {
+  // Cas observé sur appareil : tranche de 5,45 mm sous 1 m, limite 303,7 g/m³.
+  const thin = { fromDepth: 1, toDepth: 1.00545, volume: 0.0000545, deposit: { process: "lac", lithology: "sable" },
+    particles: 0, detected: false, estimatedGrade: 0, gradeLow: 0, gradeHigh: 303.7 };
+  const text = textOf(renderInterval(thin, "drill"));
+  assert.equal(text.includes("1,0–1,0 m"), false);
+  assert.match(text, /^1,000–1,00[56] m \(épaisseur 5,[45] mm\)/);
+  assert.match(text, /Échantillon trop faible pour conclure \(non détecté, limite 303,7 g\/m³\)/);
+  assert.match(renderInterval(thin, "drill"), /class="interval low-info"/);
+  // Propriété : quelle que soit la profondeur, une épaisseur positive
+  // n'est jamais affichée comme nulle.
+  const depths = [0, 0.5, 1, 1.95, 2, 7, 11.999];
+  const thicknesses = [1, 0.6, 0.1, 0.0999, 0.05, 0.01, 0.0055, 0.001, 0.00076, 0.0004, 1e-6];
+  for (const from of depths) {
+    for (const thickness of thicknesses) {
+      const shown = formatDepthRange(from, from + thickness);
+      const [low, high] = displayedRange(shown);
+      assert.ok(low !== high || /épaisseur/.test(shown), shown);
+      if (thickness < 0.1) assert.match(shown, /\(épaisseur [\d,]+ mm\)$/, shown);
+      if (low === high) assert.match(shown, /^à /, shown);
+    }
+  }
+  assert.equal(formatDepthRange(2, 2.0004), "à 2,000 m (épaisseur 0,40 mm)");
+  assert.equal(formatDepth(7.6), "7,6");
+  assert.equal(formatDepth(2.0007586902274), "2,001");
+});
+
+test("Game UI 03D — tranches ordinaires et limites de détection inchangées", () => {
+  const ordinary = [
+    [{ fromDepth: 0, toDepth: 1, volume: 0.01, deposit: { process: "lac", lithology: "limon" },
+      particles: 0, detected: false, estimatedGrade: 0, gradeLow: 0, gradeHigh: 1.6551 },
+      "0,0–1,0 m · lac / limon non détecté (< 1,7 g/m³)"],
+    [{ fromDepth: 7, toDepth: 7.6, volume: 0.006, deposit: { process: "chenal", lithology: "gravier" },
+      particles: 125, detected: true, estimatedGrade: 5.4, gradeLow: 4.7, gradeHigh: 8.9 },
+      "7,0–7,6 m · chenal / gravier 5,4 g/m³ (4,7 g/m³ à 8,9 g/m³) · 125 paillettes"],
+  ];
+  for (const [interval, expected] of ordinary) {
+    const html = renderInterval(interval, "drill");
+    assert.equal(textOf(html), expected);
+    assert.equal(html.includes("low-info"), false);
+  }
+  // Seuil documenté : 10 % du volume nominal de la méthode.
+  assert.equal(LOW_INFORMATION_VOLUME_RATIO, 0.1);
+  assert.ok(Math.abs(nominalVolume("drill") - 0.01) < 1e-12);
+  assert.ok(Math.abs(nominalVolume("sample") - 0.12) < 1e-12);
+  assert.equal(nominalVolume("observe"), null);
+  const at = (volume) => ({ volume });
+  assert.equal(isLowInformation(at(0.001), "drill"), false);
+  assert.equal(isLowInformation(at(0.000999), "drill"), true);
+  assert.equal(isLowInformation(at(0.012), "sample"), false);
+  assert.equal(isLowInformation(at(0.0119), "sample"), true);
+  // Une tranche mince où de l'or est observé garde ses valeurs, avec un avertissement.
+  const thinDetected = { fromDepth: 2, toDepth: 2.004, volume: 0.00004, deposit: null,
+    particles: 2, detected: true, estimatedGrade: 48.7, gradeLow: 10.2, gradeHigh: 610.4 };
+  const text = textOf(renderInterval(thinDetected, "drill"));
+  assert.match(text, /48,7 g\/m³ \(10,2 g\/m³ à 610,4 g\/m³\) · 2 paillettes · volume trop faible : teneur très imprécise/);
+  assert.equal(formatGradeShort(1.6551), "1,7 g/m³");
+});
+
+test("Game UI 03D — rapport réel avec tranche résiduelle, sauvegarde et confidentialité", async () => {
+  const session = prospectSession("prospect-03d");
+  // Cellule 2 : 2 m de sable ; on laisse 1,0055 m de colonne avant le sondage.
+  await session.extract({ commandId: "e", cell: 2, volume: (2 - 1.0055) * 16, sampleArea: 16 });
+  const drill = await session.prospect({ commandId: "d", cell: 2, method: "drill" });
+  const intervals = drill.report.intervals;
+  assert.equal(intervals.length, 2);
+  const residual = intervals[1];
+  assert.equal(residual.fromDepth, 1);
+  assert.ok(residual.toDepth - residual.fromDepth > 0 && residual.toDepth - residual.fromDepth < 0.01);
+  const html = renderProspectReports(session.getPublicProspectReports(2));
+  const text = textOf(html);
+  assert.equal(text.includes("1,0–1,0 m"), false);
+  assert.match(text, /0,0–1,0 m · chenal \/ sable non détecté \(< 1,7 g\/m³\)/);
+  assert.match(text, /1,000–1,00[56] m \(épaisseur 5,[45] mm\) · chenal \/ sable Échantillon trop faible pour conclure/);
+  assert.match(text, new RegExp(`limite ${formatGradeShort(residual.gradeHigh).replace(/[()]/g, "")}`));
+  assert.match(text, /Profondeur atteinte 1,006 m|Profondeur atteinte 1,005 m/);
+  // Valeurs du moteur conservées et identiques après sauvegarde/restauration.
+  const snapshot = JSON.parse(JSON.stringify(await session.snapshot()));
+  const restored = await ExtractionSession.fromSnapshot(snapshot);
+  assert.deepEqual(restored.getPublicProspectReports(), session.getPublicProspectReports());
+  assert.equal(renderProspectReports(restored.getPublicProspectReports(2)), html);
+  assert.deepEqual(restored.getCommandResult("d"), drill);
+  // Aucune quantité d'or cachée affichée (avec en plus une cellule aurifère).
+  await session.prospect({ commandId: "d3", cell: 3, method: "drill" });
+  const all = renderProspectReports(session.getPublicProspectReports());
+  assert.equal(/gold/i.test(all), false);
+  const strata = session.context.state.geology.strata;
+  const hidden = [];
+  strata.forEachStratum((index) => hidden.push(strata.goldFine[index], strata.goldCoarse[index]));
+  for (const record of session.commands.values()) {
+    if (record.sample) hidden.push(record.sample.goldFine, record.sample.goldCoarse);
+    if (record.metrics) hidden.push(record.metrics.goldFine, record.metrics.goldCoarse);
+  }
+  // Valeurs non entières seulement : un entier comme « 50 » apparaît
+  // forcément ailleurs dans la page sans rien révéler.
+  const values = hidden.filter((entry) => entry > 0 && !Number.isInteger(entry));
+  assert.ok(values.length >= 2);
+  for (const value of values) {
+    assert.equal(all.includes(String(value)), false, String(value));
+    assert.equal(all.includes(String(value).replace(".", ",")), false, String(value));
   }
 });
 
