@@ -7,6 +7,9 @@ export const PROCESS = Object.freeze({
   LAKE: 5,
   SOIL: 6,
   UNCONFORMITY: 7,
+  // GRM-GEO-05 (D-34) : matériau remis en place par l'exploitation (stérile
+  // décapé, résidus de lavage). Jamais produit par la simulation naturelle.
+  FILL: 8,
 });
 
 export const LITHO = Object.freeze({
@@ -29,6 +32,7 @@ export const PROCESS_NAMES = Object.freeze({
   [PROCESS.LAKE]: "lac",
   [PROCESS.SOIL]: "sol",
   [PROCESS.UNCONFORMITY]: "discordance",
+  [PROCESS.FILL]: "remblai",
 });
 
 export const LITHO_NAMES = Object.freeze({

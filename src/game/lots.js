@@ -24,6 +24,12 @@ import {
 const PHYSICAL_SET = new Set(PHYSICAL_STOCK_LOCATIONS);
 const LOT_SET = new Set(LOT_LOCATIONS);
 const WASH_OUTPUTS = new Set(Object.values(WASH_RECIPES).map((recipe) => recipe.output));
+
+// GRM-GEO-05 (D-34) : un lot déversé garde la trace de son stock d'origine
+// (gravier ou résidus) ; les contrôles de lavage portent sur ce stock.
+export function originLocation(lot) {
+  return lot.location === STOCK.PLACED ? lot.provenance?.placedFrom ?? null : lot.location;
+}
 const FORBIDDEN_PROVENANCE_KEYS = new Set(["goldFine", "goldCoarse", "metrics"]);
 
 function clone(value) {
@@ -472,6 +478,28 @@ export class GameLotLedger {
     };
   }
 
+  // GRM-GEO-05 (D-34) : lot entier remis en place sur la carte. La
+  // provenance enregistre l'origine et les cellules (jamais de quantité d'or).
+  placeLot({ id, sources, cells }) {
+    validateId(id);
+    const lot = this.lots.get(id);
+    if (!lot) throw new GameError("UNKNOWN_LOT", `lot inconnu: ${id}`);
+    if (!sources.includes(lot.location)) {
+      throw new GameError("INVALID_DUMP_SOURCE", `déversement impossible depuis ${lot.location}`);
+    }
+    if (!Array.isArray(cells) || cells.length === 0 || !cells.every((cell) => Number.isInteger(cell) && cell >= 0)) {
+      throw new GameError("INVALID_DUMP", "cellules de déversement invalides");
+    }
+    const candidateLots = new Map(this.lots);
+    candidateLots.set(id, {
+      ...lot,
+      location: STOCK.PLACED,
+      provenance: { ...clone(lot.provenance), placedFrom: lot.location, placedCells: [...cells] },
+    });
+    this._commit(candidateLots, this.initialUnits, buildView(candidateLots));
+    return publicLot(candidateLots.get(id));
+  }
+
   _transferFull(lot, to) {
     const from = lot.location;
     const candidateLots = new Map(this.lots);
@@ -564,14 +592,14 @@ export class GameLotLedger {
     const issues = [];
     const goldParents = new Set();
     for (const lot of this.lots.values()) {
-      if (WASH_OUTPUTS.has(lot.location) &&
+      if (WASH_OUTPUTS.has(originLocation(lot)) &&
           !Object.hasOwn(WASH_RECIPES, lot.provenance?.treatment ?? "")) {
         issues.push({ type: "treatment", id: lot.id });
       }
       if (lot.location !== STOCK.RECOVERED_GOLD) continue;
       const parentId = lot.provenance?.parentLotId;
       const parent = typeof parentId === "string" ? this.lots.get(parentId) : null;
-      if (!parent || !WASH_OUTPUTS.has(parent.location) ||
+      if (!parent || !WASH_OUTPUTS.has(originLocation(parent)) ||
           parent.provenance?.treatment !== lot.provenance?.treatment) {
         issues.push({ type: "goldParent", id: lot.id });
       } else if (goldParents.has(parentId)) {

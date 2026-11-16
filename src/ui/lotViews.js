@@ -16,6 +16,7 @@ export function displayVolume(value) {
   return formatVolume(value);
 }
 const TAILINGS = "tailings";
+const PLACED = "placed";
 
 export function escapeHtml(value) {
   return String(value).replace(/[&<>"']/g, (char) => ({
@@ -44,11 +45,33 @@ function lotLabel(lot) {
 function lotState(lot) {
   if (lot.location === TAILINGS) return "Lavé";
   if (lot.location === GRAVEL) return "À laver";
+  if (lot.location === PLACED) return "Déversé";
   return "";
 }
 
+// GRM-GEO-05 : bouton de déversement sur la cellule sélectionnée.
+function dumpButton(lot, { busy, canDump }) {
+  if (canDump === undefined) return "";
+  const disabled = busy || !canDump ? " disabled" : "";
+  return `<button type="button" data-dump="${escapeHtml(lot.id)}"${disabled}>Déverser ici</button>`;
+}
+
+// Résidus de lavage à évacuer, du plus ancien au plus récent.
+export function tailingsLots(publicLots) {
+  return publicLots.filter((lot) => lot.location === TAILINGS);
+}
+
+export function renderTailingsLots(publicLots, { busy = false, canDump = false } = {}) {
+  const tailings = tailingsLots(publicLots);
+  if (!tailings.length) return { count: 0, html: "Aucun résidu à évacuer." };
+  return {
+    count: tailings.length,
+    html: tailings.map((lot) => `<div class="lot">${lotLabel(lot)}${dumpButton(lot, { busy, canDump })}</div>`).join(""),
+  };
+}
+
 // Liste paginée des lots à laver. `limit` : nombre de lots affichés.
-export function renderPendingLots(publicLots, { limit = PENDING_PAGE_SIZE, busy = false } = {}) {
+export function renderPendingLots(publicLots, { limit = PENDING_PAGE_SIZE, busy = false, canDump } = {}) {
   const pending = pendingWashLots(publicLots);
   if (!pending.length) {
     return { count: 0, shown: 0, html: "Aucun gravier à laver." };
@@ -56,7 +79,8 @@ export function renderPendingLots(publicLots, { limit = PENDING_PAGE_SIZE, busy 
   const shown = Math.min(pending.length, Math.max(PENDING_PAGE_SIZE, limit));
   const disabled = busy ? " disabled" : "";
   const rows = pending.slice(0, shown).map((lot) =>
-    `<div class="lot">${lotLabel(lot)}<button type="button" data-wash="${escapeHtml(lot.id)}"${disabled}>Laver</button></div>`
+    `<div class="lot">${lotLabel(lot)}<button type="button" data-wash="${escapeHtml(lot.id)}"${disabled}>Laver</button>` +
+    `${dumpButton(lot, { busy, canDump })}</div>`
   );
   const remaining = pending.length - shown;
   if (remaining > 0) {

@@ -3098,3 +3098,42 @@ Décision : D-33.
 - Rendu vérifié en image (aperçu hors dépôt) et dans jsdom ; à vérifier sur
   téléphone (temps de rendu, lisibilité au doigt).
 - Pas de légende ni de réglage d'affichage pour l'instant.
+
+## GRM-GEO-05 — Exploitation visible sur la carte
+
+**Branche** `work/grm-geo-05`, depuis `work/grm-ui-04` (`c9793bc`).
+Décision : D-34.
+
+### Modification
+
+- `src/v2/constants.js` : `PROCESS.FILL` ; `src/v2/geologyState.js` :
+  `returnMaterial`, `budgets.returned`, validation ; `src/v2/m4Checkpoint.js` :
+  bilan net de l'échantillonné.
+- `src/game/constants.js` : `STOCK.PLACED`, `DUMP`, sauvegarde version 5 ;
+  `src/game/lots.js` : `placeLot`, `originLocation` ;
+  `src/game/extractionSession.js` : commande `dump` (plan, application,
+  journal, relecture, annulation, validation).
+- `src/game/landscape.js` / `prospecting.js` : indices remblai et fosse.
+- `src/ui/terrainRender.js` : tas de remblai, eau ; `src/ui/lotViews.js`,
+  `src/ui/game.js`, `game.html` : boutons « Déverser ici », section
+  « Résidus à évacuer », cache `?v=geo05a`.
+
+### Tests
+
+- `tests/run_tests.js` : remblai restitué, budgets et bilan de l'or (moteur).
+- `tests/regression-game.js` : décapage, lavage et déversement avec
+  conservation de l'or et hauteur ≤ 3 m ; fosse inondée ; indices ; sauvegarde
+  v5 identique ; falsifications (or, épaisseur, entrée manquante, version 4)
+  refusées ; lot déjà déversé et lot d'or refusés ; annulation après échec de
+  validation ; mode checkpoint refusé ; eau des cuvettes du plateau masquée.
+  Adapté : version de sauvegarde 5.
+- `npm run check:full` : 105/105 + 89/89 gameplay + 28/28 + 4/4 + M11A 83/83.
+  Essai jsdom (hors dépôt) : extraction, déversement, état « Déversé », aucune
+  erreur JavaScript.
+
+### Limites
+
+- Eau visuelle uniquement ; cuvettes naturelles du plateau du générateur 4
+  non corrigées (générateur figé), seulement masquées.
+- Pas de choix de forme du tas ni de coût de transport du déversement.
+- À vérifier sur téléphone.

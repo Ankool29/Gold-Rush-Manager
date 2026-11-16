@@ -7,7 +7,11 @@
 // - `paintCellState` : état d'une cellule creusée par le joueur.
 // N'affiche que ce qu'un prospecteur verrait : aucune teneur.
 
+import { computeHydrology } from "../v2/index.js";
+
 const ZONE = Object.freeze({ UPLAND: 0, FLOOR: 1, TRIBUTARY: 2, TERRACE: 3 });
+const FILL = 8; // PROCESS.FILL (GRM-GEO-05)
+export const WATER_MIN_DEPTH = 0.2;
 export const TERRAIN_PIXELS_PER_CELL = 4;
 
 function hash(x, y) {
@@ -142,13 +146,20 @@ export function cellStateColor(geology, terrain, cell) {
     if (column.strata[index].thickness > 1e-9) { top = column.strata[index]; break; }
   }
   const depth = Math.max(0, terrain.surface[cell] - geology.surface[cell]);
+  const height = Math.max(0, geology.surface[cell] - terrain.surface[cell]);
+  // GRM-GEO-05 : tas de remblai, clair (gravier lavé) ou brun (stérile).
+  if (top && top.process === FILL) {
+    const base = top.litho === 1 ? [184, 172, 146] : top.litho === 6 ? [160, 154, 142] : [138, 114, 84];
+    const k = 1 + Math.min(0.2, height / 15);
+    return { rgb: base.map((v) => Math.min(255, Math.round(v * k))), depth, height, fill: true };
+  }
   let base;
   if (!top) base = [118, 116, 112];                 // roche saine
   else if (top.litho === 1) base = [150, 128, 96];  // gravier
   else if (top.litho === 6) base = [128, 124, 118]; // roche altérée
   else base = [112, 94, 72];                        // silt, matière organique
   const k = 1 - Math.min(0.5, depth / 12);
-  return { rgb: base.map((v) => Math.round(v * k)), depth };
+  return { rgb: base.map((v) => Math.round(v * k)), depth, height, fill: false };
 }
 
 export function paintCellState(ctx, geology, terrain, cell, pxPerCell = TERRAIN_PIXELS_PER_CELL) {
@@ -159,6 +170,57 @@ export function paintCellState(ctx, geology, terrain, cell, pxPerCell = TERRAIN_
   ctx.strokeStyle = "rgba(40,30,22,0.55)";
   ctx.lineWidth = 1;
   ctx.strokeRect(x * pxPerCell + 0.5, y * pxPerCell + 0.5, pxPerCell - 1, pxPerCell - 1);
+}
+
+// GRM-GEO-05 : hauteur d'eau stagnante (niveau de débordement moins
+// surface) sur le relief courant : fosses inondées et cuvettes naturelles.
+export function waterDepths(geology) {
+  const hydrology = computeHydrology({
+    surface: Float64Array.from(geology.surface), size: geology.size, cellMeters: geology.cellMeters,
+  });
+  const depth = new Float32Array(geology.cellCount);
+  for (let cell = 0; cell < geology.cellCount; cell++) {
+    depth[cell] = Math.max(0, hydrology.filled[cell] - geology.surface[cell]);
+  }
+  return depth;
+}
+
+// Eau affichée : fonds de vallée, et cuvettes touchant une cellule exploitée.
+// Les cuvettes fermées des plateaux du générateur 4 (relief ondulé) ne sont
+// pas montrées : artefact du relief, pas des lacs (limite notée en D-34).
+export function visibleWater(depths, terrain, modifiedCells) {
+  const n = terrain.size, visible = new Float32Array(depths.length);
+  const seen = new Uint8Array(depths.length);
+  for (let start = 0; start < depths.length; start++) {
+    if (seen[start] || !(depths[start] > WATER_MIN_DEPTH)) continue;
+    const component = [start];
+    seen[start] = 1;
+    let keep = false;
+    for (let k = 0; k < component.length; k++) {
+      const cell = component[k];
+      if (terrain.zone[cell] !== ZONE.UPLAND || modifiedCells.has(cell)) keep = true;
+      const x = cell % n, y = (cell - x) / n;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const xx = x + dx, yy = y + dy;
+        if (xx < 0 || yy < 0 || xx >= n || yy >= n) continue;
+        const next = yy * n + xx;
+        if (!seen[next] && depths[next] > WATER_MIN_DEPTH) { seen[next] = 1; component.push(next); }
+      }
+    }
+    if (keep) for (const cell of component) visible[cell] = depths[cell];
+  }
+  return visible;
+}
+
+export function paintWater(ctx, depths, size, pxPerCell = TERRAIN_PIXELS_PER_CELL) {
+  for (let cell = 0; cell < depths.length; cell++) {
+    const d = depths[cell];
+    if (!(d > WATER_MIN_DEPTH)) continue;
+    const x = cell % size, y = (cell - x) / size;
+    const alpha = Math.min(0.92, 0.55 + d / 8);
+    ctx.fillStyle = `rgba(52,92,126,${alpha.toFixed(2)})`;
+    ctx.fillRect(x * pxPerCell, y * pxPerCell, pxPerCell, pxPerCell);
+  }
 }
 
 // Toile complète : fond calculé une fois par terrain (mis en cache), puis
@@ -184,5 +246,9 @@ export function buildRealisticCanvas(terrain, geology, extractedCells = new Set(
   const ctx = canvas.getContext("2d");
   ctx.drawImage(base, 0, 0);
   for (const cell of extractedCells) paintCellState(ctx, geology, terrain, cell, pxPerCell);
+  // L'eau ne change qu'avec le relief : recalculée seulement s'il a été modifié.
+  if (extractedCells.size) {
+    paintWater(ctx, visibleWater(waterDepths(geology), terrain, extractedCells), terrain.size, pxPerCell);
+  }
   return canvas;
 }

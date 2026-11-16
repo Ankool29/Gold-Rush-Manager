@@ -56,6 +56,9 @@ import {
   VALLEY_TERRAIN_DEFAULTS,
   REGION_TERRAIN_DEFAULTS,
   HISTORY_TERRAIN_DEFAULTS,
+  PROCESS_NAMES,
+  createCheckpointContext,
+  validateCheckpoint,
 } from "../src/v2/index.js";
 import {
   PlayerKnowledge,
@@ -3392,6 +3395,46 @@ test("V2 générateur GEO-04C: déterminisme, mètres, district stérile et vers
   assert.throws(() => build("x", 32, 4, { wallSlope: 0 }), /wallSlope/);
   assert.throws(() => build("x", 32, 4, { goldShareBasal: 0.9, goldShareBedrock: 0.2 }), /parts/);
   assert.throws(() => buildInitialTerrain({ seed: "x", size: 32, cellMeters: 4, options: { generator: 5 } }), /generator/);
+});
+
+// GRM-GEO-05 (D-34) — matériau remis en place (remblai) et bilan de l'or.
+test("V2 GEO-05: remblai restitué, budgets et bilan de l'or", () => {
+  const result = runV2Simulation({ seed: "yukon-1901", size: 20, cellMeters: 4, periods: 1,
+    terrain: { generator: 2 }, erosion: { baseDepth: 0, lateralFraction: 0 } });
+  const context = createCheckpointContext({ ...result, sediment: result.erosion.sediment },
+    { phase: "afterM3", period: result.erosion.currentPeriod });
+  const g = context.state.geology;
+  let rich = 0;
+  const goldIn = (c) => g.getColumn(c).strata.reduce((t, s) => t + s.goldFine + s.goldCoarse, 0);
+  for (let c = 1; c < g.cellCount; c++) if (goldIn(c) > goldIn(rich)) rich = c;
+  const removed = g.extractMaterial(rich, { volume: 40, sampleArea: 16, period: context.period, reason: "test" });
+  assert.ok(removed.removedGoldFine + removed.removedGoldCoarse > 1);
+  // Restitution de la moitié de l'or, sur une autre cellule.
+  const fill = { period: context.period, process: PROCESS.FILL, litho: LITHO.GRAVEL, thickness: 1.2, porosity: 0.3,
+    goldFine: removed.removedGoldFine / 2, goldCoarse: removed.removedGoldCoarse / 2 };
+  const surface = g.surface[0];
+  g.returnMaterial(0, fill);
+  assert.ok(Math.abs(g.surface[0] - surface - 1.2) < 1e-6);
+  assert.equal(g.budgets.returned.count, 1);
+  assert.ok(Math.abs(g.budgets.returned.goldFine - fill.goldFine) < 1e-12);
+  assert.ok(Math.abs(g.budgets.returned.bulkVolume - 1.2 * 16) < 1e-9);
+  validateCheckpoint(context); // bilan : or initial = couches + prélevé − restitué
+  // Un remblai porte FILL ; un dépôt naturel n'est pas une restitution.
+  assert.throws(() => g.returnMaterial(0, { ...fill, process: PROCESS.CHANNEL }), /FILL/);
+  assert.equal(g.budgets.returned.count, 1);
+  // Restitution d'or jamais prélevé : le bilan casse.
+  g.budgets.returned.goldFine += 1;
+  assert.throws(() => validateCheckpoint(context), /géologie|source|Conservation/);
+  g.budgets.returned.goldFine -= 1;
+  validateCheckpoint(context);
+  // État antérieur à GEO-05 (sans budget restitué) : accepté par la
+  // géologie, dont le bilan interne compte le remblai comme un dépôt.
+  const saved = g.budgets.returned;
+  delete g.budgets.returned;
+  assert.equal(g.validate().ok, true);
+  g.budgets.returned = saved;
+  validateCheckpoint(context);
+  assert.equal(PROCESS_NAMES[PROCESS.FILL], "remblai");
 });
 
 test("V2 intégration M7: options, erreurs et isolation du pipeline", () => {

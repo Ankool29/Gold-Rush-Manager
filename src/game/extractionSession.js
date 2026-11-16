@@ -10,10 +10,12 @@ import {
   GAME_EXTRACTION_SNAPSHOT_VERSION,
   GAME_EXTRACTION_SNAPSHOT_CHECKPOINT_VERSION,
   GAME_EXTRACTION_SNAPSHOT_READABLE_VERSIONS,
+  DUMP,
 } from "./constants.js";
 import { normalizeGameWorld, regenerateGameWorld, regenerateGameWorldWithTerrain } from "./world.js";
 import { GameError } from "./errors.js";
-import { GameLotLedger } from "./lots.js";
+import { GameLotLedger, originLocation } from "./lots.js";
+import { PROCESS, LITHO } from "../v2/constants.js";
 import { materialUnits, normalizeMaterial } from "./ledger.js";
 import {
   binRemovedStrata,
@@ -102,7 +104,8 @@ function normalizeRequest(input, context) {
   return { cell: input.cell, volume: input.volume, sampleArea: input.sampleArea };
 }
 
-const COMMAND_TYPES = new Set(["extract", "wash", "prospect"]);
+const COMMAND_TYPES = new Set(["extract", "wash", "prospect", "dump"]);
+const LITHO_VALUES = new Set(Object.values(LITHO));
 const SAMPLE_BUDGET_FIELDS = Object.freeze({
   bulkVolume: "removedBulkVolume",
   solidVolume: "removedSolidVolume",
@@ -130,6 +133,104 @@ function normalizeEconomy(value) {
     throw new GameError("INVALID_SNAPSHOT", "trésorerie ou calendrier invalide");
   }
   return { treasury: value.treasury, day: value.day };
+}
+
+// GRM-GEO-05 (D-34) — déversement d'un lot en remblai.
+function normalizeDumpRequest(input, context) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    throw new GameError("INVALID_DUMP", "paramètres de déversement invalides");
+  }
+  if (typeof input.lotId !== "string" || input.lotId.trim().length === 0) {
+    throw new GameError("INVALID_DUMP", "lot à déverser invalide");
+  }
+  const geology = context.state.geology;
+  if (!Number.isInteger(input.cell) || input.cell < 0 || input.cell >= geology.cellCount) {
+    throw new GameError("INVALID_DUMP", "cellule de déversement invalide");
+  }
+  return { lotId: input.lotId, cell: input.cell };
+}
+
+// Lithologie dominante (en épaisseur) des strates d'origine du lot.
+function dominantLitho(lot) {
+  const totals = new Map();
+  for (const stratum of lot.provenance?.strata ?? []) {
+    totals.set(stratum.litho, (totals.get(stratum.litho) ?? 0) + (stratum.thickness ?? 0));
+  }
+  let best = LITHO.GRAVEL, bestThickness = -1;
+  for (const [litho, thickness] of totals) {
+    if (LITHO_VALUES.has(litho) && litho !== LITHO.NONE && litho !== LITHO.BEDROCK && thickness > bestThickness) {
+      best = litho;
+      bestThickness = thickness;
+    }
+  }
+  return best;
+}
+
+// Tas monté en anneaux autour de la cellule visée (distance de Tchebychev),
+// au plus `DUMP.maxHeight` par cellule. Or réparti au prorata du volume ; la
+// dernière part reçoit le reste (somme exacte dans l'ordre d'application).
+function dumpPlan(geology, lot, target) {
+  const n = geology.size, area = geology.cellArea;
+  const bulk = lot.metrics.bulkVolume * DUMP.bulking;
+  if (!(bulk > 0)) throw new GameError("INVALID_DUMP", "lot sans volume");
+  const porosity = Math.fround(Math.min(0.95, Math.max(0, 1 - lot.metrics.solidVolume / bulk)));
+  const litho = dominantLitho(lot);
+  const tx = target % n, ty = (target - tx) / n;
+  const entries = [];
+  let remaining = bulk;
+  for (let r = 0; r <= DUMP.maxRadius && remaining > 1e-9; r++) {
+    for (let y = ty - r; y <= ty + r && remaining > 1e-9; y++) {
+      for (let x = tx - r; x <= tx + r && remaining > 1e-9; x++) {
+        if (Math.max(Math.abs(x - tx), Math.abs(y - ty)) !== r || x < 0 || y < 0 || x >= n || y >= n) continue;
+        const volume = Math.min(remaining, DUMP.maxHeight * area);
+        entries.push({ cell: y * n + x, thickness: volume / area, volume });
+        remaining -= volume;
+      }
+    }
+  }
+  if (remaining > 1e-9) {
+    throw new GameError("DUMP_NO_ROOM", "pas assez de place autour de la cellule pour ce lot");
+  }
+  let fine = 0, coarse = 0;
+  return entries.map((entry, index) => {
+    const last = index === entries.length - 1;
+    const share = entry.volume / bulk;
+    const goldFine = last ? lot.metrics.goldFine - fine : lot.metrics.goldFine * share;
+    const goldCoarse = last ? lot.metrics.goldCoarse - coarse : lot.metrics.goldCoarse * share;
+    fine += goldFine;
+    coarse += goldCoarse;
+    return { cell: entry.cell, thickness: entry.thickness, porosity, litho,
+      goldFine: Math.max(0, goldFine), goldCoarse: Math.max(0, goldCoarse) };
+  });
+}
+
+function applyDump(context, placement, lotId) {
+  const geology = context.state.geology;
+  for (const p of placement) {
+    geology.returnMaterial(p.cell, {
+      period: context.period, process: PROCESS.FILL, litho: p.litho,
+      thickness: p.thickness, porosity: p.porosity, goldFine: p.goldFine, goldCoarse: p.goldCoarse,
+      eventData: { reason: "remblai", lotId },
+    });
+  }
+}
+
+function normalizePlacement(input, context) {
+  const geology = context.state.geology;
+  if (!Array.isArray(input) || input.length === 0) {
+    throw new GameError("INVALID_SNAPSHOT", "déversement enregistré invalide");
+  }
+  return input.map((p) => {
+    if (!p || !Number.isInteger(p.cell) || p.cell < 0 || p.cell >= geology.cellCount ||
+        !(p.thickness > 0) || !Number.isFinite(p.thickness) ||
+        !(p.porosity >= 0 && p.porosity < 1) || !LITHO_VALUES.has(p.litho) ||
+        !(p.goldFine >= 0) || !(p.goldCoarse >= 0) ||
+        !Number.isFinite(p.goldFine) || !Number.isFinite(p.goldCoarse)) {
+      throw new GameError("INVALID_SNAPSHOT", "élément de déversement invalide");
+    }
+    return { cell: p.cell, thickness: p.thickness, porosity: p.porosity, litho: p.litho,
+      goldFine: p.goldFine, goldCoarse: p.goldCoarse };
+  });
 }
 
 function normalizeWashRequest(input) {
@@ -173,6 +274,9 @@ function recordSnapshot(commandId, record) {
     return { ...base, recovered: clone(record.recovered), goldLotId: record.goldLotId,
       result: clone(record.result) };
   }
+  if (record.type === "dump") {
+    return { ...base, placement: clone(record.placement), result: clone(record.result) };
+  }
   return { ...base, metrics: clone(record.metrics), result: clone(record.result) };
 }
 
@@ -212,6 +316,15 @@ function replayWorldCommands(context, commands) {
     if (record.type === "extract") {
       operation = { volume: record.request.volume, sampleArea: record.request.sampleArea, reason: "extraction" };
       expected = record.metrics;
+    } else if (record.type === "dump") {
+      try {
+        applyDump(context, record.placement, record.request.lotId);
+      } catch (error) {
+        throw new GameError("INVALID_SNAPSHOT", "déversement du journal impossible à rejouer", {
+          commandId, message: error.message,
+        });
+      }
+      continue;
     } else if (record.type === "prospect" && record.sample) {
       const spec = prospectionMethod(record.request.method);
       const plan = samplingPlan(geology, record.request.cell, spec);
@@ -482,6 +595,69 @@ export class ExtractionSession {
     return this._enqueue(() => this._prospectNow(command));
   }
 
+  // GRM-GEO-05 (D-34) : déverse un lot entier (stérile ou résidus) en tas
+  // autour d'une cellule. Le matériau retourne dans la géologie (remblai).
+  dump(command = {}) {
+    return this._enqueue(() => this._dumpNow(command));
+  }
+
+  async _dumpNow({ commandId, lotId, cell } = {}) {
+    if (typeof commandId !== "string" || commandId.trim().length === 0) {
+      throw new GameError("INVALID_COMMAND_ID", "identifiant de commande invalide");
+    }
+    if (!this.world) {
+      throw new GameError("DUMP_REQUIRES_WORLD", "déversement réservé aux mondes décrits (D-28)");
+    }
+    const request = normalizeDumpRequest({ lotId, cell }, this.context);
+    const existing = this.commands.get(commandId);
+    if (existing) {
+      if (requestKey(existing.type, existing.request) !== requestKey("dump", request)) {
+        throw new GameError("IDEMPOTENCY_CONFLICT", "identifiant de commande réutilisé");
+      }
+      return clone(existing.result);
+    }
+    const lot = this.lotLedger._internalLot(request.lotId);
+    if (!lot) throw new GameError("UNKNOWN_LOT", `lot inconnu: ${request.lotId}`);
+    if (!DUMP.sources.includes(lot.location)) {
+      throw new GameError("INVALID_DUMP_SOURCE", `déversement impossible depuis ${lot.location}`);
+    }
+    const placement = dumpPlan(this.context.state.geology, lot, request.cell);
+    const checkpointBytes = await this._beginMutation();
+    const lotsBefore = this.lotLedger.snapshot();
+    try {
+      applyDump(this.context, placement, request.lotId);
+      this.lotLedger.placeLot({ id: request.lotId, sources: DUMP.sources, cells: placement.map((p) => p.cell) });
+      const result = {
+        status: "dumped",
+        commandId,
+        lotId: request.lotId,
+        cell: request.cell,
+        cells: placement.map((p) => p.cell),
+        volume: lot.metrics.bulkVolume * DUMP.bulking,
+        maxThickness: Math.max(...placement.map((p) => p.thickness)),
+      };
+      assertNoPublicGold(result);
+      const commands = new Map(this.commands);
+      commands.set(commandId, { type: "dump", request: clone(request), placement: clone(placement), result: clone(result) });
+      const validation = this._validate(commands, this.economy, placement.map((p) => p.cell));
+      if (!validation.ok) {
+        throw new GameError("INVALID_SESSION", "état global incohérent", validation.issues);
+      }
+      this.commands = commands;
+      return clone(result);
+    } catch (error) {
+      try {
+        await this._rollbackMutation(checkpointBytes);
+        this.lotLedger = GameLotLedger.fromSnapshot(lotsBefore);
+      } catch (rollbackError) {
+        throw new GameError("ROLLBACK_FAILED", "rollback du déversement impossible", {
+          cause: rollbackError.message,
+        });
+      }
+      throw error;
+    }
+  }
+
   async _prospectNow({ commandId, cell, method } = {}) {
     if (typeof commandId !== "string" || commandId.trim().length === 0) {
       throw new GameError("INVALID_COMMAND_ID", "identifiant de commande invalide");
@@ -742,6 +918,18 @@ export class ExtractionSession {
       if (typeof record.result.lotId !== "string" || !lotLedger._internalLot(record.result.lotId)) {
         throw new GameError("INVALID_SNAPSHOT", "résultat enregistré incohérent");
       }
+      if (type === "dump") {
+        if (snapshot.version < 5 || !world) {
+          throw new GameError("INVALID_SNAPSHOT", "déversement absent avant la version 5");
+        }
+        commands.set(commandId, {
+          type,
+          request: normalizeDumpRequest(record.request, context),
+          placement: normalizePlacement(record.placement, context),
+          result: clone(record.result),
+        });
+        continue;
+      }
       if (type === "extract") {
         commands.set(commandId, {
           type,
@@ -834,6 +1022,9 @@ export class ExtractionSession {
     const removedNumbers = Object.fromEntries(MATERIAL_METRICS.map((metric) => [metric, 0]));
     const washedLots = new Set();
     const goldLots = new Set();
+    // GRM-GEO-05 : déversements (remblais) attendus dans la géologie.
+    const dumpedLots = new Set();
+    const returned = { count: 0, bulkVolume: 0, solidVolume: 0, goldFine: 0, goldCoarse: 0 };
     const ledger = { treasury: START_TREASURY, day: START_DAY, attempts: new Map() };
     for (const [commandId, record] of commands) {
       if (typeof commandId !== "string" || commandId.trim().length === 0) {
@@ -875,6 +1066,8 @@ export class ExtractionSession {
           }
         } else if (record.type === "wash") {
           issues.push(...this._washRecordIssues(commandId, record, washedLots, goldLots));
+        } else if (record.type === "dump") {
+          issues.push(...this._dumpRecordIssues(commandId, record, dumpedLots, returned));
         } else {
           issues.push({ type: "commandType", commandId });
         }
@@ -909,8 +1102,20 @@ export class ExtractionSession {
     }
     // Complétude : tout lot de résidus provient d'un lavage enregistré, et tout
     // lot d'or est référencé par exactement une commande de lavage.
+    // Remblais : la géologie a reçu exactement les déversements enregistrés.
+    const geologyReturned = this.context.state.geology.budgets.returned ??
+      { count: 0, bulkVolume: 0, solidVolume: 0, goldFine: 0, goldCoarse: 0 };
+    for (const key of Object.keys(returned)) {
+      const expected = returned[key], actual = geologyReturned[key];
+      if (!(Math.abs(actual - expected) <= 1e-9 * Math.max(1, Math.abs(expected)))) {
+        issues.push({ type: "returnedBudget", key, value: actual, expected });
+      }
+    }
     for (const lot of this.lotLedger._internalLots()) {
-      if (lot.location === STOCK.TAILINGS && !washedLots.has(lot.id)) {
+      if (lot.location === STOCK.PLACED && !dumpedLots.has(lot.id)) {
+        issues.push({ type: "unrecordedDump", lotId: lot.id });
+      }
+      if (originLocation(lot) === STOCK.TAILINGS && !washedLots.has(lot.id)) {
         issues.push({ type: "unrecordedWash", lotId: lot.id });
       }
       if (lot.location === STOCK.RECOVERED_GOLD && !goldLots.has(lot.id)) {
@@ -962,6 +1167,49 @@ export class ExtractionSession {
     return issues;
   }
 
+  // GRM-GEO-05 : un déversement désigne un lot déversé une seule fois, aux
+  // cellules enregistrées, avec tout son or et son volume foisonné.
+  _dumpRecordIssues(commandId, record, dumpedLots, returned) {
+    const issues = [];
+    const request = normalizeDumpRequest(record.request, this.context);
+    if (requestKey("dump", request) !== requestKey("dump", record.request)) {
+      issues.push({ type: "request", commandId });
+    }
+    const lot = this.lotLedger._internalLot(request.lotId);
+    const cells = record.placement.map((p) => p.cell);
+    if (!lot || lot.location !== STOCK.PLACED || !DUMP.sources.includes(lot.provenance.placedFrom) ||
+        JSON.stringify(lot.provenance.placedCells) !== JSON.stringify(cells)) {
+      issues.push({ type: "dumpLot", commandId });
+    }
+    if (dumpedLots.has(request.lotId)) issues.push({ type: "duplicateDump", commandId });
+    dumpedLots.add(request.lotId);
+    let bulk = 0, fine = 0, coarse = 0;
+    for (const p of record.placement) {
+      const volume = p.thickness * this.context.state.geology.cellArea;
+      returned.count++;
+      returned.bulkVolume += volume;
+      returned.solidVolume += volume * (1 - Math.fround(p.porosity));
+      returned.goldFine += p.goldFine;
+      returned.goldCoarse += p.goldCoarse;
+      bulk += volume;
+      fine += p.goldFine;
+      coarse += p.goldCoarse;
+    }
+    if (lot) {
+      const close = (a, b) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(b));
+      if (!close(bulk, lot.metrics.bulkVolume * DUMP.bulking) ||
+          !close(fine, lot.metrics.goldFine) || !close(coarse, lot.metrics.goldCoarse)) {
+        issues.push({ type: "dumpBalance", commandId });
+      }
+    }
+    const result = record.result;
+    if (result.status !== "dumped" || result.commandId !== commandId || result.lotId !== request.lotId ||
+        result.cell !== request.cell || JSON.stringify(result.cells) !== JSON.stringify(cells)) {
+      issues.push({ type: "commandResult", commandId });
+    }
+    return issues;
+  }
+
   _washRecordIssues(commandId, record, washedLots, goldLots) {
     const issues = [];
     const request = normalizeWashRequest(record.request);
@@ -971,7 +1219,7 @@ export class ExtractionSession {
     const recovered = normalizeRecovered(record.recovered);
     const recipe = WASH_RECIPES[request.recipeId];
     const lot = this.lotLedger._internalLot(request.lotId);
-    if (!lot || lot.location !== recipe.output || lot.provenance.treatment !== recipe.id) {
+    if (!lot || originLocation(lot) !== recipe.output || lot.provenance.treatment !== recipe.id) {
       issues.push({ type: "washLot", commandId });
     }
     if (washedLots.has(request.lotId)) issues.push({ type: "duplicateWash", commandId });

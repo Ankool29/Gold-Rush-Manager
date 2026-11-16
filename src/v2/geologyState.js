@@ -11,6 +11,10 @@ import {
 
 const UINT32_MAX = 0xffffffff;
 
+export function emptyReturnedBudget() {
+  return { count: 0, bulkVolume: 0, solidVolume: 0, goldFine: 0, goldCoarse: 0 };
+}
+
 export class GeologyState {
   constructor({
     size,
@@ -97,6 +101,8 @@ export class GeologyState {
         removedGoldFine: 0,
         removedGoldCoarse: 0,
       },
+      // GRM-GEO-05 (D-34) : matériau prélevé puis remis en place (remblais).
+      returned: emptyReturnedBudget(),
     };
 
     const initial = this.strata.totals();
@@ -106,6 +112,29 @@ export class GeologyState {
     this.budgets.gold.depositedCoarse = initial.goldCoarse;
 
     this.recomputeAllSurfaces();
+  }
+
+  // GRM-GEO-05 (D-34) : remet en place du matériau précédemment prélevé
+  // (`extractMaterial`), sous forme de remblai. Le dépôt est crédité comme tout
+  // dépôt ; le budget `returned` le distingue pour que le bilan de l'or compte
+  // « prélevé − restitué ». Tout ou rien.
+  returnMaterial(cell, deposit) {
+    if (!deposit || deposit.process !== PROCESS.FILL) {
+      throw new RangeError("un remblai porte le processus FILL");
+    }
+    const returned = this.budgets.returned ?? emptyReturnedBudget();
+    const bulk = deposit.thickness * this.cellArea;
+    const next = {
+      count: returned.count + 1,
+      bulkVolume: returned.bulkVolume + bulk,
+      solidVolume: returned.solidVolume + bulk * (1 - Math.fround(deposit.porosity ?? 0)),
+      goldFine: returned.goldFine + (deposit.goldFine ?? 0),
+      goldCoarse: returned.goldCoarse + (deposit.goldCoarse ?? 0),
+    };
+    for (const [key, value] of Object.entries(next)) requireStock(value, `restitué ${key}`);
+    const record = this.addDeposit(cell, deposit);
+    this.budgets.returned = next;
+    return record;
   }
 
   advanceTo(period) {
@@ -662,6 +691,12 @@ export class GeologyState {
     for (const [key, value] of Object.entries(sample)) {
       if (!Number.isFinite(value) || value < 0) {
         issues.push({ type: "sampleBudget", key, value });
+      }
+    }
+    // Absent des états antérieurs à GRM-GEO-05 : compté comme nul.
+    for (const [key, value] of Object.entries(this.budgets.returned ?? {})) {
+      if (!Number.isFinite(value) || value < 0) {
+        issues.push({ type: "returnedBudget", key, value });
       }
     }
     if (!Number.isInteger(sample.count) || sample.count < 0) {

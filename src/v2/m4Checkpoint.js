@@ -201,10 +201,11 @@ function assertCheckpoint(c) {
   for (const group of Object.values(g.budgets)) for (const value of Object.values(group)) {
     requireState(finiteStock(value), 'InvalidNumericState', 'budget invalide');
   }
+  // Or hors du terrain : prélevé moins restitué en remblai (GRM-GEO-05).
   const sampleTotals = {
     totals: () => ({
-      extractedGoldFine: g.budgets.sample.removedGoldFine,
-      extractedGoldCoarse: g.budgets.sample.removedGoldCoarse,
+      extractedGoldFine: g.budgets.sample.removedGoldFine - (g.budgets.returned?.goldFine ?? 0),
+      extractedGoldCoarse: g.budgets.sample.removedGoldCoarse - (g.budgets.returned?.goldCoarse ?? 0),
     }),
   };
   requireState(g.validate().ok && gold.validate({ samples: sampleTotals }).ok,

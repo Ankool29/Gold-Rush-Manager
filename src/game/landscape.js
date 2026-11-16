@@ -4,6 +4,7 @@
 // (générateur 4, `terrain.features`). Sans terrain détaillé : aucune ligne.
 
 const ZONE = Object.freeze({ UPLAND: 0, FLOOR: 1, TRIBUTARY: 2, TERRACE: 3 });
+const FILL = 8; // PROCESS.FILL (GRM-GEO-05)
 const QUARTZ_RADIUS = 160;
 const WORKINGS_RADIUS = 40;
 const CONFLUENCE_RADIUS = 120;
@@ -18,8 +19,26 @@ export function hasLandscape(terrain) {
   return Boolean(terrain?.features?.valleyKappa && terrain.zone && terrain.valleyNode);
 }
 
-export function describeLandscape(terrain, cell) {
-  if (!hasLandscape(terrain)) return [];
+// GRM-GEO-05 : traces de l'exploitation sur la parcelle (relief courant).
+function workedGround(terrain, cell, geology) {
+  if (!geology) return [];
+  const lines = [];
+  const column = geology.getColumn(cell);
+  let top = null;
+  for (let index = column.strata.length - 1; index >= 0; index--) {
+    if (column.strata[index].thickness > 1e-9) { top = column.strata[index]; break; }
+  }
+  if (top?.process === FILL) lines.push("Remblai : déblais d'exploitation déversés ici.");
+  const pit = terrain.surface[cell] - geology.surface[cell];
+  if (pit > 0.5) {
+    const depth = String(Math.round(pit * 10) / 10).replace(".", ",");
+    lines.push(`Fosse d'exploitation : ${depth} m sous le terrain naturel.`);
+  }
+  return lines;
+}
+
+export function describeLandscape(terrain, cell, geology = null) {
+  if (!hasLandscape(terrain)) return terrain?.surface ? workedGround(terrain, cell, geology) : [];
   const { size, cellMeters, zone, features } = terrain;
   const x = cell % size, y = (cell - x) / size;
   const lines = [];
@@ -83,5 +102,5 @@ export function describeLandscape(terrain, cell) {
   }
   if (onCell) lines.push("Ancien puits sur la parcelle : terrain déjà fouillé par des pionniers.");
   else if (working <= WORKINGS_RADIUS) lines.push(`Déblais d'anciens travaux à environ ${roundTo(working, 5)} m.`);
-  return lines;
+  return [...workedGround(terrain, cell, geology), ...lines];
 }

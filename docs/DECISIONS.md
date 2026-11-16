@@ -689,3 +689,31 @@ gisements émergent) est reprise par étapes, sans simulation cellulaire :
 - Générateur 4 : exporte en plus la courbure et le facteur de gorge des nœuds,
   les confluences et le côté de chaque cellule (`valleySigned`), sans effet sur
   la géologie ni l'empreinte.
+
+## D-34 — Exploitation visible sur la carte : déversement et eau (GRM-GEO-05)
+
+- **Remblai** : nouveau processus `PROCESS.FILL` (8, « remblai »). Les
+  matériaux extraits (lots `gravel`) et les résidus de lavage (`tailings`)
+  peuvent être déversés sur une parcelle (commande `dump`, mondes décrits
+  uniquement). Le volume posé est le volume foisonné × 1,25, au plus 3 m par
+  cellule ; au-delà, le tas s'étale en anneaux (rayon ≤ 10 cellules). L'or
+  résiduel du lot est réparti proportionnellement, la dernière part recevant
+  le reste (bilan exact).
+- **Conservation** : `GeologyState.returnMaterial` ajoute la couche et tient
+  `budgets.returned` ; le bilan du cycle de l'or du checkpoint compte
+  l'échantillonné net (`removed − returned`). Le lot passe à l'état
+  `placed` et garde son origine (`placedFrom`, `placedCells`).
+- **Sauvegarde** : version 5 ; le déversement est une commande du journal,
+  rejouée et vérifiée cellule par cellule (D-28/D-29) ; un déversement dans une
+  sauvegarde < 5 ou en mode checkpoint est refusé.
+- **Eau** : rendu seulement. La profondeur d'eau vient de `computeHydrology`
+  (remplissage des cuvettes jusqu'au seuil) ; une fosse creusée sous le niveau
+  de débordement apparaît en eau. Pour ne pas peindre les cuvettes fermées
+  naturelles du plateau du générateur 4 (3 à 9 % des cellules, jusqu'à 7 m),
+  seules sont affichées les eaux de fond de vallée et celles qui touchent une
+  cellule modifiée. Limite connue : ces cuvettes du générateur 4 (figé, D-28)
+  ne sont pas corrigées ; l'eau n'a aucun effet de jeu (pompage, inondation
+  du travail) pour l'instant.
+- **Observation** : nouveaux indices « Remblai : déblais d'exploitation
+  déversés ici. » et « Fosse d'exploitation : X m sous le terrain naturel. »
+  (sur tout monde décrit, même sans paysage).

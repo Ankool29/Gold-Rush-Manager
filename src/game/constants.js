@@ -24,6 +24,8 @@ export const STOCK = Object.freeze({
   TAILINGS: "tailings",
   RECOVERED_GOLD: "recoveredGold",
   SOLD_GOLD: "soldGold",
+  // GRM-GEO-05 (D-34) : lot remis en place sur la carte (remblai).
+  PLACED: "placed",
 });
 
 export const STOCK_LOCATIONS = Object.freeze(Object.values(STOCK));
@@ -34,6 +36,7 @@ export const PHYSICAL_STOCK_LOCATIONS = Object.freeze([
   STOCK.PLANT_FEED,
   STOCK.CONCENTRATE,
   STOCK.TAILINGS,
+  STOCK.PLACED,
 ]);
 
 export const GOLD_STOCK_LOCATIONS = Object.freeze([
@@ -122,8 +125,20 @@ export const GAME_LOT_SNAPSHOT_READABLE_VERSIONS = Object.freeze([1, 2]);
 export const GAME_EXTRACTION_SNAPSHOT_FORMAT = "grm-game-extraction-session";
 // Version 4 (GRM-GEO-04A, D-28) : monde décrit (graine, générateur, empreinte)
 // et journal rejoué, sans checkpoint complet.
-export const GAME_EXTRACTION_SNAPSHOT_VERSION = 4;
+export const GAME_EXTRACTION_SNAPSHOT_VERSION = 5;
 export const GAME_EXTRACTION_SNAPSHOT_CHECKPOINT_VERSION = 3;
-export const GAME_EXTRACTION_SNAPSHOT_READABLE_VERSIONS = Object.freeze([1, 2, 3, 4]);
+export const GAME_EXTRACTION_SNAPSHOT_READABLE_VERSIONS = Object.freeze([1, 2, 3, 4, 5]);
+
+// GRM-GEO-05 (D-34) — déversement d'un lot en remblai. Foisonnement : un
+// matériau excavé occupe plus de volume qu'en place. Le tas est monté
+// cellule par cellule, en anneaux autour de la cellule visée, sans dépasser
+// `maxHeight` par cellule. Seuls les lots de gravier non lavé (stérile ou
+// gravier) et les résidus de lavage se déversent.
+export const DUMP = Object.freeze({
+  bulking: 1.25,
+  maxHeight: 3,
+  maxRadius: 10,
+  sources: Object.freeze(["gravel", "tailings"]),
+});
 export const GAME_SNAPSHOT_FORMAT = "grm-game-session";
 export const GAME_SNAPSHOT_VERSION = 1;

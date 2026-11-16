@@ -98,7 +98,7 @@ export function observeSurface(context, cell, terrain = null) {
     stream: streamIndex(current, geology, cell),
     runoff: dischargeClass(current, cell),
     // GRM-UI-04 : indices de paysage (qualitatifs, sans teneur).
-    clues: describeLandscape(terrain, cell),
+    clues: describeLandscape(terrain, cell, geology),
   };
 }
 

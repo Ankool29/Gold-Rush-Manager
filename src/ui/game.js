@@ -1,14 +1,15 @@
 import { ExtractionSession, PROSPECTION_METHODS, generateGameWorld, hasLandscape } from "../game/index.js";
 import { MapView } from "./mapView.js?v=02f3";
 import { buildTerrainCanvas, publicCellView } from "./v2Layers.js?v=02f3";
-import { buildRealisticCanvas } from "./terrainRender.js?v=ui04a";
+import { buildRealisticCanvas } from "./terrainRender.js?v=geo05a";
 import { formatMass, formatThickness, formatVolume, frNumber } from "./format.js";
 import {
   PENDING_PAGE_SIZE,
   displayVolume,
   renderPendingLots,
   renderRecentLots,
-} from "./lotViews.js?v=03b1";
+  renderTailingsLots,
+} from "./lotViews.js?v=geo05a";
 import {
   formatDollars,
   renderEconomy,
@@ -42,6 +43,8 @@ const volumesEl = document.getElementById("volumes");
 const inventoryEl = document.getElementById("inventory");
 const lotsEl = document.getElementById("lots");
 const pendingEl = document.getElementById("pending-lots");
+const tailingsEl = document.getElementById("tailings-lots");
+const tailingsCountEl = document.getElementById("tailings-count");
 const pendingCountEl = document.getElementById("pending-count");
 const economyEl = document.getElementById("economy");
 const prospectButtonsEl = document.getElementById("prospect-buttons");
@@ -135,6 +138,7 @@ function selectCell(x, y) {
   view.setSelection(x, y);
   renderCellInfo();
   updateProspection();
+  updateInventory(); // boutons « Déverser ici » (GRM-GEO-05)
   extractButton.disabled = state.busy;
 }
 
@@ -217,9 +221,14 @@ function updateInventory() {
     `<div><span>Or récupéré</span><b>${formatMass(stocks.recoveredGoldGrams)}</b></div>`;
   // Vues publiques uniquement : aucune quantité d'or n'y figure.
   const lots = state.session.getPublicLots();
-  const pending = renderPendingLots(lots, { limit: state.pendingLimit, busy: state.busy });
+  // Déversement possible en mode « monde » quand une parcelle est choisie.
+  const canDump = state.session.world ? Boolean(state.selected) : undefined;
+  const pending = renderPendingLots(lots, { limit: state.pendingLimit, busy: state.busy, canDump });
   pendingCountEl.textContent = pending.count ? `(${pending.count})` : "";
   pendingEl.innerHTML = pending.html;
+  const tailings = renderTailingsLots(lots, { busy: state.busy, canDump: Boolean(canDump) });
+  tailingsCountEl.textContent = tailings.count ? `(${tailings.count})` : "";
+  tailingsEl.innerHTML = tailings.html;
   lotsEl.innerHTML = renderRecentLots(lots);
 }
 
@@ -235,6 +244,28 @@ async function washLot(lotId) {
     setStatus(`Lot ${result.lotId} lavé — ${formatMass(result.recoveredGrams)} d'or récupéré.`);
   } catch (error) {
     setStatus(`Lavage refusé : ${error.message}`, true);
+  } finally {
+    setBusy(false);
+  }
+}
+
+// GRM-GEO-05 : déverse un lot en tas autour de la parcelle sélectionnée.
+async function dumpLot(lotId) {
+  if (state.busy || !state.session || !lotId || !state.selected) return;
+  setBusy(true);
+  setStatus(`Déversement du lot ${lotId}…`);
+  try {
+    const result = await state.session.dump({ commandId: commandId(), lotId, cell: state.selected.cell });
+    for (const cell of result.cells) state.extractedCells.add(cell);
+    rebuildMap();
+    renderCellInfo();
+    updateInventory();
+    updateDiagnostics();
+    logDiagnostic("dump", { lotId: result.lotId, cells: result.cells.length });
+    setStatus(`Lot ${result.lotId} déversé sur ${result.cells.length} parcelle${result.cells.length > 1 ? "s" : ""} ` +
+      `(tas de ${formatThickness(result.maxThickness)} au plus).`);
+  } catch (error) {
+    setStatus(`Déversement refusé : ${error.message}`, true);
   } finally {
     setBusy(false);
   }
@@ -369,8 +400,9 @@ async function applySnapshotText(text) {
   state.session = restored;
   state.pendingLimit = PENDING_PAGE_SIZE;
   state.selected = null;
+  // Cellules creusées et cellules de remblai (GRM-GEO-05).
   state.extractedCells = new Set(
-    restored.getPublicLots().map((lot) => lot.provenance.cell)
+    restored.getPublicLots().flatMap((lot) => [lot.provenance.cell, ...(lot.provenance.placedCells ?? [])])
   );
   view.setSelection(null);
   rebuildMap({ recenter: true });
@@ -428,10 +460,19 @@ pendingEl.addEventListener("click", (event) => {
     washLot(washButton.dataset.wash);
     return;
   }
+  const dumpButton = event.target.closest?.("button[data-dump]");
+  if (dumpButton) {
+    dumpLot(dumpButton.dataset.dump);
+    return;
+  }
   if (event.target.closest?.("button[data-more-pending]") && !state.busy) {
     state.pendingLimit += PENDING_PAGE_SIZE;
     updateInventory();
   }
+});
+tailingsEl.addEventListener("click", (event) => {
+  const dumpButton = event.target.closest?.("button[data-dump]");
+  if (dumpButton) dumpLot(dumpButton.dataset.dump);
 });
 saveButton.addEventListener("click", saveGame);
 loadButton.addEventListener("click", () => {

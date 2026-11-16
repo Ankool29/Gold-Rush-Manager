@@ -37,6 +37,7 @@ import {
   recentLots,
   renderPendingLots,
   renderRecentLots,
+  renderTailingsLots,
 } from "../src/ui/lotViews.js";
 import { GeologyState, HydrologyState, ErosionState, SedimentationState, GoldCycleState,
   PROCESS, LITHO, createCheckpointContext } from "../src/v2/index.js";
@@ -44,7 +45,8 @@ import { publicCellView } from "../src/ui/v2Layers.js";
 import { MapView, fitWidthScale } from "../src/ui/mapView.js";
 import { GAME_WORLD, GAME_WORLD_VERSIONS, generateGameWorld, regenerateGameWorld } from "../src/game/world.js";
 import { describeLandscape, hasLandscape } from "../src/game/landscape.js";
-import { renderTerrainPixels, cellStateColor } from "../src/ui/terrainRender.js";
+import { renderTerrainPixels, cellStateColor, waterDepths, visibleWater, WATER_MIN_DEPTH } from "../src/ui/terrainRender.js";
+import { DUMP } from "../src/game/constants.js";
 
 const cases = [];
 const test = (name, run) => cases.push({ name, run });
@@ -2106,7 +2108,7 @@ test("Sauvegarde GEO-04A — monde décrit, journal rejoué à l'identique", asy
   assert.equal(await session._beginMutation(), null, "aucun checkpoint complet par commande");
   await playSome(session, rich);
   const snapshot = await session.snapshot();
-  assert.equal(snapshot.version, 4);
+  assert.equal(snapshot.version, 5); // v5 depuis GRM-GEO-05 (déversements)
   assert.equal(snapshot.checkpoint, undefined);
   assert.deepEqual(snapshot.world, world);
   const text = JSON.stringify(snapshot);
@@ -2285,6 +2287,117 @@ test("Paysage UI-04 — indices d'observation, rendu et terrain après chargemen
   assert.ok(untouched.depth < 1e-3, `profondeur ${untouched.depth}`); // arrondis du recalcul de surface
 });
 
+// GRM-GEO-05 (D-34) — exploitation visible : décapage, déversement, eau.
+async function dumpScenario() {
+  const { context, world, result } = generateGameWorld("yukon-1901", 2);
+  const session = new ExtractionSession({ context, seed: "geo-05", world, terrain: result.terrain });
+  const geology = () => session.context.state.geology;
+  const goldIn = (cell) => geology().getColumn(cell).strata.reduce((t, s) => t + s.goldFine + s.goldCoarse, 0);
+  let rich = 0;
+  for (let cell = 1; cell < geology().cellCount; cell++) if (goldIn(cell) > goldIn(rich)) rich = cell;
+  const goldTotal = () => { let t = 0; for (let c = 0; c < geology().cellCount; c++) t += goldIn(c); return t; };
+  const initialGold = goldTotal();
+  const cover = geology().getColumn(rich).strata.filter((s) => s.process === 3 || s.process === 6)
+    .reduce((t, s) => t + s.thickness, 0);
+  const strip = await session.extract({ commandId: "strip", cell: rich, volume: cover * 16 * 0.999, sampleArea: 16 });
+  const dumpStrip = await session.dump({ commandId: "dump-strip", lotId: strip.lotId, cell: 0 });
+  const pay = await session.extract({ commandId: "pay", cell: rich,
+    volume: geology().strata.totalThickness(rich) * 16 * 0.999, sampleArea: 16 });
+  const wash = await session.wash({ commandId: "wash", lotId: pay.lotId });
+  const dumpTailings = await session.dump({ commandId: "dump-tail", lotId: pay.lotId, cell: 399 });
+  return { session, result, rich, strip, pay, wash, dumpStrip, dumpTailings, geology, goldTotal, initialGold };
+}
+
+test("Exploitation GEO-05 — décapage, lavage, déversement et conservation", async () => {
+  const s = await dumpScenario();
+  const geology = s.geology();
+  assert.equal(s.session.validate().ok, true);
+  // Lots déversés : état « placé », origine conservée.
+  const strip = s.session.lotLedger._internalLot(s.strip.lotId);
+  const tail = s.session.lotLedger._internalLot(s.pay.lotId);
+  assert.equal(strip.location, STOCK.PLACED);
+  assert.equal(strip.provenance.placedFrom, STOCK.GRAVEL);
+  assert.equal(tail.provenance.placedFrom, STOCK.TAILINGS);
+  // Tas : au plus 3 m par cellule, couche « remblai » au sommet, volume foisonné.
+  for (const cell of [...s.dumpStrip.cells, ...s.dumpTailings.cells]) {
+    const top = geology.getColumn(cell).strata.at(-1);
+    assert.equal(top.process, PROCESS.FILL);
+    assert.ok(top.thickness <= DUMP.maxHeight + 1e-9);
+  }
+  const placed = s.dumpTailings.cells.reduce((t, c) => t + geology.getColumn(c).strata.at(-1).thickness * 16, 0);
+  assert.ok(Math.abs(placed - tail.metrics.bulkVolume * DUMP.bulking) < 1e-6);
+  // Or : celui des résidus est revenu dans le terrain ; seul l'or récupéré en sort.
+  assert.ok(Math.abs(s.goldTotal() + s.wash.recoveredGrams - s.initialGold) < 1e-6);
+  assert.ok(geology.budgets.returned.goldFine + geology.budgets.returned.goldCoarse > 0);
+  // Interface : boutons de déversement selon la sélection.
+  const lots = s.session.getPublicLots();
+  assert.ok(!renderPendingLots(lots, {}).html.includes("data-dump"), "pas de bouton sans mode monde");
+  assert.equal(renderTailingsLots(lots, { canDump: true }).count, 0, "résidus évacués");
+});
+
+test("Exploitation GEO-05 — fosse inondée, indices, sauvegarde, refus et annulation", async () => {
+  const s = await dumpScenario();
+  const geology = s.geology();
+  // La fosse se remplit d'eau jusqu'à son seuil.
+  const depths = waterDepths(geology);
+  assert.ok(depths[s.rich] > WATER_MIN_DEPTH, `eau ${depths[s.rich]}`);
+  const shown = visibleWater(depths, s.result.terrain, new Set([s.rich]));
+  assert.equal(shown[s.rich], depths[s.rich]);
+  // Indices d'observation : fosse et remblai.
+  const pitClues = (await s.session.prospect({ commandId: "o-pit", cell: s.rich, method: "observe" })).report.observation.clues;
+  assert.ok(pitClues.some((l) => /^Fosse d'exploitation : \d+(,\d)? m sous le terrain naturel\.$/.test(l)), pitClues.join(" | "));
+  const fillClues = (await s.session.prospect({ commandId: "o-fill", cell: 0, method: "observe" })).report.observation.clues;
+  assert.ok(fillClues.includes("Remblai : déblais d'exploitation déversés ici."));
+  // Rendu : tas clair de gravier lavé.
+  assert.equal(cellStateColor(geology, s.result.terrain, s.dumpTailings.cells[0]).fill, true);
+  // Sauvegarde v5 relue à l'identique.
+  const text = JSON.stringify(await s.session.snapshot());
+  const snapshot = JSON.parse(text);
+  assert.equal(snapshot.version, 5);
+  const restored = await ExtractionSession.fromSnapshot(JSON.parse(text));
+  assert.equal(JSON.stringify(await restored.snapshot()), text);
+  assert.deepEqual(Array.from(restored.context.state.geology.surface), Array.from(geology.surface));
+  // Falsifications et versions.
+  const tamper = async (mutate) => {
+    const copy = JSON.parse(text); mutate(copy);
+    await assert.rejects(ExtractionSession.fromSnapshot(copy), /INVALID|invalide|incohérent|absent|version/);
+  };
+  const dumpRecord = (copy) => copy.commands.find((c) => c.commandId === "dump-tail");
+  await tamper((c) => { dumpRecord(c).placement[0].goldFine += 1; });
+  await tamper((c) => { dumpRecord(c).placement[0].thickness *= 1.01; });
+  await tamper((c) => { dumpRecord(c).placement.pop(); });
+  await tamper((c) => { c.version = 4; });
+  // Refus : lot déjà déversé, lot d'or, mode checkpoint.
+  await assert.rejects(s.session.dump({ commandId: "again", lotId: s.pay.lotId, cell: 5 }), /INVALID_DUMP_SOURCE|impossible/);
+  const goldLot = Array.from(s.session.lotLedger.lots.values()).find((lot) => lot.location === STOCK.RECOVERED_GOLD);
+  await assert.rejects(s.session.dump({ commandId: "gold", lotId: goldLot.id, cell: 5 }), /impossible/);
+  // Annulation : déversement refusé par la validation, état identique.
+  const extra = await s.session.extract({ commandId: "extra", cell: 210, volume: 4, sampleArea: 16 });
+  const before = JSON.stringify(await s.session.snapshot());
+  const validate = s.session._validate;
+  s.session._validate = () => ({ ok: false, issues: [{ type: "injected" }] });
+  await assert.rejects(s.session.dump({ commandId: "x", lotId: extra.lotId, cell: 100 }), /incohérent/);
+  s.session._validate = validate;
+  assert.equal(JSON.stringify(await s.session.snapshot()), before);
+  await s.session.dump({ commandId: "x", lotId: extra.lotId, cell: 100 });
+  assert.equal(s.session.validate().ok, true);
+});
+
+test("Exploitation GEO-05 — checkpoint refusé, eau naturelle du plateau masquée", async () => {
+  const session = new ExtractionSession({ context: extractionContext(), seed: "geo-05-cp" });
+  const lot = await session.extract({ commandId: "e", cell: 0, volume: 2, sampleArea: 16 });
+  await assert.rejects(session.dump({ commandId: "d", lotId: lot.lotId, cell: 1 }),
+    (error) => error.code === "DUMP_REQUIRES_WORLD");
+  // Générateur 4 : les cuvettes fermées du plateau ne sont pas peintes.
+  const { context, result } = generateGameWorld("yukon-1901", 4);
+  const geology = context.state.geology;
+  const depths = waterDepths(geology);
+  const shown = visibleWater(depths, result.terrain, new Set());
+  for (let cell = 0; cell < depths.length; cell++) {
+    if (shown[cell] > 0) assert.notEqual(result.terrain.zone[cell], 0, "eau visible hors plateau seulement");
+  }
+});
+
 let failures = 0;
 for (const { name, run } of cases) {
   try {
@@ -2294,7 +2407,7 @@ for (const { name, run } of cases) {
     console.log(`PASS jeu ${name}`);
   } catch (error) {
     failures++;
-    console.error(`FAIL jeu ${name}`, error.stack);
+    console.error(`FAIL jeu ${name}`, error.message, error.stack);
   }
 }
 console.log(`${cases.length - failures}/${cases.length} tests gameplay conformes`);
