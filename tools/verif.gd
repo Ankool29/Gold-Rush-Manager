@@ -10,6 +10,7 @@ func _init() -> void:
 			erreurs += 1
 	if erreurs == 0:
 		erreurs += _tester_carte()
+		erreurs += _tester_chantier()
 	print("=== VERIF === ", erreurs, " erreur(s)")
 	quit(1 if erreurs > 0 else 0)
 
@@ -43,4 +44,27 @@ func _tester_carte() -> int:
 		if v > 0.8:
 			riches += 1
 	print("Cases riches (> 0,8 g/m³) : ", riches, " sur ", a.teneur.size())
+	return 0
+
+
+# Chantier sans intervention ; un tas plus loin = moins de volume creusé dans le même temps.
+func _tester_chantier() -> int:
+	var t: Dictionary = load("res://scripts/sim/donnees.gd").charger("terrain")
+	var e: Dictionary = load("res://scripts/sim/donnees.gd").charger("engins")
+	var Mo: Script = load("res://scripts/sim/monde.gd")
+	var volumes := []
+	for distance in [6, 80]:
+		var debut := Time.get_ticks_msec()
+		var m = Mo.new(42, t, e)
+		var p: Vector2i = m.pelle
+		m.definir_zone(p + Vector2i(-6, 8), p + Vector2i(-2, 12))
+		m.definir_tas(p + Vector2i(-6 - distance, 10))
+		for i in 600:
+			m.avancer()
+		print("Tas à %d cases : %d m³ en 10 h, %d voyages, init+sim %d ms, état %d" % [
+			distance, m.volume_creuse, m.tombereau.voyages, Time.get_ticks_msec() - debut, m.tombereau.etat])
+		volumes.append(m.volume_creuse)
+	if volumes[0] <= 0.0 or volumes[1] >= volumes[0]:
+		push_error("Chantier : volumes incohérents")
+		return 1
 	return 0

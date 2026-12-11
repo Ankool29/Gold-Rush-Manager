@@ -7,6 +7,7 @@ const PAR_IMAGE := 4  # morceaux construits au plus par image, pour éviter les 
 var carte: Carte
 var m := 32
 var morceaux := {}  # Vector2i -> MeshInstance2D
+var a_refaire := {}  # morceaux dont la carte a changé
 
 
 func afficher(c: Carte, taille_morceau: int) -> void:
@@ -15,11 +16,24 @@ func afficher(c: Carte, taille_morceau: int) -> void:
 	morceaux.clear()
 	carte = c
 	m = taille_morceau
+	a_refaire.clear()
+	carte.case_modifiee.connect(_case_modifiee)
+
+
+## Une case change : son morceau, et celui des voisines arrière dont le flanc en dépend.
+func _case_modifiee(x: int, y: int) -> void:
+	for p: Vector2i in [Vector2i(x, y), Vector2i(x - 1, y), Vector2i(x, y - 1)]:
+		if p.x >= 0 and p.y >= 0:
+			a_refaire[p / m] = true
 
 
 func mettre_a_jour(vue: Rect2) -> void:
 	var nb := carte.taille / m
 	var construits := 0
+	for k: Vector2i in a_refaire.keys():
+		if morceaux.has(k):
+			morceaux[k].mesh = Morceau.construire(carte, k.x, k.y, m)
+		a_refaire.erase(k)
 	for cx in nb:
 		for cy in nb:
 			var k := Vector2i(cx, cy)

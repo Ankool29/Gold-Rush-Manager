@@ -18,18 +18,22 @@ Le joueur parle français : réponses, commentaires et docs en français.
 - La simulation (`scripts/sim/`) est du GDScript pur : `RefCounted`, aucun nœud, aucune référence à l'affichage.
 - L'affichage (`scripts/vue/`) lit l'état de la simulation, reçoit ses signaux et lui transmet les ordres du joueur.
 - Aucune valeur de jeu en dur : prix, débits, teneurs dans `data/*.json`.
-- Simulation par ticks (1 tick = 1 heure de jeu), indépendante des images par seconde. Même graine = même résultat.
+- Simulation pas à pas (1 pas = 1 minute de jeu, `Monde.avancer()`), indépendante des images par seconde. Même graine = même résultat.
 - Carte la plus grande possible : découpée en morceaux (chunks), seuls ceux proches de la caméra sont dessinés.
 - Sauvegarde = graine + modifications + numéro de version du format.
 
 ## Plan du code
 - `scripts/sim/donnees.gd` (`Donnees`) : lecture de `data/<nom>.json`.
 - `scripts/sim/carte.gd` (`Carte`) : carte en colonnes de sol (roche de fond + mousse, stérile, permafrost, graviers), teneur en or, surface, niveaux. Génération par graine : vallée, ruisseau, ancien lit enterré riche. Valeurs : `data/terrain.json`.
+- `scripts/sim/monde.gd` (`Monde`) : état du jeu (carte, minutes, pelle, tombereau, chantier : zone, tas, stock), chemins (`AStarGrid2D`, pente max), logique pelle/tombereau. Valeurs : `data/engins.json`.
+- `scripts/sim/tombereau.gd` (`Tombereau`) : position, état, charge, déplacement le long d'un chemin.
+- `Carte` gère aussi `creuser()` / `deposer()` (couches `deblai` et `stock` en surface, tas qui s'étale au-delà du talus) et émet `case_modifiee`.
 - `scripts/vue/iso.gd` (`Iso`) : projection isométrique, case sous un point.
 - `scripts/vue/morceau.gd` (`Morceau`) : maillage d'un morceau (dessus, flancs, sapins, ombrage du relief). Tuiles provisoires.
-- `scripts/vue/terrain_vue.gd` (`TerrainVue`) : construit/libère les morceaux selon la caméra.
-- `scripts/main.gd` (scène `scenes/main.tscn`) : caméra au doigt, appui long = sondage de test, bouton nouvelle vallée.
-- `tools/verif.gd` : compile tout + test de la carte (même graine = même carte).
+- `scripts/vue/terrain_vue.gd` (`TerrainVue`) : construit/libère les morceaux selon la caméra, refait ceux qui ont changé.
+- `scripts/vue/engins_vue.gd` (`EnginsVue`) : pelle et tombereau provisoires (boîtes isométriques orientées), engin sous le doigt.
+- `scripts/main.gd` (scène `scenes/main.tscn`) : caméra au doigt, toucher bref (zone, tas, engin), appui long = sondage, vitesses, boutons.
+- `tools/verif.gd` : compile tout + tests (même graine = même carte ; chantier seul ; tas loin = plus lent).
 
 ## Ailleurs
 - `docs/CONCEPTION.md` : décisions de conception. Lis seulement la partie utile.

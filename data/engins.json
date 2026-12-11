@@ -1,0 +1,9 @@
+{
+	"pelle": { "debit_m3_h": 150 },
+	"tombereau": {
+		"capacite_m3": 18,
+		"vitesse_km_h": 10,
+		"vidage_min": 1
+	},
+	"pente_max_m": 2.0
+}

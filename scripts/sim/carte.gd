@@ -3,8 +3,11 @@ extends RefCounted
 ## Carte en colonnes de sol : roche de fond, puis couches jusqu'à la surface.
 ## Générée depuis une graine : même graine = même vallée.
 
-enum Surface { FORET, MOUSSE, GRAVIER, EAU }
-const COUCHES: Array[String] = ["mousse", "sterile", "permafrost", "gravier"]
+signal case_modifiee(x: int, y: int)
+
+enum Surface { FORET, MOUSSE, GRAVIER, EAU, CREUSE }
+## Du haut vers le bas. « deblai » = stérile déposé en tas, « stock » = graviers mis en tas pour l'usine.
+const COUCHES: Array[String] = ["deblai", "stock", "mousse", "sterile", "permafrost", "gravier"]
 
 var taille: int
 var graine: int
@@ -15,12 +18,18 @@ var teneur := PackedFloat32Array()     # or dans les graviers (g/m³)
 var surface := PackedByteArray()       # Surface
 var niveaux := PackedInt32Array()      # hauteur de la surface en niveaux entiers
 var niveau_max := 0
+var alt_min := 0.0
+var case_m := 4.0                      # côté d'une case (m)
+var talus_m := 2.5                     # dénivelé maximal d'un tas entre deux cases (m)
+var or_stock := PackedFloat32Array()   # or contenu dans le stock de graviers (g)
 
 
 func _init(p_graine: int, p: Dictionary) -> void:
 	graine = p_graine
 	taille = int(p.taille)
 	metres_par_niveau = float(p.metres_par_niveau)
+	case_m = float(p.case_m)
+	talus_m = float(p.talus_m)
 	_generer(p)
 
 
@@ -72,7 +81,7 @@ func _generer(p: Dictionary) -> void:
 	var b_sol := _bruit(graine + 3, 0.06)
 	var b_foret := _bruit(graine + 4, 0.08)
 	var lp: float = o.largeur_paleo
-	var alt_min := INF
+	alt_min = INF
 
 	for x in taille:
 		var c := taille * 0.5 + b_meandre.get_noise_1d(x) * amp           # ruisseau actuel
@@ -111,10 +120,98 @@ func _generer(p: Dictionary) -> void:
 			alts[i] = roche[i] + grav[i] + sterile[i] + perma[i] + mousse[i]
 			alt_min = minf(alt_min, alts[i])
 
-	epaisseurs = {"mousse": mousse, "sterile": sterile, "permafrost": perma, "gravier": grav}
+	var deblai := PackedFloat32Array()
+	deblai.resize(n)
+	var stock := PackedFloat32Array()
+	stock.resize(n)
+	or_stock.resize(n)
+	epaisseurs = {"deblai": deblai, "stock": stock, "mousse": mousse, "sterile": sterile, "permafrost": perma, "gravier": grav}
 	for i in n:
 		niveaux[i] = int((alts[i] - alt_min) / metres_par_niveau)
 		niveau_max = maxi(niveau_max, niveaux[i])
+
+
+func altitude(i: int) -> float:
+	var a := roche[i]
+	for c in COUCHES:
+		a += epaisseurs[c][i]
+	return a
+
+
+func couche_dessus(i: int) -> String:
+	for c in COUCHES:
+		if epaisseurs[c][i] > 0.001:
+			return c
+	return ""  # roche de fond à nu
+
+
+static func categorie(couche: String) -> String:
+	return "gravier" if couche == "gravier" or couche == "stock" else "sterile"
+
+
+## Retire jusqu'à `volume` m³ du dessus de la case, tant que la couche est de la catégorie voulue.
+## Renvoie (volume retiré, or retiré en g).
+func creuser(x: int, y: int, volume: float, cat: String) -> Vector2:
+	var i := indice(x, y)
+	var aire := case_m * case_m
+	var reste := volume
+	var or_g := 0.0
+	while reste > 0.0001:
+		var c := couche_dessus(i)
+		if c == "" or categorie(c) != cat:
+			break
+		var e: float = epaisseurs[c][i]
+		var t := minf(e, reste / aire)
+		if c == "gravier":
+			or_g += t * aire * teneur[i]
+		elif c == "stock":
+			or_g += or_stock[i] * t / e
+			or_stock[i] -= or_stock[i] * t / e
+		epaisseurs[c][i] = e - t
+		reste -= t * aire
+	if reste < volume:
+		_modifiee(x, y)
+	return Vector2(volume - reste, or_g)
+
+
+## Dépose du stérile (en déblai) ou des graviers (en stock) ; le tas s'étale s'il devient trop raide.
+func deposer(x: int, y: int, volume: float, cat: String, or_g: float) -> void:
+	var c := "stock" if cat == "gravier" else "deblai"
+	var aire := case_m * case_m
+	for _k in 16:
+		var i := indice(x, y)
+		epaisseurs[c][i] += volume / aire
+		if c == "stock":
+			or_stock[i] += or_g
+		_modifiee(x, y)
+		# Case voisine la plus basse : si l'écart dépasse le talus, l'excédent y glisse.
+		var bas := Vector2i(-1, -1)
+		var alt := altitude(i)
+		for d: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			var v := Vector2i(x, y) + d
+			if dans(v.x, v.y) and altitude(indice(v.x, v.y)) < alt:
+				alt = altitude(indice(v.x, v.y))
+				bas = v
+		var exces := (altitude(i) - alt - talus_m) * 0.5
+		if bas.x < 0 or exces <= 0.0:
+			return
+		var t := minf(exces, epaisseurs[c][i])
+		epaisseurs[c][i] -= t
+		volume = t * aire
+		if c == "stock":
+			var part: float = or_stock[i] * t / (epaisseurs[c][i] + t)
+			or_stock[i] -= part
+			or_g = part
+		x = bas.x
+		y = bas.y
+
+
+func _modifiee(x: int, y: int) -> void:
+	var i := indice(x, y)
+	surface[i] = Surface.CREUSE
+	niveaux[i] = maxi(int((altitude(i) - alt_min) / metres_par_niveau), 0)
+	niveau_max = maxi(niveau_max, niveaux[i])
+	case_modifiee.emit(x, y)
 
 
 func _bruit(g: int, frequence: float) -> FastNoiseLite:

@@ -2,19 +2,41 @@
 	"taille": 256,
 	"morceau": 32,
 	"metres_par_niveau": 1.0,
+	"case_m": 4.0,
+	"talus_m": 2.5,
 	"vallee": {
-		"amplitude_min": 0.08, "amplitude_max": 0.18,
-		"largeur_fond_min": 24, "largeur_fond_max": 50,
-		"decalage_paleo_min": 10, "decalage_paleo_max": 22,
-		"pente": 0.35, "pente_aval": 0.04, "relief": 3.0,
+		"amplitude_min": 0.08,
+		"amplitude_max": 0.18,
+		"largeur_fond_min": 24,
+		"largeur_fond_max": 50,
+		"decalage_paleo_min": 10,
+		"decalage_paleo_max": 22,
+		"pente": 0.35,
+		"pente_aval": 0.04,
+		"relief": 3.0,
 		"seuil_foret": -0.15
 	},
 	"couches": {
-		"mousse": [0.2, 0.5],
-		"sterile_fond": [2.0, 7.0],
-		"sterile_pente": [0.3, 1.0],
-		"permafrost": [1.0, 4.0],
-		"gravier_fond": [1.0, 3.0],
+		"mousse": [
+			0.2,
+			0.5
+		],
+		"sterile_fond": [
+			2.0,
+			7.0
+		],
+		"sterile_pente": [
+			0.3,
+			1.0
+		],
+		"permafrost": [
+			1.0,
+			4.0
+		],
+		"gravier_fond": [
+			1.0,
+			3.0
+		],
 		"gravier_pente": 0.3
 	},
 	"or": {
