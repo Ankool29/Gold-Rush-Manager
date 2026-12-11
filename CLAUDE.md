@@ -23,7 +23,13 @@ Le joueur parle français : réponses, commentaires et docs en français.
 - Sauvegarde = graine + modifications + numéro de version du format.
 
 ## Plan du code
-(vide : rien n'est encore codé)
+- `scripts/sim/donnees.gd` (`Donnees`) : lecture de `data/<nom>.json`.
+- `scripts/sim/carte.gd` (`Carte`) : carte en colonnes de sol (roche de fond + mousse, stérile, permafrost, graviers), teneur en or, surface, niveaux. Génération par graine : vallée, ruisseau, ancien lit enterré riche. Valeurs : `data/terrain.json`.
+- `scripts/vue/iso.gd` (`Iso`) : projection isométrique, case sous un point.
+- `scripts/vue/morceau.gd` (`Morceau`) : maillage d'un morceau (dessus, flancs, sapins, ombrage du relief). Tuiles provisoires.
+- `scripts/vue/terrain_vue.gd` (`TerrainVue`) : construit/libère les morceaux selon la caméra.
+- `scripts/main.gd` (scène `scenes/main.tscn`) : caméra au doigt, appui long = sondage de test, bouton nouvelle vallée.
+- `tools/verif.gd` : compile tout + test de la carte (même graine = même carte).
 
 ## Ailleurs
 - `docs/CONCEPTION.md` : décisions de conception. Lis seulement la partie utile.
@@ -32,4 +38,5 @@ Le joueur parle français : réponses, commentaires et docs en français.
 ## Vérification avant d'envoyer
 Godot 4.5 tourne dans l'environnement de Claude (télécharger depuis les releases GitHub de Godot si absent) :
 `godot --headless --import --path .` puis `godot --headless --path . -s res://tools/verif.gd`.
-Aucune erreur de script ne doit sortir. Le joueur teste ensuite sur téléphone : `git pull` puis éditeur Godot Android.
+Aucune erreur de script ne doit sortir.
+Capture d'écran possible : `xvfb-run -a godot --rendering-driver opengl3 --path . -s <script>` qui enregistre `root.get_texture().get_image()`. Le joueur teste ensuite sur téléphone : `git pull` puis éditeur Godot Android.
