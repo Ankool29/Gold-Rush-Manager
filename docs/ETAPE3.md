@@ -1,5 +1,5 @@
 # Étape 3 — Laver
-Statut : En cours (codée le 26/12/2026, à valider sur le téléphone)
+Statut : Terminée (26/12/2026), « ça fonctionne bien », 60 ips. Essai fait au hasard : le rendement au ras de la roche reste à ressentir en jouant l'étape 4.
 
 **Objectif** : verser les graviers dans l'usine, en sortir l'or, récolter les premières onces.
 
@@ -17,8 +17,8 @@ Statut : En cours (codée le 26/12/2026, à valider sur le téléphone)
 **Hors étape** : vente et argent, carburant, déplacement de l'usine, gestion de l'eau, chargeuse, conducteurs, sauvegarde, sons.
 
 **Réussite, sur le téléphone**
-- [ ] L'or monte dans les tapis dès la première benne.
+- [x] L'or monte dans les tapis dès la première benne.
 - [ ] Graviers propres de l'ancien lit : au moins 5 fois plus d'or que des graviers pauvres.
 - [ ] Trop de débit fait perdre de l'or, et le panneau le fait comprendre.
 - [ ] Le premier nettoyage donne envie de recommencer.
-- [ ] 55 à 60 images par seconde, usine en marche.
+- [x] 55 à 60 images par seconde, usine en marche.

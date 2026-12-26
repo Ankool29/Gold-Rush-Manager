@@ -5,3 +5,5 @@
 - Pelle sur une pente : la tourelle et le bras restent droits alors que les chenilles s'inclinent.
 - Le bras de la pelle peut traverser les autres engins (seuls les châssis se bloquent) ; le godet passe au-dessus de la benne.
 - Les engins ne s'enlisent pas et ne sont pas freinés par la nature du sol.
+- Panneau de l'usine : « Verse des graviers dans la trémie » passe sous le bouton « Nettoyer » (à corriger dans l'étape 4).
+- Clé de signature : gardée seulement dans le cache GitHub Actions. Enregistrer le secret `CLE_BASE64` avant que la sauvegarde compte (étape 4).
