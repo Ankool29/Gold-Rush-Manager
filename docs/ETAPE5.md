@@ -1,5 +1,5 @@
 # Étape 5 — Déléguer
-Statut : En cours (cahier validé le 26/12/2026) ; livrée, à tester sur le téléphone
+Statut : Terminée (26/12/2026) : aucun problème signalé par le joueur, 60 ips stables à ×4 avec trois conducteurs.
 
 **Objectif** : embaucher des conducteurs qui travaillent seuls, et accélérer le temps.
 
@@ -22,8 +22,8 @@ Statut : En cours (cahier validé le 26/12/2026) ; livrée, à tester sur le té
 **Hors étape** : expérience, fatigue, mécanicien, chef de chantier, plusieurs engins du même type, eau, hiver, sons.
 
 **Réussite, sur le téléphone**
-- [ ] Un ordre donné en moins de 15 secondes.
-- [ ] Une équipe complète alimente la trémie 5 minutes sans aide.
-- [ ] On comprend pourquoi un conducteur s'arrête.
-- [ ] Reprendre et rendre le volant sans rien casser.
-- [ ] 55 à 60 ips à ×1 avec trois conducteurs, plus de 40 à ×4.
+- [x] Un ordre donné en moins de 15 secondes.
+- [x] Une équipe complète alimente la trémie 5 minutes sans aide.
+- [x] On comprend pourquoi un conducteur s'arrête.
+- [x] Reprendre et rendre le volant sans rien casser.
+- [x] 55 à 60 ips à ×1 avec trois conducteurs, plus de 40 à ×4.
