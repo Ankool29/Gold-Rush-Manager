@@ -25,6 +25,11 @@ func _init() -> void:
 			e.avancer(1.0 / 60, 1.0, 0.0, 0.1 if e.pos.y < -4.0 else (-0.35 if s.sol.charge < 11.0 else -0.02))
 			if e.pos.y < (-13.0 - passe * 0.45 if passe < 24 else 1.0):
 				break
+	e.pos = Vector2(20, 20)
+	e.cap = 0.5
+	for i in 60 * 9:
+		e.avancer(1.0 / 60, 1.0, 0.0, -0.4 if s.sol.charge < 16.0 else 0.0)
+	s._cap_cam = e.cap
 	c.lame = e.lame
 	c.charge = s.sol.charge
 	c.part = s.sol.charge_gravier
@@ -33,6 +38,10 @@ func _init() -> void:
 	_touche(2, c._place_batee(), true)
 	await _attendre(4)
 	_prendre("a")
+	s._tourne = 0.0
+	s._plonge = 1.1
+	await _attendre(4)
+	_prendre("b")
 	s._tourne = 1.9
 	s._plonge = 0.4
 	s._dist = 14.0
@@ -40,8 +49,6 @@ func _init() -> void:
 		e.avancer(1.0 / 60, 0.0, 0.0, 1.2)
 	c.lame = 1.2
 	s.vue.montrer(e)
-	await _attendre(4)
-	_prendre("b")
 	s._tourne = 0.8
 	s._plonge = 0.75
 	s._dist = 42.0

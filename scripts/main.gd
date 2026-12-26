@@ -30,7 +30,7 @@ func _ready() -> void:
 	add_child(couche)
 	cde.lame_haut = engin.p.lame_haut_m
 	cde.lame_bas = engin.p.lame_bas_m
-	cde.charge_max = engin.p.charge_max_m3
+	cde.charge_max = engin.p.charge_pleine_m3
 	couche.add_child(cde)
 	cde.batee.connect(_batee)
 	cde.camera.connect(func(d: Vector2) -> void:

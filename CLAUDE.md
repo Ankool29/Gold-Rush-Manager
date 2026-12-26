@@ -13,7 +13,7 @@ Ancienne version isométrique : branche `isometrique` (réserve d'idées, ne pas
 - Valeurs de jeu dans `data/*.json`. Même graine = même terrain. Volume en place et or toujours conservés.
 
 ## Plan du code
-- `scripts/sim/sol.gd` (`Sol`) : grille 401 × 401 au pas de 25 cm. Limites fixes des couches (`z_*`), dessus du sol en place (`place`), surface (`h`), composition du meuble (`part`, `or_m`). Tout transfert passe par `_prendre` / `_poser`. `lame`, `ebouler` (blocs réveillés), `batee`, `bilan`.
+- `scripts/sim/sol.gd` (`Sol`) : grille 401 × 401 au pas de 25 cm. Limites fixes des couches (`z_*`), dessus du sol en place (`place`), surface (`h`), composition du meuble (`part`, `or_m`). Tout transfert passe par `_prendre` / `_poser`. `lame` (terre versée par `_ou_verser`, débordement sur les côtés), `ebouler` (blocs réveillés), `batee`, `bilan`.
 - `scripts/sim/bulldozer.gd` (`Bulldozer`) : conduite, assiette, `course` et `coupe` de la lame.
 - `scripts/sim/donnees.gd` : lecture des JSON.
 - `scripts/vue/sol_vue.gd` + `shaders/sol.gdshader` : tuiles partagées, relief et strates lus dans les textures.

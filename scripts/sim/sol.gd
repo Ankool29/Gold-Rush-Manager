@@ -13,6 +13,7 @@ const BLOC := 10           ## cases par bloc d'éboulement
 const NB := 40             ## blocs par côté
 const PENTE_MEUBLE := 0.17 ## dénivelé tenu par case, terre meuble (~34°)
 const PENTE_FERME := 0.5   ## dénivelé tenu par case, sol en place (~63°)
+const HAUT_LAME := 2.4        ## hauteur de terre retenue devant la lame (m), au-delà elle déborde
 const PRISE := [0.14, 0.12, 0.09, 0.012]  ## épaisseur raclée au plus par passe, selon la couche
 
 var h := PackedFloat32Array()        ## surface (m)
@@ -208,14 +209,18 @@ func lame(centre: Vector2, dir: Vector2, demi_l: float, coupe: float, sens: floa
 					dur = minf(dur, maxf(place[i] - z_roche[i] + _grattable, 0.0))
 				trop = libre + dur
 				effort += dur
-			var a := (0.4 if sens > 0.0 else -0.65) - f
-			var b := (z + roundi(dir.y * a / C)) * N + x + roundi(dir.x * a / C)
-			if b == i or trop <= 0.0:
+			if trop <= 0.0:
 				continue
-			_prendre(i, trop)
-			_poser(b)
+			# Par petites pelletées : une colonne entière versée d'un coup ferait un pic.
+			var l0 := ex * cote.x + ez * cote.y
+			while trop > 0.001:
+				var q := minf(trop, 0.25)
+				trop -= q
+				var b := _ou_verser(centre, l0, dir, cote, demi_l, coupe + HAUT_LAME, sens)
+				_prendre(i, q)
+				_poser(b)
+				reveiller(b)
 			reveiller(i)
-			reveiller(b)
 			change = true
 	charge = v_tout * C * C
 	charge_gravier = v_grav / v_tout if v_tout > 0.0 else 0.0
@@ -223,6 +228,33 @@ func lame(centre: Vector2, dir: Vector2, demi_l: float, coupe: float, sens: floa
 	var mieux: int = compte.max()
 	if mieux > 0:
 		touche = compte.find(mieux) as Couche
+
+
+## La terre poussée roule sur le tas, là où le talus est le plus creux ; quand la lame est pleine
+## (`plafond`), elle s'échappe sur les côtés en cordon, comme en vrai.
+func _ou_verser(centre: Vector2, l0: float, dir: Vector2, cote: Vector2, demi_l: float, plafond: float, sens: float) -> int:
+	var mieux := INF
+	var b := 0
+	for k in 8:
+		var p := centre + dir * ((0.4 if sens > 0.0 else 0.65) + k * 0.33) * sens
+		for l: float in [l0, l0 - 0.3, l0 + 0.3]:
+			var j := roundi((p.y + cote.y * l + DEMI) / C) * N + roundi((p.x + cote.x * l + DEMI) / C)
+			var niveau := h[j] + k * 0.2
+			if niveau < mieux:
+				mieux = niveau
+				b = j
+	if mieux < plafond:
+		return b
+	mieux = INF
+	for k in 5:
+		var p := centre + dir * (k * 0.27) * sens
+		for m in 5:
+			var l := signf(l0) * (demi_l + 0.35 + m * 0.27)
+			var j := roundi((p.y + cote.y * l + DEMI) / C) * N + roundi((p.x + cote.x * l + DEMI) / C)
+			if h[j] < mieux:
+				mieux = h[j]
+				b = j
+	return b
 
 
 ## Les chenilles arrachent la mousse en surface.

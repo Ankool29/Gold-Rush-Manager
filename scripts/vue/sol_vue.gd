@@ -4,9 +4,10 @@ extends Node3D
 ## Rien à reconstruire quand on creuse : seules les textures changent.
 
 const TUILE := 10.0
-const LOIN := 48.0   ## au-delà, maillage deux fois moins dense
+const LOIN := 32.0   ## au-delà, maillage deux fois moins dense
 
 var sol: Sol
+var _saute := false
 var _tex_h: ImageTexture
 var _tex_place: ImageTexture
 var _tex_part: ImageTexture
@@ -58,7 +59,9 @@ func _ready() -> void:
 
 
 func mettre_a_jour() -> void:
-	if not sol.change:
+	# Une image sur deux suffit : la terre n'avance qu'à ce rythme.
+	_saute = not _saute
+	if _saute or not sol.change:
 		return
 	sol.change = false
 	_tex_h.update(_image(sol.h))

@@ -2,7 +2,8 @@
 	"bulldozer": {
 		"vitesse_m_s": 4.0,
 		"rotation_rad_s": 0.8,
-		"charge_max_m3": 24.0,
+		"charge_max_m3": 32.0,
+		"charge_pleine_m3": 18.0,
 		"lame_bas_m": -0.4,
 		"lame_haut_m": 1.2,
 		"lame_vitesse_m_s": 0.9

@@ -16,6 +16,7 @@ func _init() -> void:
 	var e := Bulldozer.new(sol, Donnees.charger("engins").bulldozer)
 	_or(sol)
 	_chantier(sol, e)
+	_pics(sol, e)
 	print("OK" if fautes == 0 else "ÉCHEC %d" % fautes)
 	quit(fautes)
 
@@ -109,3 +110,31 @@ func _nu(sol: Sol) -> float:
 			if sol.place[i] <= sol.z_gravier[i] + 0.05 and sol.h[i] - sol.place[i] < 0.25:
 				n += 1
 	return n / 400.0
+
+
+## Poussée en biais et en virage : le tas doit rester lisse, sans pics, quelle que soit la charge.
+func _pics(sol: Sol, e: Bulldozer) -> void:
+	var pic := 0.0
+	var haut := 0.0
+	var pire := 0
+	for angle: float in [0.0, 0.5, 1.1]:
+		sol.refaire()
+		e.replacer()
+		e.pos = Vector2(10, 25)
+		e.cap = angle
+		for i in 60 * 14:
+			var t := Time.get_ticks_usec()
+			e.avancer(1.0 / 60, 1.0, 0.25 if i > 500 else 0.0, -0.4 if sol.charge < 20.0 else 0.0)
+			pire = maxi(pire, Time.get_ticks_usec() - t)
+			if i % 6 > 0:
+				continue
+			var d := e.avant()
+			var c := Vector2(-d.y, d.x)
+			for a in 12:
+				for b in 17:
+					var j := sol.indice(e.pos + d * (Bulldozer.LAME_AV + 0.75 + a * 0.25) + c * (b - 8) * 0.25)
+					var moy := (sol.h[j - 1] + sol.h[j + 1] + sol.h[j - Sol.N] + sol.h[j + Sol.N]) / 4.0
+					pic = maxf(pic, sol.h[j] - moy)
+					haut = maxf(haut, sol.h[j] - e.coupe())
+	print("tas devant la lame : pic %.2f m, hauteur max %.2f m, pire image %.2f ms" % [pic, haut, pire / 1000.0])
+	controle(pic < 0.25 and haut < 3.0, "tas lisse devant la lame")
