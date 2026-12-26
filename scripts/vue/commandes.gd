@@ -10,6 +10,8 @@ signal action         ## tombereau : benne
 signal tourner        ## portrait / paysage
 signal toucher(ou: Vector2)  ## appui bref dans la scène
 signal nettoyer
+signal commercer(ordre: String, valeur: float)
+signal continuer      ## bilan de semaine lu
 signal camera(glisse: Vector2)
 signal zoom(rapport: float)
 
@@ -34,6 +36,11 @@ var detail := ""
 var eclat := 0.0                           ## couleur du détail : 0 gris, 1 or
 var panneau := false                       ## panneau de l'usine ouvert
 var debit := 8.0
+var onglet := 0                            ## 0 usine, 1 or, 2 engins
+var eco := {}                              ## argent et engins, recopiés à chaque pas
+var bilan := {}                            ## bilan de semaine à montrer
+var _sur := ""                             ## ordre à confirmer par un second appui
+var _sur_reste := 0.0
 var u := {}                                ## état de l'usine, recopié à chaque pas
 var _debuts := {}                          ## index -> [place, instant] pour reconnaître un appui bref
 var _reste := 0.0
@@ -53,6 +60,7 @@ func _ready() -> void:
 func _process(dt: float) -> void:
 	_confirme = maxf(0.0, _confirme - dt)
 	_reste = maxf(0.0, _reste - dt)
+	_sur_reste = maxf(0.0, _sur_reste - dt)
 	queue_redraw()
 
 
@@ -61,6 +69,15 @@ func afficher(texte: String, valeur: String, or_vif: float) -> void:
 	detail = valeur
 	eclat = clampf(or_vif, 0.0, 1.0)
 	_reste = 5.0
+
+
+static func dollars(a: float) -> String:
+	var n := str(absi(roundi(a)))
+	var o := ""
+	while n.length() > 3:
+		o = " " + n.right(3) + o
+		n = n.left(-3)
+	return ("-" if a <= -0.5 else "") + n + o + " $"
 
 
 static func onces(g: float) -> String:
@@ -112,7 +129,7 @@ func _place_refaire() -> Vector2:
 
 
 func _place_engin() -> Vector2:
-	return Vector2(size.x - 122, _haut())
+	return Vector2(size.x - 138, _haut())
 
 
 func _place_action() -> Vector2:
@@ -140,12 +157,46 @@ func _place_fermer() -> Vector2:
 	return _cadre().position + Vector2(404, 26)
 
 
-func _bouton_nettoyer() -> Rect2:
-	return Rect2(_cadre().position + Vector2(276, 188), Vector2(134, 44))
+func _cadre_bilan() -> Rect2:
+	return Rect2(size / 2 - Vector2(215, 190), Vector2(430, 380))
+
+
+## Boutons du panneau ouvert : [cadre, texte, actif, action].
+func _touches() -> Array:
+	if not bilan.is_empty():
+		var k := _cadre_bilan()
+		return [[Rect2(k.position + Vector2(125, 316), Vector2(180, 46)), "Continuer", true, continuer.emit]]
+	var o := _cadre().position
+	if onglet == 0:
+		return [[Rect2(o + Vector2(276, 172), Vector2(134, 42)), "Nettoyer", u.tapis > 0.05 and u.nettoyage <= 0.0, nettoyer.emit]]
+	if onglet == 1:
+		var plein: bool = u.coffre > 0.01
+		return [[Rect2(o + Vector2(24, 192), Vector2(180, 42)), "Vendre la moitié", plein, commercer.emit.bind("vendre", 0.5)],
+				[Rect2(o + Vector2(226, 192), Vector2(180, 42)), "Tout vendre", plein, commercer.emit.bind("vendre", 1.0)]]
+	var t := []
+	for i: int in [1, 2]:
+		var y := 96.0 + (i - 1) * 74.0
+		if eco.statut[i] == Economie.ACHETE:
+			continue
+		var loue: bool = eco.statut[i] == Economie.LOUE
+		t.append([Rect2(o + Vector2(24, y), Vector2(150, 36)), "Rendre" if loue else "Louer", loue or eco.argent >= 0.0, _demander.bind("rendre" if loue else "louer", i)])
+		t.append([Rect2(o + Vector2(190, y), Vector2(216, 36)), "Acheter " + dollars(eco.achat[i]), eco.argent >= eco.achat[i], _demander.bind("acheter", i)])
+	return t
+
+
+## Un engin ne se rend ni ne s'achète d'un seul appui.
+func _demander(ordre: String, i: int) -> void:
+	var cle := "%s%d" % [ordre, i]
+	if ordre == "louer" or (_sur == cle and _sur_reste > 0.0):
+		_sur_reste = 0.0
+		commercer.emit(ordre, float(i))
+	else:
+		_sur = cle
+		_sur_reste = 3.0
 
 
 func _place_tourner() -> Vector2:
-	return Vector2(size.x - 212, _haut())
+	return Vector2(size.x - 232, _haut())
 
 
 ## Boutons visibles pour l'engin conduit : [place, action].
@@ -191,6 +242,11 @@ func _input(ev: InputEvent) -> void:
 			_places.erase(ev.index)
 			return
 		var p: Vector2 = ev.position
+		if not bilan.is_empty():
+			for t: Array in _touches():
+				if t[0].grow(10).has_point(p):
+					t[3].call()
+			return
 		for b: Array in _boutons():
 			if p.distance_to(b[0]) < 38.0:
 				b[1].call()
@@ -199,11 +255,16 @@ func _input(ev: InputEvent) -> void:
 		if panneau and _cadre().has_point(p):
 			if p.distance_to(_place_fermer()) < 36.0:
 				panneau = false
-			elif _bouton_nettoyer().grow(8).has_point(p):
-				nettoyer.emit()
-			elif _rail_debit().grow_individual(20, 30, 20, 26).has_point(p):
+			elif p.y < _cadre().position.y + 48.0:
+				onglet = clampi(int((p.x - _cadre().position.x - 14.0) / 122.0), 0, 2)
+			elif onglet == 0 and _rail_debit().grow_individual(20, 30, 20, 26).has_point(p):
 				_doigts[ev.index] = "debit"
 				_bouger_debit(p)
+			else:
+				for t: Array in _touches():
+					if t[2] and t[0].grow(6).has_point(p):
+						t[3].call()
+						break
 			return
 		if p.distance_to(_centre()) < R * 1.6:
 			_doigts[ev.index] = "manche"
@@ -286,12 +347,17 @@ func _draw() -> void:
 		draw_rect(Rect2(c.x - 200, c.y - 34, 400, 84), Color(0, 0, 0, 0.45))
 		_texte(message, c)
 		_texte(detail, c + Vector2(0, 34), 24, Color(0.8, 0.8, 0.8).lerp(Color(1.0, 0.82, 0.2), eclat))
+	if not bilan.is_empty():
+		_dessiner_bilan()
 	_texte("%d ips" % Engine.get_frames_per_second(), Vector2(56, _haut() + 7), 20)
 
 
 const FOND := Color(0, 0, 0, 0.32)
 const BLANC := Color(1, 1, 1, 0.85)
 const JAUNE := Color(0.93, 0.62, 0.07)
+const OR := Color(1.0, 0.85, 0.35)
+const ROUGE := Color(1.0, 0.45, 0.35)
+const VERT := Color(0.5, 0.9, 0.45)
 
 
 ## `sens` : ce que fait chaque direction (haut, droite, bas, gauche) ; vide = flèches.
@@ -353,8 +419,10 @@ func _dessiner_boutons() -> void:
 	draw_arc(b, 13, -PI * 0.35, PI * 1.35, 24, BLANC, 3.0, true)
 	var t := b + Vector2.from_angle(-PI * 0.35) * 13
 	draw_colored_polygon([t + Vector2(-9, -4), t + Vector2(4, -8), t + Vector2(3, 6)], BLANC)
-	if _confirme > 0.0:
-		_texte("Encore : terrain à neuf", Vector2(size.x - 140, _haut() + 78))
+	if _confirme <= 0.0:
+		_texte("Nouveau", b + Vector2(0, 48), 16)
+	else:
+		_texte("Encore : nouvelle partie", Vector2(size.x - 150, _haut() + 78))
 	# Changer d'engin : silhouette de l'engin conduit et deux flèches
 	b = _place_engin()
 	draw_circle(b, 27, FOND)
@@ -406,17 +474,106 @@ func _dessiner_coffre() -> void:
 	draw_rect(Rect2(b + Vector2(-16, -1), Vector2(32, 13)), k)
 	draw_colored_polygon([b + Vector2(-16, -3), b + Vector2(-13, -12), b + Vector2(13, -12), b + Vector2(16, -3)], k)
 	draw_rect(Rect2(b + Vector2(-3, -5), Vector2(6, 8)), BLANC if panneau else Color(0.2, 0.15, 0.05))
-	_texte(onces(u.coffre), b + Vector2(0, 48), 18, Color(1.0, 0.85, 0.35))
+	_texte(onces(u.coffre), b + Vector2(0, 48), 18, OR)
+	var reste := int(ceilf(eco.duree - eco.temps))
+	_ombre(dollars(eco.argent), b + Vector2(40, 0), 22, Color.WHITE if eco.argent >= 0.0 else ROUGE)
+	_ombre("Semaine %d · %d:%02d" % [eco.semaine, reste / 60, reste % 60], b + Vector2(40, 24), 15, Color(1, 1, 1, 0.85))
 
 
 func _dessiner_panneau() -> void:
 	var k := _cadre()
 	var o := k.position
 	draw_rect(k, Color(0.05, 0.06, 0.07, 0.72))
-	_gauche("Usine de lavage", o + Vector2(24, 34), 22)
+	for i in 3:
+		var ici := onglet == i
+		_gauche(["Usine", "Or", "Engins"][i], o + Vector2(24 + i * 122, 34), 21, Color.WHITE if ici else Color(1, 1, 1, 0.55))
+		if ici:
+			draw_rect(Rect2(o + Vector2(24 + i * 122, 42), Vector2(70, 3)), JAUNE)
 	var f := _place_fermer()
 	for s: float in [-1.0, 1.0]:
 		draw_line(f + Vector2(-8, -8 * s), f + Vector2(8, 8 * s), BLANC, 3.0)
+	if onglet == 1:
+		_dessiner_or(o)
+	elif onglet == 2:
+		_dessiner_engins(o)
+	else:
+		_dessiner_usine(o)
+	for t: Array in _touches():
+		_touche(t)
+
+
+func _touche(t: Array) -> void:
+	var k: Rect2 = t[0]
+	draw_rect(k, JAUNE if t[2] else Color(0.35, 0.35, 0.35))
+	if t[1] == "Nettoyer" and u.nettoyage > 0.0:
+		draw_rect(Rect2(k.position, Vector2(k.size.x * (1.0 - u.nettoyage / u.nettoyage_max), k.size.y)), Color(0.5, 0.75, 0.85))
+	_texte(t[1], k.get_center() + Vector2(0, 7), 18)
+
+
+func _dessiner_or(o: Vector2) -> void:
+	_gauche("Coffre : %s" % onces(u.coffre), o + Vector2(24, 78), 20, OR)
+	_gauche("Valeur : %s" % dollars(u.coffre / Usine.ONCE * eco.cours), o + Vector2(24, 104), 17)
+	var h: Array = eco.historique
+	_gauche("Cours : %s l'once" % dollars(eco.cours), o + Vector2(24, 144), 17)
+	if h.size() > 1:
+		var e: float = (h[-1] / h[-2] - 1.0) * 100.0
+		_gauche(("%+.1f %% cette semaine" % e).replace(".", ","), o + Vector2(24, 168), 15, VERT if e >= 0.0 else ROUGE)
+	# Courbe des dernières semaines
+	var k := Rect2(o + Vector2(236, 66), Vector2(170, 104))
+	draw_rect(k, Color(1, 1, 1, 0.08))
+	var bas: float = h.min() - 60.0
+	var haut: float = h.max() + 60.0
+	var pts := PackedVector2Array()
+	for i in h.size():
+		pts.append(Vector2(k.end.x - 8.0 - (h.size() - 1 - i) * 14.0, remap(h[i], bas, haut, k.end.y, k.position.y)))
+	if pts.size() > 1:
+		draw_polyline(pts, OR, 2.5, true)
+	draw_circle(pts[-1], 4, OR)
+
+
+func _dessiner_engins(o: Vector2) -> void:
+	for i: int in [1, 2]:
+		var y := 84.0 + (i - 1) * 74.0
+		var etat: String = ["absent ; location %s par semaine" % dollars(eco.location[i]), "loué%s, %s par semaine" % ["e" if i == 1 else "", dollars(eco.location[i])], "à toi, plus de location"][eco.statut[i]]
+		var sur := _sur_reste > 0.0 and _sur.ends_with(str(i))
+		_gauche("Appuie encore pour confirmer" if sur else "%s : %s" % [NOMS[i], etat], o + Vector2(24, y), 16, JAUNE if sur else Color.WHITE)
+	_gauche("À payer en fin de semaine : %s" % dollars(eco.a_payer), o + Vector2(24, 234), 16, Color(1, 1, 1, 0.8))
+
+
+func _dessiner_bilan() -> void:
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, 0.45))
+	var k := _cadre_bilan()
+	var o := k.position
+	draw_rect(k, Color(0.05, 0.06, 0.07, 0.92))
+	_texte("Bilan de la semaine %d" % bilan.semaine, o + Vector2(215, 40), 24)
+	var y := 82.0
+	for l: Array in [["Or récolté", onces(bilan.recolte), OR], ["Ventes d'or", dollars(bilan.ventes), VERT], ["Carburant", dollars(-bilan.carburant), ROUGE],
+			["Locations", dollars(-bilan.locations), ROUGE], ["Camp et usine", dollars(-bilan.camp), ROUGE], ["Achat d'engins", dollars(-bilan.achats), ROUGE]]:
+		if l[0] == "Achat d'engins" and bilan.achats <= 0.0:
+			continue
+		_gauche(l[0], o + Vector2(40, y), 18)
+		_droite(l[1], o + Vector2(390, y), 18, l[2])
+		y += 27.0
+	draw_line(o + Vector2(40, y - 12), o + Vector2(390, y - 12), Color(1, 1, 1, 0.3), 1.0)
+	_gauche("Résultat", o + Vector2(40, y + 14), 21)
+	_droite(dollars(bilan.resultat), o + Vector2(390, y + 14), 21, VERT if bilan.resultat >= 0.0 else ROUGE)
+	_gauche("Argent", o + Vector2(40, y + 42), 18)
+	_droite(dollars(bilan.argent), o + Vector2(390, y + 42), 18)
+	_texte("Trop de dettes : les engins loués sont repartis" if bilan.repartis else "L'or passe de %s à %s" % [dollars(bilan.ancien), dollars(bilan.cours)],
+			o + Vector2(215, 306), 16, ROUGE if bilan.repartis else Color(1, 1, 1, 0.8))
+	_touche(_touches()[0])
+
+
+func _droite(s: String, p: Vector2, t: int, c := Color.WHITE) -> void:
+	_gauche(s, p - Vector2(_police.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, t).x, 0), t, c)
+
+
+func _ombre(s: String, p: Vector2, t: int, c := Color.WHITE) -> void:
+	draw_string_outline(_police, p, s, HORIZONTAL_ALIGNMENT_LEFT, -1, t, 6, Color(0, 0, 0, 0.6))
+	_gauche(s, p, t, c)
+
+
+func _dessiner_usine(o: Vector2) -> void:
 	# Débit : la partie verte est sans perte
 	_gauche("Débit : %s" % ("arrêt" if debit <= 0.0 else "%d m³/min" % debit), o + Vector2(24, 68), 18)
 	var r := _rail_debit()
@@ -428,15 +585,9 @@ func _dessiner_panneau() -> void:
 	_jauge(o + Vector2(24, 138), "Trémie", "%.0f m³" % u.tremie, u.tremie / u.tremie_max, u.part, Color(0.42, 0.26, 0.15), Color(0.93, 0.74, 0.35))
 	_jauge(o + Vector2(222, 138), "Tapis", ("%.1f g d'or" % u.tapis).replace(".", ","), u.tapis / u.tapis_max, 1.0, JAUNE, JAUNE if u.tapis < u.tapis_max else Color(0.9, 0.3, 0.2))
 	# Récupération et ce qui cloche
-	_gauche("Or récupéré : %d %%" % roundi(u.taux * 100.0), o + Vector2(24, 206), 20,
+	_gauche("Or récupéré : %d %%" % roundi(u.taux * 100.0), o + Vector2(24, 200), 20,
 			Color(0.95, 0.4, 0.3).lerp(Color(0.5, 0.9, 0.45), clampf((u.taux - 0.5) / 0.45, 0.0, 1.0)))
-	_gauche(u.avis, o + Vector2(24, 232), 16, Color(1, 1, 1, 0.8))
-	var n := _bouton_nettoyer()
-	var pret: bool = u.tapis > 0.05 and u.nettoyage <= 0.0
-	draw_rect(n, JAUNE if pret else Color(0.35, 0.35, 0.35))
-	if u.nettoyage > 0.0:
-		draw_rect(Rect2(n.position, Vector2(n.size.x * (1.0 - u.nettoyage / u.nettoyage_max), n.size.y)), Color(0.5, 0.75, 0.85))
-	_texte("Nettoyer", n.get_center() + Vector2(0, 7), 20)
+	_gauche(u.avis, o + Vector2(24, 235), 16, Color(1, 1, 1, 0.8))
 
 
 func _jauge(o: Vector2, nom: String, valeur: String, plein: float, dore: float, fond: Color, vif: Color) -> void:

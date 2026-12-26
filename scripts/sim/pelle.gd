@@ -51,6 +51,19 @@ func cercles() -> Array[Vector3]:
 	return [Vector3(pos.x, pos.y, 2.4)]
 
 
+func champs() -> Array:
+	return super() + ["tourelle", "angles", "godet"]
+
+
+func reprendre() -> void:
+	super()
+	_mesurer()
+
+
+func cargaison() -> Charge:
+	return godet
+
+
 func cap_cabine() -> float:
 	return cap + tourelle
 

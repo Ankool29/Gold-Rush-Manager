@@ -40,6 +40,10 @@ func cercles() -> Array[Vector3]:
 	return r
 
 
+func champs() -> Array:
+	return super() + ["lame", "_ref_y", "_ref_t"]
+
+
 ## Hauteur du tranchant par rapport au châssis : la lame a une course limitée.
 func course() -> float:
 	return clampf(_ref_y + _ref_t * LAME_AV + lame - y - tangage * LAME_AV, -0.8, 1.6)

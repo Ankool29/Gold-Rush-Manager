@@ -22,6 +22,8 @@ var _plonge := 0.62
 var _dist: float = DISTANCES[0]
 var _sol_cam := 0.0      ## hauteur du sol sous la caméra
 var _paysage := false
+var _ecriture := -1      ## sauvegarde en cours dans un autre fil
+var _depuis := 0.0       ## secondes depuis la dernière sauvegarde
 var _tache := -1         ## calcul de la terre en cours dans un autre fil
 
 
@@ -29,6 +31,13 @@ func _ready() -> void:
 	_decor()
 	for n: Node in [sol_vue, bulldozer_vue, pelle_vue, tombereau_vue, usine_vue, suivi]:
 		add_child(n)
+	if Sauvegarde.charger(chantier):
+		cde.choisir(chantier.actif)
+		cde.lame = clampf(chantier.bulldozer.lame, -0.4, 1.2)
+		cde.debit = chantier.usine.debit
+		_dist = DISTANCES[chantier.actif]
+		rafraichir()
+		_cap_cam = _cap_vise
 	_montrer()
 	reset_physics_interpolation()
 	cam.far = 260
@@ -52,7 +61,7 @@ func _ready() -> void:
 	r.load(REGLAGES)
 	_orienter(r.get_value("ecran", "paysage", false))
 	_cadrer()
-	cde.changer.connect(func() -> void: conduire((chantier.actif + 1) % 3))
+	cde.changer.connect(func() -> void: conduire(chantier.suivant()))
 	cde.action.connect(_action)
 	cde.camera.connect(func(d: Vector2) -> void:
 		_tourne -= d.x * 0.006
@@ -60,11 +69,23 @@ func _ready() -> void:
 	cde.zoom.connect(func(k: float) -> void: _dist = clampf(_dist * k, 8.0, 45.0))
 	cde.refaire.connect(func() -> void:
 		_finir()
-		chantier.refaire()
+		chantier.refaire(randi() % 100000)
+		conduire(Chantier.BULLDOZER)
+		cde.debit = chantier.usine.debit
 		cde.lame = 0.5
 		cde.titre = ""
 		rafraichir()
-		reset_physics_interpolation())
+		reset_physics_interpolation()
+		_sauver())
+	cde.continuer.connect(func() -> void:
+		cde.bilan = {}
+		_sauver())
+	cde.commercer.connect(func(ordre: String, valeur: float) -> void:
+		_finir()
+		if chantier.commercer(ordre, valeur):
+			if chantier.actif != cde.engin:
+				conduire(chantier.actif)
+			_sauver())
 
 
 ## Tourne l'écran et retient le choix.
@@ -103,6 +124,17 @@ func _action() -> void:
 ## Hors de _simuler, ne toucher à `sol` et `chantier` qu'après _finir().
 func _physics_process(dt: float) -> void:
 	_finir()
+	if not chantier.eco.bilan.is_empty():
+		cde.bilan = chantier.eco.bilan
+		chantier.eco.bilan = {}
+	if chantier.actif != cde.engin:  # l'engin loué est reparti
+		conduire(chantier.actif)
+	if not cde.bilan.is_empty():  # le temps s'arrête pendant la lecture du bilan
+		_etat()
+		return
+	_depuis += dt
+	if _depuis > 60.0:
+		_sauver()
 	_montrer()
 	_etat()
 	_sol_cam = sol.hauteur(Vector2(cam.position.x, cam.position.z))
@@ -128,6 +160,25 @@ func _finir() -> void:
 		sol_vue.recuperer()
 
 
+## Copie la partie puis l'écrit dans un autre fil ; `attendre` quand le jeu passe en arrière-plan.
+func _sauver(attendre := false) -> void:
+	_finir()
+	_depuis = 0.0
+	if _ecriture >= 0:
+		WorkerThreadPool.wait_for_task_completion(_ecriture)
+		_ecriture = -1
+	var d := Sauvegarde.copier(chantier)
+	if attendre:
+		Sauvegarde.ecrire(d)
+	else:
+		_ecriture = WorkerThreadPool.add_task(Sauvegarde.ecrire.bind(d))
+
+
+func _notification(quoi: int) -> void:
+	if quoi in [NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_WM_CLOSE_REQUEST, NOTIFICATION_WM_GO_BACK_REQUEST] and is_node_ready():
+		_sauver(true)
+
+
 ## Remet l'affichage au niveau du sol après un changement fait hors du fil de calcul.
 func rafraichir() -> void:
 	_finir()
@@ -141,6 +192,8 @@ func _montrer() -> void:
 	bulldozer_vue.montrer(chantier.bulldozer)
 	pelle_vue.montrer(chantier.pelle)
 	tombereau_vue.montrer(chantier.tombereau)
+	pelle_vue.visible = chantier.eco.dispo(Chantier.PELLE)
+	tombereau_vue.visible = chantier.eco.dispo(Chantier.TOMBEREAU)
 	usine_vue.montrer(chantier.usine, sol.hauteur(chantier.usine.sortie()))
 	var e := chantier.engins[chantier.actif]
 	var ou := e.pos
@@ -199,6 +252,9 @@ func _etat_usine() -> void:
 	cde.u = {"tremie": u.tremie.vol, "tremie_max": u.p.tremie_m3, "part": u.tremie.part, "tapis": u.tapis, "tapis_max": u.p.tapis_g,
 			"taux": u.taux, "coffre": u.coffre, "nettoyage": u.nettoyage, "nettoyage_max": u.p.nettoyage_s,
 			"debit_max": u.p.debit_max, "debit_conseille": u.p.debit_conseille, "avis": avis}
+	var k := chantier.eco
+	cde.eco = {"argent": k.argent, "semaine": k.semaine, "temps": k.temps, "duree": k.p.semaine_s, "cours": k.cours, "historique": k.historique.duplicate(),
+			"statut": k.statut.duplicate(), "location": k.p.location, "achat": k.p.achat, "a_payer": k.a_payer()}
 	if u.pesee > 0.0:
 		cde.afficher("Pesée : %s d'or" % Commandes.onces(u.pesee), "Coffre : %s" % Commandes.onces(u.coffre), 1.0)
 		u.pesee = 0.0
@@ -216,6 +272,8 @@ func _process(dt: float) -> void:
 
 func _exit_tree() -> void:
 	_finir()
+	if _ecriture >= 0:
+		WorkerThreadPool.wait_for_task_completion(_ecriture)
 
 
 func _decor() -> void:

@@ -56,31 +56,42 @@ func _init() -> void:
 	_ordre(400, 0.0, 0.0, 0.0, 0.0)
 	_ordre(260, 0.25, 0.0, 0.0, 0.0)
 	_ordre(300, -1.0, 0.0, 0.0, 0.0)
-	# Usine en marche : benne qui se vide dans la trémie, puis vue sur le tas de résidus
+	# Usine en marche, puis les trois onglets et le bilan de semaine
 	var u: Usine = s.chantier.usine
 	t.replacer()
 	t.pos = u.entree() + Vector2(0, -9)
 	t.reposer(1.0)
-	u.tremie.ajouter(38.0, 0.9, 0.9)
+	u.tremie.ajouter(25.0, 0.9, 0.9)
 	u.debit = 14.0
-	_ordre(60 * 130, 0.0, 0.0, 0.0, 0.0)
-	t.benne.ajouter(18.0, 0.8, 0.9)
-	t.leve = true
-	_ordre(60 * 5, 0.0, 0.0, 0.0, 0.0)
-	s.cde.debit = 14.0
-	s._tourne = 0.75
-	s._plonge = 0.42
-	s._dist = 26.0
-	await _voir("a")
+	u.coffre = 38.0
+	_ordre(60 * 60, 0.0, 0.0, 0.0, 0.0)
 	s._tourne = 2.5
-	s._dist = 42.0
-	await _voir("c")
+	s._dist = 34.0
+	s._montrer()
+	s._cap_cam = s._cap_vise
+	await _attendre(3)
 	var ou: Vector2 = s.cam.unproject_position(s.usine_vue.zone().get_center())
 	_touche(7, ou, true)
 	_touche(7, ou, false)
 	await _attendre(2)
 	print("APPUI USINE OK" if s.cde.panneau else "APPUI USINE ÉCHEC")
+	u.tremie = Charge.new()
+	await _voir("a")
+	s.chantier.eco.historique = [3650.0, 3710.0, 3590.0, 3480.0, 3620.0, 3850.0]
+	s.chantier.eco.cours = 3850.0
+	_touche(8, s.cde._cadre().position + Vector2(160, 30), true)
+	await _voir("b")
+	# Vendre tout au doigt
+	var avant: float = s.chantier.eco.argent
+	_touche(9, s.cde._touches()[1][0].get_center(), true)
+	await _attendre(2)
+	print("VENTE OK" if s.chantier.eco.argent > avant + 4000.0 and u.coffre < 0.01 else "VENTE ÉCHEC")
+	_touche(8, s.cde._cadre().position + Vector2(280, 30), true)
 	await _voir("c")
+	s.chantier.eco.temps = 1199.999
+	_ordre(1, 0.0, 0.0, 0.0, 0.0)
+	s.cde.bilan = s.chantier.eco.bilan
+	await _voir("d")
 	quit()
 
 

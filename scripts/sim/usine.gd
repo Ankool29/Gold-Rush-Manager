@@ -2,6 +2,7 @@ class_name Usine
 extends RefCounted
 ## Usine de lavage : trémie au ras du sol, or dans les tapis, résidus en tas derrière. Valeurs : data/usine.json.
 
+const CHAMPS := ["debit", "tremie", "_attente", "tapis", "coffre", "nettoyage"]
 const ONCE := 31.1035          ## g
 const TREMIE := Vector2(2.6, 2.0)  ## demi-largeur, demi-longueur (m)
 

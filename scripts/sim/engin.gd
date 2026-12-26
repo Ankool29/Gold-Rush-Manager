@@ -30,6 +30,28 @@ func cercles() -> Array[Vector3]:
 	return []
 
 
+## Ce que la sauvegarde retient de l'engin.
+func champs() -> Array:
+	return ["pos", "cap", "y", "tangage", "roulis"]
+
+
+## Après une reprise de partie : recalculer ce qui se déduit.
+func reprendre() -> void:
+	v = 0.0
+
+
+## Amène l'engin à un endroit, vide et à l'arrêt.
+func livrer(ou: Vector2) -> void:
+	call("replacer")
+	pos = ou
+	_poser(1.0)
+
+
+## Terre transportée, à poser au sol si l'engin repart.
+func cargaison() -> Charge:
+	return null
+
+
 ## Position complète, pour annuler un mouvement en cas de choc.
 func etat() -> Array:
 	return [pos, cap]

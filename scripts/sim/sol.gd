@@ -62,6 +62,21 @@ func _init(p: Dictionary) -> void:
 	refaire()
 
 
+## Réglages de génération, gardés dans la sauvegarde.
+func reglages() -> Dictionary:
+	return _p
+
+
+func regler(donnees: Dictionary) -> void:
+	if donnees != _p:
+		_p = donnees
+		_foison = _p.foisonnement
+		_grattable = _p.roche_grattable_m
+		_haut = _p.or_g_m3.part_haut
+		_bas = _p.or_g_m3.part_bas
+	refaire()
+
+
 ## Terrain d'origine, toujours le même pour une même graine.
 func refaire() -> void:
 	var g: int = _p.graine

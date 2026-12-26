@@ -57,6 +57,14 @@ func restaurer(e: Array) -> void:
 	cap2 = e[2]
 
 
+func champs() -> Array:
+	return super() + ["cap2", "y2", "tangage2", "roulis2", "angle", "leve", "benne"]
+
+
+func cargaison() -> Charge:
+	return benne
+
+
 ## Le point est-il au-dessus de la benne ?
 func dessous(ou: Vector2, marge := 0.0) -> bool:
 	var e := ou - centre_benne()

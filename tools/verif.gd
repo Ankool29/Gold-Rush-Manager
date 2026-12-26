@@ -253,6 +253,8 @@ func _chargement() -> void:
 	_conduite()
 	_chocs()
 	_lavage()
+	_argent()
+	_reprise()
 
 
 ## Pousse les deux manches pour amener la pointe à (portée, hauteur) avec une inclinaison voulue ; vrai une fois arrivé.
@@ -397,3 +399,67 @@ func _lavage() -> void:
 		c.avancer(1.0 / 60)
 	print("poussé à la lame : %.1f m³ dans la trémie, bulldozer en %s" % [c.usine.tremie.vol, b.pos])
 	controle(c.usine.tremie.vol > 2.0 and b.pos.y < 11.0, "trémie à la lame, usine infranchissable")
+
+
+func _argent() -> void:
+	var e := Economie.new(Donnees.charger("economie"))
+	# Jeu correct : 2 onces par semaine, conduite continue ; on achète dès que possible en gardant de quoi payer la suite.
+	var achats := []
+	for s in 8:
+		for i in 1200:
+			e.avancer(1.0, true)
+		e.vendre(2.0 * Usine.ONCE)
+		for i: int in [2, 1]:
+			if e.argent > e.p.achat[i] + 1000.0 and e.acheter(i):
+				achats.append([s + 1, ["", "pelle", "tombereau"][i]])
+	print("économie : achats [semaine, engin] %s ; argent %.0f $ ; cours %.0f à %.0f $" % [achats, e.argent, e.historique.min(), e.historique.max()])
+	controle(achats.size() == 2 and achats[0][0] <= 3, "premier achat en moins d'une heure")
+	# Sans rien vendre : les engins loués repartent, le bulldozer reste, et une once suffit à relouer.
+	var c := Chantier.new(Sol.new(Donnees.charger("terrain")))
+	c.tombereau.benne.ajouter(5.0, 0.5, 1.0)
+	c.actif = Chantier.TOMBEREAU
+	c.eco.temps = 1199.99
+	c.eco.argent = -500.0
+	c.avancer(1.0 / 60)
+	controle(c.eco.bilan.repartis and c.actif == Chantier.BULLDOZER and c.suivant() == Chantier.BULLDOZER and c.tombereau.benne.vol == 0.0, "dettes : engins repartis")
+	c.usine.coffre = 2.0 * Usine.ONCE
+	controle(c.commercer("vendre", 1.0) and c.commercer("louer", 2.0) and c.pelle.benne == c.tombereau and c.eco.argent > 0.0, "se refaire")
+	print("dettes : argent %.0f $ après deux onces, tombereau revenu en %s" % [c.eco.argent, c.tombereau.pos])
+	controle(Commandes.dollars(-1234567.0) == "-1 234 567 $" and Commandes.dollars(999.6) == "1 000 $", "écriture des montants")
+
+
+## Quitter puis revenir : tout doit être à sa place, même si le dernier fichier est abîmé.
+func _reprise() -> void:
+	const F := "user://essai.sav"
+	var a := Chantier.new(Sol.new(Donnees.charger("terrain")))
+	a.gaz = 1.0
+	a.lame = -0.3
+	for i in 600:
+		a.avancer(1.0 / 60)
+	a.pelle.godet.ajouter(2.0, 0.5, 1.0)
+	a.pelle.tourelle = 1.0
+	a.tombereau.benne.ajouter(7.0, 0.8, 0.9)
+	a.usine.tremie.ajouter(9.0, 0.9, 0.7)
+	a.usine.coffre = 12.0
+	a.eco.acheter(0)
+	a.commercer("vendre", 0.5)
+	a.commercer("rendre", 1.0)
+	a.actif = Chantier.TOMBEREAU
+	var t0 := Time.get_ticks_usec()
+	var d := Sauvegarde.copier(a)
+	var t1 := Time.get_ticks_usec()
+	controle(Sauvegarde.ecrire(d, F) and Sauvegarde.ecrire(d, F), "écriture")
+	var t2 := Time.get_ticks_usec()
+	var taille := FileAccess.get_file_as_bytes(F).size()
+	for abime in [false, true]:
+		if abime:
+			FileAccess.open(F, FileAccess.WRITE).store_string("abîmé")
+		var b := Chantier.new(Sol.new(Donnees.charger("terrain")))
+		controle(Sauvegarde.charger(b, F), "lecture")
+		controle(b.sol.bilan().is_equal_approx(a.sol.bilan()) and b.sol.h == a.sol.h and b.sol.or_m == a.sol.or_m, "terrain repris")
+		controle(b.bulldozer.pos == a.bulldozer.pos and b.pelle.tourelle == 1.0 and b.tombereau.benne.vol == 7.0 and b.actif == a.actif, "engins repris")
+		controle(b.usine.tremie.vol == a.usine.tremie.vol and b.usine.coffre == 6.0 and b.eco.argent == a.eco.argent and not b.eco.dispo(1), "usine et argent repris")
+		b.avancer(1.0 / 60)
+	print("sauvegarde : copie %.1f ms, écriture %.0f ms, %.1f Mo" % [(t1 - t0) / 1000.0, (t2 - t1) / 2000.0, taille / 1048576.0])
+	for f: String in [F, F + ".bak"]:
+		DirAccess.remove_absolute(f)
