@@ -4,4 +4,4 @@
 - Pelle sur une pente : la tourelle et le bras restent droits alors que les chenilles s'inclinent.
 - Le bras de la pelle peut traverser les autres engins (seuls les châssis se bloquent) ; le godet passe au-dessus de la benne.
 - Les engins ne s'enlisent pas et ne sont pas freinés par la nature du sol.
-- Clé de signature : gardée seulement dans le cache GitHub Actions. Enregistrer le secret `CLE_BASE64` (clé remise au joueur le 26/12) ; la première version signée avec demandera une désinstallation.
+- Clé de signature : secret `CLE_BASE64` enregistré par le joueur le 26/12. Ne jamais la changer : une autre clé obligerait à désinstaller et ferait perdre la partie.
