@@ -43,7 +43,7 @@ func _ready() -> void:
 func montrer(e: Tombereau) -> void:
 	_cabine.transform = Formes.repere(e.pos, e.y, e.cap, e.tangage, e.roulis)
 	_arriere.transform = Formes.repere(e.centre_benne(), e.y2, e.cap2, e.tangage2, e.roulis2)
-	_benne.rotation.x = -e.angle * 1.15
+	_benne.rotation.x = e.angle * 1.15
 	var plein: float = e.benne.vol / e.p.benne_m3
 	_terre.visible = plein > 0.01
 	_terre.scale = Vector3(1.33, 0.25 + 1.75 * plein, 2.0 + 0.5 * plein)

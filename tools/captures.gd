@@ -12,12 +12,14 @@ func _init() -> void:
 	_touche(5, c._place_engin(), true)
 	_touche(5, c._place_engin(), false)
 	await _attendre(2)
-	_touche(0, c._centre() + Vector2(0, -80), true)
-	_touche(1, c._rail().get_center() + Vector2(0, -60), true)
-	await _attendre(8)
 	var p: Pelle = s.chantier.pelle
-	print("engin %d gaz %.2f levier %.2f portee %.2f" % [c.engin, c.gaz, c.leviers[1], p.portee])
-	print("TACTILE OK" if c.engin == 1 and c.gaz > 0.8 and p.portee > 7.1 else "TACTILE ÉCHEC")
+	var r0 := p.portee
+	var h0 := p.haut
+	_touche(0, c._centre() + Vector2(0, -80), true)
+	_touche(1, c._centre_droit() + Vector2(0, 80), true)
+	await _attendre(8)
+	print("engin %d gaz %.2f fleche %.2f portee %.2f haut %.2f" % [c.engin, c.gaz, c.fleche, p.portee, p.haut])
+	print("TACTILE OK" if c.engin == 1 and c.gaz > 0.8 and c.fleche < -0.8 and p.portee > r0 and p.haut > h0 else "TACTILE ÉCHEC")
 	_touche(0, c._centre(), false)
 	_touche(1, c._centre(), false)
 	await _attendre(2)
@@ -30,43 +32,37 @@ func _init() -> void:
 	b.reposer(1.0)
 	t.pos = Vector2(-16.5, 5)
 	t.reposer(1.0)
-	for i in 5:
-		_ordre(60 * 4, clampf(9.0 - p.portee, -1, 1), 0.0, 1.5)
-		_ordre(60 * 3, 0.0, 0.0, -4.0)
-		_ordre(60 * 1, -1.0, 0.0, -4.0)
-		if i == 4:
-			break
-		p.godet = Charge.new()
+	# tendre, baisser jusqu'au sol, ramener en creusant
+	_ordre(50, 1.0, 0.0, 0.0, 0.6)
+	_ordre(150, 0.0, 0.0, 1.0, 0.0)
+	_ordre(70, -1.0, 0.0, 1.0, 0.0)
+	print("godet %.1f m³" % p.godet.vol)
 	s._tourne = 0.9
+	s._plonge = 0.5
 	await _voir("a")
-	_ordre(60 * 2, 0.0, 0.3, 4.6)
-	s._plonge = 0.75
-	await _voir("a")
+	_ordre(30, 0.0, 0.0, -1.0, -1.0)
+	_ordre(120, 0.0, 0.0, -1.0, 0.0)
 	var v := t.centre_benne() - p.pos
 	p.tourelle = atan2(-v.x, -v.y)
-	p.portee = v.length()
 	t.benne.ajouter(9.0, 0.6, 0.5)
-	p.vide = true
-	_ordre(12, 0.0, 0.0, 4.6)
+	_ordre(25, 0.0, 0.0, 0.0, 1.0)
 	s._tourne = -0.9
-	for i in 20:
-		s._montrer()
 	await _voir("b")
 	s.conduire(2)
 	t.leve = true
 	t.benne.ajouter(9.0, 0.6, 0.5)
-	_ordre(60 * 4, 0.0, 0.0, 0.0)
-	s._tourne = 0.9
+	_ordre(60 * 4, 0.0, 0.0, 0.0, 0.0)
+	s._tourne = 1.6
 	await _voir("c")
 	quit()
 
 
-func _ordre(n: int, gaz: float, tour: float, levier: float) -> void:
+func _ordre(n: int, gaz: float, tour: float, fleche: float, godet: float) -> void:
 	var h: Chantier = s.chantier
 	h.gaz = gaz
 	h.tour = tour
-	h.levier = levier
-	s.cde.leviers[h.actif] = levier
+	h.fleche = fleche
+	h.godet = godet
 	for i in n:
 		h.avancer(1.0 / 60)
 

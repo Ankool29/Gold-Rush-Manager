@@ -1,5 +1,5 @@
 # Étape 2 — Creuser et transporter
-Statut : En cours (codée le 26/12/2026, à valider sur le téléphone ; robot : 5 godets, 32 s)
+Statut : En cours (codée le 26/12/2026, à valider sur le téléphone ; deux manches et benne corrigées le même jour)
 
 **Objectif** : creuser les graviers à la pelle, remplir le tombereau, vider la charge où l'on veut.
 
@@ -7,7 +7,7 @@ Statut : En cours (codée le 26/12/2026, à valider sur le téléphone ; robot :
 
 **Commandes** (manche à gauche, levier à droite, comme le bulldozer)
 - Petite icône en haut : changer d'engin ; les autres restent en place.
-- Pelle au travail : manche = tourner la cabine, avancer / ramener le godet ; levier = hauteur du godet. Orientation et remplissage automatiques. Bouton « Vider ». Icône chenilles : le manche conduit.
+- Pelle, deux manches comme en vrai (norme ISO, demandé par le joueur le 26/12). Gauche : tourner la cabine, tendre / ramener le balancier. Droite : baisser / lever la flèche (haut = baisser), fermer (gauche) / ouvrir (droite) le godet. Le godet se vide en s'ouvrant : plus de bouton « Vider ». Icône chenilles : le manche gauche conduit.
 - Tombereau : manche = conduire ; bouton « Benne ».
 
 **Contenu**

@@ -36,8 +36,7 @@ func _ready() -> void:
 	var couche := CanvasLayer.new()
 	add_child(couche)
 	var b := chantier.bulldozer.p
-	var q := chantier.pelle.p
-	cde.bornes = [Vector2(b.lame_bas_m, b.lame_haut_m), Vector2(q.godet_bas_m, q.godet_haut_m), Vector2.ZERO]
+	cde.borne = Vector2(b.lame_bas_m, b.lame_haut_m)
 	couche.add_child(cde)
 	cde.batee.connect(_batee)
 	cde.changer.connect(func() -> void: conduire((chantier.actif + 1) % 3))
@@ -49,7 +48,7 @@ func _ready() -> void:
 	cde.refaire.connect(func() -> void:
 		_finir()
 		chantier.refaire()
-		cde.leviers = [0.5, 2.0, 0.0]
+		cde.lame = 0.5
 		cde.titre = ""
 		rafraichir()
 		reset_physics_interpolation())
@@ -66,10 +65,7 @@ func conduire(i: int) -> void:
 
 func _action() -> void:
 	_finir()
-	if chantier.actif == Chantier.PELLE:
-		chantier.pelle.vide = chantier.pelle.godet.vol > 0.0
-	else:
-		chantier.tombereau.leve = not chantier.tombereau.leve
+	chantier.tombereau.leve = not chantier.tombereau.leve
 
 
 ## La terre est calculée dans un autre fil pendant que l'image se dessine ; on lit le résultat au pas suivant.
@@ -81,7 +77,9 @@ func _physics_process(dt: float) -> void:
 	_sol_cam = sol.hauteur(Vector2(cam.position.x, cam.position.z))
 	chantier.gaz = cde.gaz
 	chantier.tour = cde.tour
-	chantier.levier = cde.leviers[chantier.actif]
+	chantier.lame = cde.lame
+	chantier.fleche = cde.fleche
+	chantier.godet = cde.godet
 	chantier.rouler = cde.rouler
 	_tache = WorkerThreadPool.add_task(_simuler.bind(dt), true)
 
@@ -137,7 +135,7 @@ func _etat() -> void:
 			cde.charge = g.vol
 			cde.charge_max = chantier.pelle.p.godet_m3
 			cde.part = g.part
-			if chantier.tombereau.dessous(chantier.pelle.pointe()):
+			if g.vol > 0.05 and chantier.tombereau.dessous(chantier.pelle.pointe()):
 				cde.titre = "Prêt à vider"
 			else:
 				cde.titre = "Godet plein" if g.vol > cde.charge_max * 0.97 else COUCHES[sol.couche(sol.indice(chantier.pelle.pointe()))]

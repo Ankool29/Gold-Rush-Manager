@@ -192,42 +192,39 @@ func _chargement() -> void:
 	var vers_benne := t.centre_benne() - p.pos
 	var angle_benne := atan2(-vers_benne.x, -vers_benne.y)
 	while t.benne.vol < 17.5 and images < 60 * 300:
-		var but_t := 0.0
-		c.gaz = 0.0
-		c.tour = 0.0
-		if phase == 0:    # aller au-dessus de la fouille
-			c.levier = 1.5
-			c.gaz = clampf(9.0 - p.portee, -1.0, 1.0)
-			if absf(p.tourelle) < 0.05 and p.portee > 8.8:
-				phase = 1
-		elif phase == 1:  # descendre puis ramener
-			c.levier = -5.0
-			c.gaz = -1.0 if p.creuse or p.haut < sol.hauteur(p.pointe()) - p.y + 0.1 else 0.0
-			attente += 1
-			if p.godet.vol > 3.5 or p.portee < 4.2 or attente > 600:
+		attente += 1
+		var cote := 0.22 * (godets % 3 - 1)  # il change un peu de place à chaque godet
+		if phase == 0 and _piloter(c, cote, 8.8, sol.hauteur(p.pos + p.vers(cote) * 8.8) - p.y + 0.3, 0.0) and p.godet.vol < 0.1:
+			phase = 1
+			attente = 0
+		elif phase == 1:  # ramener le balancier en gardant la flèche basse, puis fermer
+			c.tour = 0.0
+			c.gaz = -1.0
+			c.fleche = 1.0  # la terre porte le godet : la morsure se règle seule
+			c.godet = 0.0
+			if p.godet.vol > 3.5 or p.portee < 4.5 or attente > 400:
 				phase = 2
-				attente = 0
-		elif phase == 2:  # lever et tourner vers la benne
-			c.levier = 4.6
-			but_t = angle_benne
-			c.gaz = clampf(vers_benne.length() - p.portee, -1.0, 1.0)
-			if t.dessous(p.pointe(), -0.3) and p.haut > 3.5:
-				p.vide = true
-				godets += 1
+		elif phase == 2:  # fermer et lever
+			c.gaz = 0.0
+			c.godet = -1.0 if p.pli() < 1.0 else 0.0
+			c.fleche = -1.0
+			if p.haut > 2.5:
 				phase = 3
-		else:
-			c.levier = 4.6
-			but_t = angle_benne
-			if not p.vide:
-				phase = 0
-		if phase != 1 and (phase != 2 or p.haut > 0.5) and (phase != 0 or p.haut > 0.0):
-			c.tour = clampf(-(but_t - p.tourelle) * 2.5, -1.0, 1.0)
+		elif phase == 3 and _piloter(c, angle_benne, vers_benne.length(), 4.6, 1.0):
+			phase = 4
+			godets += 1
+		elif phase == 4 and _piloter(c, angle_benne, vers_benne.length(), 4.4, -0.8) and p.godet.vol < 0.05:
+			phase = 5
+		elif phase == 5 and _piloter(c, cote, 8.8, 3.0, 0.0):
+			phase = 0
 		var u := Time.get_ticks_usec()
 		c.avancer(1.0 / 60)
 		u = Time.get_ticks_usec() - u
 		pire = maxi(pire, u)
 		total += u
 		images += 1
+		if images % 300 == 0 and OS.has_environment("SUIVI"):
+			print("  t %d phase %d tour %.2f portee %.1f haut %.2f pli %.2f godet %.1f benne %.1f" % [images / 60, phase, p.tourelle, p.portee, p.haut, p.pli(), p.godet.vol, t.benne.vol])
 	print("chargement : %.0f s, %d godets, benne %.1f m³ (%d %% graviers), calcul %.2f ms, pire %.2f ms" % [images / 60.0, godets, t.benne.vol, t.benne.part * 100, total / 1000.0 / images, pire / 1000.0])
 	controle(t.benne.vol > 17.0 and godets <= 6 and images < 60 * 120, "benne pleine en 6 godets et 2 minutes")
 	# Le tombereau part, tourne et vide.
@@ -254,6 +251,21 @@ func _chargement() -> void:
 	controle(absf(apres.x - avant.x) < 0.5 and absf(apres.y - avant.y) < 0.002 * avant.y, "conservation avec pelle et tombereau")
 	_pentes()
 	_chocs()
+
+
+## Pousse les deux manches pour amener la pointe à (portée, hauteur) avec une inclinaison voulue ; vrai une fois arrivé.
+func _piloter(c: Chantier, tour: float, r: float, h: float, pli: float) -> bool:
+	var p := c.pelle
+	var q := Vector2(r, h) + Vector2(sin(pli), cos(pli)) * Pelle.GODET - Pelle.AXE
+	var d := clampf(q.length(), 3.2, 11.2)
+	var a1 := q.angle() + acos(clampf((Pelle.FLECHE ** 2 + d * d - Pelle.BALANCIER ** 2) / (2 * Pelle.FLECHE * d), -1, 1))
+	var a2 := acos(clampf((Pelle.FLECHE ** 2 + Pelle.BALANCIER ** 2 - d * d) / (2 * Pelle.FLECHE * Pelle.BALANCIER), -1, 1))
+	var a3 := PI / 2 - pli - a1 - a2
+	c.tour = clampf(-(tour - p.tourelle) * 3.0, -1, 1)
+	c.fleche = clampf(-(a1 - p.angles[0]) * 6.0, -1, 1)
+	c.gaz = clampf((a2 - p.angles[1]) * 6.0, -1, 1)
+	c.godet = clampf((a3 - p.angles[2]) * 6.0, -1, 1)
+	return absf(tour - p.tourelle) < 0.08 and absf(a1 - p.angles[0]) < 0.08 and absf(a2 - p.angles[1]) < 0.1 and absf(a3 - p.angles[2]) < 0.15
 
 
 ## Plein, le tombereau passe une rampe à 25 % et refuse une pente à 60 %.

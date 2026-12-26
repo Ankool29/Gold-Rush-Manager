@@ -14,7 +14,9 @@ var actif := BULLDOZER
 # Ordres du joueur
 var gaz := 0.0
 var tour := 0.0
-var levier := 0.5
+var lame := 0.5     ## bulldozer
+var fleche := 0.0   ## pelle, manche droit
+var godet := 0.0
 var rouler := false  ## pelle : le manche conduit les chenilles
 
 
@@ -40,9 +42,9 @@ func avancer(dt: float) -> void:
 	var choc := _choc(e)
 	match actif:
 		BULLDOZER:
-			bulldozer.avancer(dt, gaz, tour, levier)
+			bulldozer.avancer(dt, gaz, tour, lame)
 		PELLE:
-			pelle.avancer(dt, gaz, tour, levier, rouler)
+			pelle.avancer(dt, gaz, tour, fleche, godet, rouler)
 		TOMBEREAU:
 			tombereau.avancer(dt, gaz, tour)
 	# On peut toujours s'éloigner d'un autre engin, jamais s'y enfoncer.

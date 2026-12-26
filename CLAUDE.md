@@ -15,7 +15,7 @@ Ancienne version isométrique : branche `isometrique` (réserve d'idées, ne pas
 ## Plan du code
 - `scripts/sim/sol.gd` (`Sol`) : grille 401 × 401 au pas de 25 cm. Limites fixes des couches (`z_*`), dessus du sol en place (`place`), surface (`h`), composition du meuble (`part`, `or_m`). Tout transfert passe par `_prendre` / `_poser`. `lame` (terre versée par `_ou_verser`, débordement sur les côtés), `ebouler` (blocs réveillés), `batee`, `bilan`.
 - `scripts/sim/engin.gd` (`Engin`) : base commune (position, `assiette` sur le terrain, `cercles` occupés, `etat` / `restaurer`).
-- `scripts/sim/bulldozer.gd` : lame (`course`, `coupe`). `scripts/sim/pelle.gd` : on commande la pointe du godet ; `_plancher` = hauteur minimale permise, `_atteint` = portée du bras. `scripts/sim/tombereau.gd` : articulé (`cap`, `cap2`), pentes refusées, benne.
+- `scripts/sim/bulldozer.gd` : lame (`course`, `coupe`). `scripts/sim/pelle.gd` : trois articulations (`angles`) commandées à deux manches (ISO) ; `portee` / `haut` en sont déduits ; `_plancher` / `_manque` = la terre porte le godet ; `_renverser` = il garde ce que son inclinaison (`pli`) permet. `scripts/sim/tombereau.gd` : articulé (`cap`, `cap2`), pentes refusées, benne.
 - `scripts/sim/charge.gd` (`Charge`) : terre transportée, composition gardée. Avec le sol : `Sol.creuser` / `Sol.verser`.
 - `scripts/sim/chantier.gd` (`Chantier`) : les trois engins, celui qui est conduit, les ordres, les chocs, la batée.
 - `scripts/sim/donnees.gd` : lecture des JSON.

@@ -12,13 +12,12 @@
 		"vitesse_m_s": 1.8,
 		"rotation_rad_s": 0.5,
 		"tourelle_rad_s": 0.9,
-		"bras_m_s": 2.8,
+		"fleche_rad_s": 0.45,
+		"balancier_rad_s": 0.75,
+		"godet_rad_s": 1.7,
 		"godet_m3": 3.6,
 		"morsure_m": 0.6,
-		"godet_bas_m": -6.0,
-		"godet_haut_m": 5.0,
-		"portee_min_m": 3.6,
-		"portee_max_m": 11.0,
+		"portee_min_m": 3.2,
 		"vidage_m3_s": 5.0
 	},
 	"tombereau": {

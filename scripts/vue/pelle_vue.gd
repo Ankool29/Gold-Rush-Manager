@@ -1,6 +1,6 @@
 class_name PelleVue
 extends Node3D
-## La pelle à l'écran : châssis incliné, tourelle, bras calculé depuis la pointe du godet.
+## La pelle à l'écran : châssis incliné, tourelle, bras articulé.
 
 var _chassis := Node3D.new()
 var _tour := Node3D.new()
@@ -10,7 +10,6 @@ var _mat_terre := Formes.mat(Color.BROWN, 1.0)
 var _mat_g: ShaderMaterial
 var _mat_d: ShaderMaterial
 var _barres: Array[MeshInstance3D] = []
-var _pli := 0.0  ## orientation du godet, lissée
 
 
 func _ready() -> void:
@@ -47,20 +46,9 @@ func montrer(e: Pelle) -> void:
 	_mat_g.set_shader_parameter("defile", e.chenille_g)
 	_mat_d.set_shader_parameter("defile", e.chenille_d)
 	_tour.transform = Transform3D(Basis(Vector3.UP, e.cap_cabine()), Vector3(e.pos.x, e.y, e.pos.y))
-	# Godet : ouvert pour vider, droit pour creuser, refermé quand il porte.
-	var but := 0.15
-	if e.vide:
-		but = -0.9
-	elif e.godet.vol > 0.1 and not e.creuse:
-		but = 1.15
-	_pli = move_toward(_pli, but, 0.05)
-	var pointe := Vector2(e.portee, e.haut)
-	var poignet := pointe + Vector2(sin(_pli), cos(_pli)) * 1.55
 	var axe := Pelle.AXE
-	var d := clampf(axe.distance_to(poignet), 2.9, Pelle.FLECHE + Pelle.BALANCIER - 0.01)
-	var a := acos(clampf((Pelle.FLECHE ** 2 + d * d - Pelle.BALANCIER ** 2) / (2.0 * Pelle.FLECHE * d), -1.0, 1.0))
-	var base := (poignet - axe).angle()
-	var coude := axe + Vector2.from_angle(base + a) * Pelle.FLECHE
+	var coude := e.coude()
+	var poignet := e.poignet()
 	var bosse := axe.lerp(coude, 0.5) + (coude - axe).normalized().orthogonal() * -0.9
 	if bosse.y < axe.lerp(coude, 0.5).y:
 		bosse = axe.lerp(coude, 0.5) * 2.0 - bosse
@@ -70,7 +58,7 @@ func montrer(e: Pelle) -> void:
 	_barre(3, axe + Vector2(0.7, -0.5), bosse)
 	_barre(4, bosse + Vector2(0, 0.5), coude + (coude - poignet).normalized() * 0.6)
 	_godet.position = Vector3(0, poignet.y, -poignet.x)
-	_godet.rotation.x = -_pli
+	_godet.rotation.x = -e.pli()
 	var plein: float = e.godet.vol / e.p.godet_m3
 	_terre.visible = plein > 0.03
 	_terre.scale = Vector3(1, 1, maxf(plein, 0.05))
