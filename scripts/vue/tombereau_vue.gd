@@ -20,7 +20,7 @@ func _ready() -> void:
 	Formes.boite(_cabine, Vector3(1.65, 0.1, 1.35), Vector3(0, 3.05, 0.25), jaune)
 	Formes.boite(_cabine, Vector3(2.8, 0.1, 1.6), Vector3(0, 1.62, -0.1), jaune)
 	add_child(_arriere)
-	Formes.boite(_arriere, Vector3(1.0, 0.45, 5.6), Vector3(0, 0.95, -0.6), noir)
+	Formes.boite(_arriere, Vector3(1.0, 0.45, 6.3), Vector3(0, 0.95, -0.95), noir)
 	for e: Array in [[_cabine, -0.1], [_arriere, -1.0], [_arriere, 1.0]]:
 		for x: float in [-1.15, 1.15]:
 			Formes.cyl(e[0], 0.82, 0.62, Vector3(x, 0.82, e[1]), noir).rotation.z = PI / 2
@@ -46,5 +46,5 @@ func montrer(e: Tombereau) -> void:
 	_benne.rotation.x = e.angle * 1.15
 	var plein: float = e.benne.vol / e.p.benne_m3
 	_terre.visible = plein > 0.01
-	_terre.scale = Vector3(1.33, 0.25 + 1.75 * plein, 2.0 + 0.5 * plein)
+	_terre.scale = Vector3(1.33, (0.25 + 1.75 * plein) * (1.0 - 0.6 * e.angle), 2.0 + 0.5 * plein)
 	Formes.teinter(_mat_terre, e.benne.part)

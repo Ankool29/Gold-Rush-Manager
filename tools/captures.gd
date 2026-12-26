@@ -49,11 +49,19 @@ func _init() -> void:
 	s._tourne = -0.9
 	await _voir("b")
 	s.conduire(2)
+	t.pos = Vector2(8, 12)
+	t.reposer(1.0)
+	t.benne.ajouter(18.0 - t.benne.vol, 0.6, 0.5)
 	t.leve = true
-	t.benne.ajouter(9.0, 0.6, 0.5)
-	_ordre(60 * 4, 0.0, 0.0, 0.0, 0.0)
+	_ordre(400, 0.0, 0.0, 0.0, 0.0)
+	_ordre(260, 0.25, 0.0, 0.0, 0.0)
+	_ordre(300, -1.0, 0.0, 0.0, 0.0)
 	s._tourne = 1.6
+	s._plonge = 0.35
 	await _voir("c")
+	_ordre(120, 0.6, 1.0, 0.0, 0.0)
+	s._plonge = 0.9
+	await _voir("a")
 	quit()
 
 

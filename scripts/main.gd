@@ -145,7 +145,7 @@ func _etat() -> void:
 			cde.charge_max = t.p.benne_m3
 			cde.part = t.benne.part
 			cde.benne_levee = t.leve
-			cde.titre = "Pente trop raide" if t.bloque else ("Benne pleine" if t.benne.vol > cde.charge_max * 0.97 else "")
+			cde.titre = "Pente trop raide" if t.bloque else "Avance un peu" if t.tas_plein else ("Benne pleine" if t.benne.vol > cde.charge_max * 0.97 else "")
 
 
 func _process(dt: float) -> void:

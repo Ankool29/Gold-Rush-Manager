@@ -13,6 +13,7 @@ var benne := Charge.new()
 var leve := false           ## ordre : benne levée
 var angle := 0.0            ## 0 à 1
 var bloque := false         ## pente refusée
+var tas_plein := false      ## le tas bouche la sortie de la benne
 var cap2 := 0.0
 var y2 := 0.0
 var tangage2 := 0.0
@@ -82,22 +83,32 @@ func avancer(dt: float, gaz: float, tour: float) -> void:
 	var limite: float = lerpf(p.pente_max_vide, p.pente_max_charge, plein)
 	var sens := signf(gaz)
 	var monte := maxf(tangage * sens, tangage2 * sens)
-	v = move_toward(v, gaz * v_max * clampf(1.0 - 0.7 * maxf(monte, 0.0) / limite, 0.2, 1.0) * (1.0 if gaz > 0.0 else 0.6), (3.0 if v * gaz >= 0.0 else 7.0) * dt)
+	var vise := gaz * v_max * clampf(1.0 - 0.7 * maxf(monte, 0.0) / limite, 0.2, 1.0) * (1.0 if gaz > 0.0 else 0.5)
+	# Il accélère doucement et freine franchement dès qu'on lâche ou qu'on inverse.
+	v = move_toward(v, vise, (3.0 if absf(vise) > absf(v) and v * gaz >= 0.0 else 6.5) * dt)
+	# Direction douce au centre du manche, et moins de braquage quand il va vite.
+	var pli_max := lerpf(PLI_MAX, 0.35, clampf(absf(v) / p.vitesse_m_s, 0.0, 1.0))
 	var pli := wrapf(cap - cap2, -PI, PI)
-	pli = move_toward(pli, -tour * PLI_MAX, 0.9 * dt)
+	var pli_avant := pli
+	pli = move_toward(pli, -tour * sqrt(absf(tour)) * pli_max, 0.7 * dt)
 	var avant_choc := etat()
-	var w := v * sin(pli) / (AV * cos(pli) + AR)
-	cap = wrapf(cap + w * dt, -PI, PI)
+	# Les vérins poussent les deux moitiés l'une contre l'autre : la cabine tourne aussi.
+	cap = wrapf(cap + (v * sin(pli) * dt + AR * (pli - pli_avant)) / (AV * cos(pli) + AR), -PI, PI)
 	cap2 = wrapf(cap - pli, -PI, PI)
 	pos = (pos + avant() * v * dt).clamp(Vector2(-LIMITE, -LIMITE), Vector2(LIMITE, LIMITE))
-	# Pente trop raide devant (ou derrière en reculant) : il refuse.
+	# Talus trop raide devant les roues qui mènent : il refuse.
 	bloque = false
-	if absf(v) > 0.05:
-		var pente := absf(assiette(pos, cap, 1.2, 1.3).y if v > 0.0 else assiette(centre_benne(), cap2, 1.2, 2.2).y)
-		var ici := absf(assiette(avant_choc[0], avant_choc[1], 1.2, 1.3).y if v > 0.0 else tangage2)
-		if pente > limite and pente > ici + 0.0005:
+	if absf(v) > 0.01:
+		var pente := _talus(signf(v))
+		if pente > limite:
+			var apres := etat()
+			var vitesse := v
 			restaurer(avant_choc)
-			bloque = true
+			if pente >= _talus(signf(vitesse)):
+				bloque = true
+			else:  # déjà sur le talus : il peut en redescendre
+				restaurer(apres)
+				v = vitesse
 	chenille_g += v * dt
 	_benne(dt)
 	_poser(1.0 - exp(-10.0 * dt))
@@ -113,6 +124,13 @@ func avancer(dt: float, gaz: float, tour: float) -> void:
 		sol.ebouler()
 
 
+## Pente montante sous l'essieu qui mène (avant, ou dernier essieu en reculant).
+func _talus(sens: float) -> float:
+	if sens > 0.0:
+		return assiette(pos, cap, 1.2, 0.9).y
+	return -assiette(centre_benne() - vers(cap2), cap2, 1.2, 0.9).y
+
+
 func reposer(dt: float) -> void:
 	super(dt)
 	_benne(dt)
@@ -120,19 +138,27 @@ func reposer(dt: float) -> void:
 
 func _benne(dt: float) -> void:
 	angle = move_toward(angle, 1.0 if leve else 0.0, dt / p.levage_s)
+	tas_plein = false
 	if angle < 0.4 or benne.vol <= 0.0:
 		return
 	var d := vers(cap2)
 	var ou := centre_benne() - d * (DEMI_BENNE + 0.9)
 	# Tas plus haut que le seuil de la benne : il faut avancer un peu.
-	if sol.hauteur(ou) > y2 + 1.3:
+	if sol.hauteur(ou) > y2 + 1.6:
+		tas_plein = true
 		return
 	sol.verser(ou, d, 1.2, 0.7, benne.retirer(p.vidage_m3_s * angle * dt), benne.part, benne.or_m)
 
 
+## L'arrière est tenu par l'articulation d'un côté et par ses roues de l'autre.
 func _poser(k: float) -> void:
-	_suivre(assiette(pos, cap, 1.2, 1.3), k)
-	var a := assiette(centre_benne(), cap2, 1.2, 2.2)
-	y2 = lerpf(y2, a.x, k)
-	tangage2 = lerpf(tangage2, a.y, k)
-	roulis2 = lerpf(roulis2, a.z, k)
+	var a := assiette(pos, cap, 1.2, 1.3)
+	var b := assiette(centre_benne(), cap2, 1.2, 1.3)
+	# À l'arrêt, la terre qui coule contre les roues ne soulève pas le camion.
+	if absf(v) < 0.05 and k < 1.0:
+		a = Vector3(minf(a.x, y), tangage, roulis)
+		b = Vector3(minf(b.x, y2), 0.0, roulis2)
+	_suivre(a, k)
+	y2 = lerpf(y2, b.x, k)
+	roulis2 = lerpf(roulis2, b.z, k)
+	tangage2 = clampf((y - tangage * AV - y2) / AR, -0.6, 0.6)

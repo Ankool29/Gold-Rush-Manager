@@ -8,7 +8,7 @@ Statut : En cours (codée le 26/12/2026, à valider sur le téléphone ; deux ma
 **Commandes** (manche à gauche, levier à droite, comme le bulldozer)
 - Petite icône en haut : changer d'engin ; les autres restent en place.
 - Pelle, deux manches comme en vrai (norme ISO, demandé par le joueur le 26/12). Gauche : tourner la cabine, tendre / ramener le balancier. Droite : baisser / lever la flèche (haut = baisser), fermer (gauche) / ouvrir (droite) le godet. Le godet se vide en s'ouvrant : plus de bouton « Vider ». Icône chenilles : le manche gauche conduit.
-- Tombereau : manche = conduire ; bouton « Benne ».
+- Tombereau (direction refaite le 26/12 : les deux moitiés pivotent, l'arrière tient à l'articulation) : manche = conduire ; bouton « Benne ».
 
 **Contenu**
 - La pelle creuse couche par couche ; godet et benne gardent le mélange exact (volume, part de graviers, or). Le surplus retombe au sol.

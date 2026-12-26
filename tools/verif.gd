@@ -250,6 +250,7 @@ func _chargement() -> void:
 	print("volume %.2f -> %.2f m³ ; or %.2f -> %.2f g" % [avant.x, apres.x, avant.y, apres.y])
 	controle(absf(apres.x - avant.x) < 0.5 and absf(apres.y - avant.y) < 0.002 * avant.y, "conservation avec pelle et tombereau")
 	_pentes()
+	_conduite()
 	_chocs()
 
 
@@ -299,3 +300,40 @@ func _chocs() -> void:
 		c.avancer(1.0 / 60)
 	print("choc : arrêt à %.1f m, repart à %.1f m" % [d, c.bulldozer.pos.distance_to(c.pelle.pos)])
 	controle(d > 4.0 and c.bulldozer.pos.distance_to(c.pelle.pos) > d + 3.0, "les engins ne se traversent pas")
+
+
+## Tombereau : il braque à l'arrêt des deux moitiés, tourne court, reste droit en vidant et ne monte pas sur son tas.
+func _conduite() -> void:
+	var c := Chantier.new(Sol.new(Donnees.charger("terrain")))
+	var t := c.tombereau
+	c.actif = Chantier.TOMBEREAU
+	t.pos = Vector2(22, -20)  # loin des autres engins
+	t.reposer(1.0)
+	c.tour = 1.0
+	for i in 90:
+		c.avancer(1.0 / 60)
+	print("braquage à l'arrêt : cabine %.2f, benne %.2f rad" % [t.cap, t.cap2])
+	controle(t.cap < -0.4 and t.cap2 > 0.1, "les deux moitiés pivotent")
+	c.gaz = 0.35
+	var x := Vector2(t.pos.x, t.pos.x)
+	for i in 60 * 25:
+		c.avancer(1.0 / 60)
+		x = Vector2(minf(x.x, t.pos.x), maxf(x.y, t.pos.x))
+	print("rayon de braquage au pas : %.1f m" % ((x.y - x.x) / 2))
+	controle((x.y - x.x) / 2 < 10.0, "rayon de braquage")
+	c.gaz = 0.0
+	c.tour = 0.0
+	for i in 120:
+		c.avancer(1.0 / 60)
+	t.benne.ajouter(18.0, 0.5, 0.0)
+	t.leve = true
+	for i in 60 * 20:
+		c.gaz = 0.25 if i > 400 else 0.0
+		c.avancer(1.0 / 60)
+	var penche := 0.0
+	c.gaz = -1.0
+	for i in 60 * 14:
+		c.avancer(1.0 / 60)
+		penche = maxf(penche, absf(t.tangage2))
+	print("vidage : reste %.1f m³ ; en reculant sur le tas : inclinaison max %.2f, bloqué %s" % [t.benne.vol, penche, t.bloque])
+	controle(t.benne.vol < 0.01 and penche < 0.35 and t.bloque, "il ne monte pas sur son tas")
