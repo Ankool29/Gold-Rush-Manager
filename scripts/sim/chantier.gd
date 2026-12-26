@@ -18,6 +18,7 @@ var actif := BULLDOZER
 var synchrone := false  ## tests : chercher les chemins sur place, sans autre fil
 var au_volant := false   ## le joueur a repris l'engin confié qu'il regarde
 var _pair := false
+var _ecart := Vector2.ZERO  ## sens qui éloigne du dernier choc mesuré
 
 # Ordres du joueur
 var gaz := 0.0
@@ -129,6 +130,8 @@ func _conduire(i: int, dt: float, g: float, t: float, l: float, f: float, o: flo
 	var apres := _choc(e)
 	if apres > 0.1 and apres > choc:
 		e.restaurer(avant)
+		if confie(i):  # flanc contre flanc, ni l'avant ni l'arrière ne dégage : il s'écarte de côté
+			e.pos += _ecart * 0.015
 
 
 ## L'engin quitte la concession ; sa terre reste au sol.
@@ -190,7 +193,10 @@ func _choc(e: Engin) -> float:
 			obstacles.append_array(autre.cercles())
 	for a in e.cercles():
 		for b in obstacles:
-			pire = maxf(pire, a.z + b.z - Vector2(a.x, a.y).distance_to(Vector2(b.x, b.y)))
+			var d := Vector2(a.x - b.x, a.y - b.y)
+			if a.z + b.z - d.length() > pire:
+				pire = a.z + b.z - d.length()
+				_ecart = d.normalized()
 	return pire
 
 
