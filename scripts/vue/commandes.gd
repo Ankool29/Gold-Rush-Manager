@@ -7,6 +7,7 @@ signal refaire
 signal batee
 signal changer        ## engin suivant
 signal action         ## tombereau : benne
+signal tourner        ## portrait / paysage
 signal camera(glisse: Vector2)
 signal zoom(rapport: float)
 
@@ -65,41 +66,58 @@ func choisir(i: int) -> void:
 	_bouger_droit(_centre_droit())
 
 
+func _paysage() -> bool:
+	return size.x > size.y
+
+
+## Repères verticaux : bas de l'écran et rangée d'icônes, resserrés en paysage.
+func _bas() -> float:
+	return size.y + (60.0 if _paysage() else 0.0)
+
+
+func _haut() -> float:
+	return 56.0 if _paysage() else 100.0
+
+
 func _centre_droit() -> Vector2:
-	return Vector2(size.x - 140, size.y - 230)
+	return Vector2(size.x - 140, _bas() - 230)
 
 
 func _centre() -> Vector2:
-	return Vector2(140, size.y - 230)
+	return Vector2(140, _bas() - 230)
 
 
 func _rail() -> Rect2:
-	return Rect2(size.x - 92, size.y - 390, 24, 260)
+	return Rect2(size.x - 92, _bas() - 390, 24, 260)
 
 
 func _place_batee() -> Vector2:
-	return Vector2(size.x - 80, size.y - 470)
+	return Vector2(size.x - 80, _bas() - 470)
 
 
 func _place_refaire() -> Vector2:
-	return Vector2(size.x - 50, 100)
+	return Vector2(size.x - 50, _haut())
 
 
 func _place_engin() -> Vector2:
-	return Vector2(size.x - 122, 100)
+	return Vector2(size.x - 122, _haut())
 
 
 func _place_action() -> Vector2:
-	return Vector2(size.x - 80, size.y - 260)
+	return Vector2(size.x - 80, _bas() - 260)
 
 
 func _place_rouler() -> Vector2:
-	return Vector2(size.x - 160, size.y - 470)
+	return Vector2(size.x - 160, _bas() - 470)
+
+
+func _place_tourner() -> Vector2:
+	return Vector2(size.x - 212, _haut())
 
 
 ## Boutons visibles pour l'engin conduit : [place, action].
 func _boutons() -> Array:
-	var b := [[_place_refaire(), _toucher_refaire], [_place_engin(), changer.emit], [_place_batee(), batee.emit]]
+	var b := [[_place_refaire(), _toucher_refaire], [_place_engin(), changer.emit], [_place_batee(), batee.emit], [_place_tourner(), tourner.emit]]
 	if engin == Chantier.TOMBEREAU:
 		b.append([_place_action(), action.emit])
 	if engin == Chantier.PELLE:
@@ -197,12 +215,12 @@ func _draw() -> void:
 	_dessiner_charge()
 	_dessiner_boutons()
 	if _reste > 0.0:
-		var c := Vector2(size.x / 2, 190)
+		var c := Vector2(size.x / 2, _haut() + (90.0 if not _paysage() else 0.0))
 		draw_rect(Rect2(c.x - 200, c.y - 34, 400, 84), Color(0, 0, 0, 0.45))
 		_texte(message, c)
 		_texte("%s g/m³" % ("%.2f" % message_or).replace(".", ","), c + Vector2(0, 34), 24,
 				Color(0.8, 0.8, 0.8).lerp(Color(1.0, 0.82, 0.2), clampf(message_or, 0.0, 1.0)))
-	_texte("%d ips" % Engine.get_frames_per_second(), Vector2(56, 107), 20)
+	_texte("%d ips" % Engine.get_frames_per_second(), Vector2(56, _haut() + 7), 20)
 
 
 const FOND := Color(0, 0, 0, 0.32)
@@ -242,7 +260,7 @@ func _dessiner_levier() -> void:
 
 ## Couche ou état, volume et mélange (brun : stérile, doré : graviers).
 func _dessiner_charge() -> void:
-	var m := Vector2(size.x / 2 + (0 if engin == Chantier.PELLE else 12), size.y - 190)
+	var m := Vector2(size.x / 2 + (0 if engin == Chantier.PELLE else 12), _bas() - 190)
 	if titre != "":
 		_texte(titre, m)
 	_texte(("%.0f m³" if engin != Chantier.PELLE else "%.1f m³") % charge, m + Vector2(0, 30), 20)
@@ -270,7 +288,7 @@ func _dessiner_boutons() -> void:
 	var t := b + Vector2.from_angle(-PI * 0.35) * 13
 	draw_colored_polygon([t + Vector2(-9, -4), t + Vector2(4, -8), t + Vector2(3, 6)], BLANC)
 	if _confirme > 0.0:
-		_texte("Encore : terrain à neuf", Vector2(size.x - 140, 178))
+		_texte("Encore : terrain à neuf", Vector2(size.x - 140, _haut() + 78))
 	# Changer d'engin : silhouette de l'engin conduit et deux flèches
 	b = _place_engin()
 	draw_circle(b, 27, FOND)
@@ -280,6 +298,18 @@ func _dessiner_boutons() -> void:
 		draw_colored_polygon([f + Vector2(s * 7, 0), f + Vector2(-s * 2, -5), f + Vector2(-s * 2, 5)], BLANC)
 	if _confirme <= 0.0:
 		_texte(NOMS[engin], b + Vector2(0, 48), 18)
+	# Portrait / paysage : le téléphone tel qu'il sera
+	b = _place_tourner()
+	draw_circle(b, 27, FOND)
+	var tel := Vector2(11, 19) if _paysage() else Vector2(19, 11)
+	draw_rect(Rect2(b - tel / 2, tel), BLANC, false, 2.5)
+	for q: float in [0.0, PI]:
+		draw_arc(b, 18, q + 0.25, q + 1.3, 10, BLANC, 2.5, true)
+		var w := b + Vector2.from_angle(q + 1.3) * 18
+		var u := Vector2.from_angle(q + 1.3 + PI / 2)
+		draw_colored_polygon([w + u * 7, w + u.orthogonal() * 5, w - u.orthogonal() * 5], BLANC)
+	if _confirme <= 0.0:
+		_texte("Portrait" if _paysage() else "Paysage", b + Vector2(-6, 48), 18)
 	# Action de l'engin
 	if engin == Chantier.BULLDOZER:
 		return

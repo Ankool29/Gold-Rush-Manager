@@ -1,7 +1,7 @@
 # Gold Rush — notes pour Claude
 
 Exploitation d'or en Alaska, en 3D : le joueur conduit ses engins, puis embauche des conducteurs.
-Godot 4.8, GDScript, rendu Mobile, portrait, Galaxy S25 Ultra. Le joueur n'a que son téléphone et parle français : réponses, commentaires et docs en français.
+Godot 4.8, GDScript, rendu Mobile, portrait et paysage (icône en haut, choix gardé dans `user://reglages.cfg`), Galaxy S25 Ultra. Le joueur n'a que son téléphone et parle français : réponses, commentaires et docs en français.
 Ancienne version isométrique : branche `isometrique` (réserve d'idées, ne pas y travailler).
 
 ## Façon de travailler

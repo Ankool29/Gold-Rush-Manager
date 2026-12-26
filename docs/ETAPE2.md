@@ -1,5 +1,5 @@
 # Étape 2 — Creuser et transporter
-Statut : En cours (codée le 26/12/2026, à valider sur le téléphone ; deux manches et benne corrigées le même jour)
+Statut : Terminée (26/12/2026), jugée bonne par le joueur. Mode paysage ajouté à sa demande.
 
 **Objectif** : creuser les graviers à la pelle, remplir le tombereau, vider la charge où l'on veut.
 
@@ -18,8 +18,8 @@ Statut : En cours (codée le 26/12/2026, à valider sur le téléphone ; deux ma
 **Hors étape** : usine, argent, conducteurs automatiques, enlisement, gel, sauvegarde, sons.
 
 **Réussite, sur le téléphone**
-- [ ] Pelle prise en main en moins de 5 minutes, sans explication.
-- [ ] Tombereau rempli en 5 ou 6 godets et moins de 2 minutes.
-- [ ] Deux tas séparés, stérile et graviers, sans trop de mélange.
-- [ ] Un tombereau plein sort de la fosse par une rampe.
-- [ ] 55 à 60 images par seconde avec les trois engins.
+- [x] Pelle prise en main en moins de 5 minutes, sans explication.
+- [x] Tombereau rempli en 5 ou 6 godets et moins de 2 minutes.
+- [x] Deux tas séparés, stérile et graviers, sans trop de mélange.
+- [x] Un tombereau plein sort de la fosse par une rampe.
+- [x] 55 à 60 images par seconde avec les trois engins.

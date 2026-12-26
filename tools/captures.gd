@@ -79,7 +79,7 @@ func _voir(nom: String) -> void:
 	s.rafraichir()
 	s._cap_cam = s._cap_vise
 	await _attendre(4)
-	root.get_texture().get_image().save_png("/tmp/cap_%s.png" % nom)
+	root.get_texture().get_image().save_png("/tmp/cap_%s%s.png" % [nom, OS.get_environment("SUFFIXE")])
 
 
 func _touche(i: int, p: Vector2, appui: bool) -> void:

@@ -2,6 +2,7 @@ extends Node3D
 ## Assemble la concession, les engins, la caméra et les commandes.
 
 const COUCHES := ["Mousse", "Stérile", "Graviers", "Roche"]
+const REGLAGES := "user://reglages.cfg"
 const DISTANCES := [16.0, 21.0, 20.0]  ## recul de la caméra par engin (m)
 
 var sol := Sol.new(Donnees.charger("terrain"))
@@ -19,6 +20,7 @@ var _tourne := 0.5       ## décalage choisi au doigt
 var _plonge := 0.62
 var _dist: float = DISTANCES[0]
 var _sol_cam := 0.0      ## hauteur du sol sous la caméra
+var _paysage := false
 var _tache := -1         ## calcul de la terre en cours dans un autre fil
 
 
@@ -28,8 +30,6 @@ func _ready() -> void:
 		add_child(n)
 	_montrer()
 	reset_physics_interpolation()
-	cam.keep_aspect = Camera3D.KEEP_WIDTH
-	cam.fov = 48
 	cam.far = 260
 	cam.physics_interpolation_mode = PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(cam)
@@ -39,6 +39,12 @@ func _ready() -> void:
 	cde.borne = Vector2(b.lame_bas_m, b.lame_haut_m)
 	couche.add_child(cde)
 	cde.batee.connect(_batee)
+	cde.tourner.connect(func() -> void: _orienter(not _paysage))
+	get_window().size_changed.connect(_cadrer)
+	var r := ConfigFile.new()
+	r.load(REGLAGES)
+	_orienter(r.get_value("ecran", "paysage", false))
+	_cadrer()
 	cde.changer.connect(func() -> void: conduire((chantier.actif + 1) % 3))
 	cde.action.connect(_action)
 	cde.camera.connect(func(d: Vector2) -> void:
@@ -52,6 +58,24 @@ func _ready() -> void:
 		cde.titre = ""
 		rafraichir()
 		reset_physics_interpolation())
+
+
+## Tourne l'écran et retient le choix.
+func _orienter(paysage: bool) -> void:
+	_paysage = paysage
+	DisplayServer.screen_set_orientation(DisplayServer.SCREEN_SENSOR_LANDSCAPE if paysage else DisplayServer.SCREEN_PORTRAIT)
+	var r := ConfigFile.new()
+	r.set_value("ecran", "paysage", paysage)
+	r.save(REGLAGES)
+
+
+## Même taille de boutons et même champ de vision utile dans les deux sens.
+func _cadrer() -> void:
+	var w := get_window()
+	var large := w.size.x > w.size.y
+	w.content_scale_size = Vector2i(1280, 720) if large else Vector2i(720, 1280)
+	cam.keep_aspect = Camera3D.KEEP_HEIGHT if large else Camera3D.KEEP_WIDTH
+	cam.fov = 50 if large else 48
 
 
 ## Prend les commandes d'un engin.
