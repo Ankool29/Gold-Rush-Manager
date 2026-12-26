@@ -11,11 +11,11 @@ Mousse isolante, limon noir souvent gelé (1 à 10 m), graviers (1 à 5 m, bas l
 
 ## Feuille de route
 1. Décaper. 2. Creuser et transporter (pelle, tombereau). 3. Laver. 4. Gagner sa vie (pesée, vente, sauvegarde).
-5. Déléguer. 6. Saison, gel et dégel. 7. Prospecter (vallée, sondages). 8. Pannes, événements, plusieurs concessions.
+5. Déléguer. 6. Eau. 7. Saison, gel et dégel. 8. Prospecter (vallée, sondages). 9. Pannes, événements, plusieurs concessions.
 
 ## Outils
 Tout est natif Godot (shader, textures, FastNoiseLite) ; aucun addon.
 
 ## Plus tard
 Arbres à abattre, sons.
-Eau (proposé au joueur le 26/12, placement à confirmer : juste après les conducteurs) : nappe qui remplit la fosse et pompe, ruisseau et fossés (grille de 1 m), eau de l'usine et bassin de décantation ; puis boue et dégel avec la saison. Érosion au canon à eau : à tester à part.
+Eau, après l'étape 6 : ruisseau, pluie et crues ; boue et dégel avec la saison ; canon à eau (érosion) à tester à part. Équipe : engin pour les résidus et le curage, rampes creusées par le bulldozer.
