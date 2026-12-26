@@ -17,4 +17,5 @@ Mousse isolante, limon noir souvent gelé (1 à 10 m), graviers (1 à 5 m, bas l
 Tout est natif Godot (shader, textures, FastNoiseLite) ; aucun addon.
 
 ## Plus tard
-Arbres à abattre, eau dans la fosse, sons.
+Arbres à abattre, sons.
+Eau (proposé au joueur le 26/12, placement à confirmer : juste après les conducteurs) : nappe qui remplit la fosse et pompe, ruisseau et fossés (grille de 1 m), eau de l'usine et bassin de décantation ; puis boue et dégel avec la saison. Érosion au canon à eau : à tester à part.

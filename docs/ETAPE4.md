@@ -1,5 +1,5 @@
 # Étape 4 — Gagner sa vie
-Statut : En cours (codée le 26/12/2026, semaine de 20 min ; à valider sur le téléphone)
+Statut : Terminée (26/12/2026) : « ça marche bien », semaine 3 jouée, 60 ips, le joueur est passé à l'étape 5. Non confirmés explicitement : reprise de partie, clarté du bilan, premier achat d'engin.
 
 **Objectif** : vendre l'or, payer les frais chaque semaine, acheter ses engins, retrouver sa partie.
 
@@ -22,6 +22,6 @@ Statut : En cours (codée le 26/12/2026, semaine de 20 min ; à valider sur le t
 **Réussite, sur le téléphone**
 - [ ] Bilan de semaine compris d'un coup d'œil.
 - [ ] Premier engin acheté en moins d'une heure en jouant correctement.
-- [ ] Une mauvaise semaine se rattrape.
+- [x] Une mauvaise semaine se rattrape.
 - [ ] Quitter, revenir : tout est à sa place.
 - [ ] Pas d'à-coup visible pendant la sauvegarde.
