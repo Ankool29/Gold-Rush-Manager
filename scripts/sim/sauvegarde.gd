@@ -34,7 +34,8 @@ static func remettre(o: Object, d: Dictionary) -> void:
 static func copier(c: Chantier) -> Dictionary:
 	return {"version": VERSION, "terrain": c.sol.reglages(), "sol": lire_champs(c.sol, SOL + ["eveil"]),
 			"engins": c.engins.map(func(e: Engin) -> Dictionary: return lire_champs(e, e.champs())),
-			"usine": lire_champs(c.usine, Usine.CHAMPS), "eco": lire_champs(c.eco, Economie.CHAMPS), "actif": c.actif}
+			"usine": lire_champs(c.usine, Usine.CHAMPS), "eco": lire_champs(c.eco, Economie.CHAMPS), "actif": c.actif,
+			"ordres": c.conducteurs.map(func(k: Conducteur) -> Dictionary: return k.ordre.duplicate())}
 
 
 ## Écrit à côté puis remplace : une coupure en pleine écriture ne perd jamais la partie.
@@ -72,5 +73,8 @@ static func charger(c: Chantier, fichier := FICHIER) -> bool:
 		remettre(c.usine, d.usine)
 		remettre(c.eco, d.eco)
 		c.actif = d.actif
+		var ordres: Array = d.get("ordres", [{}, {}, {}])  # parties d'avant les conducteurs
+		for i in ordres.size():
+			c.conducteurs[i].donner(ordres[i])
 		return true
 	return false

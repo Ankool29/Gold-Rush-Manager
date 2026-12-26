@@ -5,7 +5,7 @@ extends RefCounted
 
 enum { ABSENT, LOUE, ACHETE }
 
-const CHAMPS := ["argent", "semaine", "temps", "cours", "historique", "statut", "du", "graine", "ventes", "carburant", "achats", "recolte"]
+const CHAMPS := ["argent", "semaine", "temps", "cours", "historique", "statut", "du", "graine", "ventes", "carburant", "achats", "recolte", "equipe", "gages"]
 
 var p: Dictionary
 var argent := 0.0
@@ -15,6 +15,8 @@ var cours := 0.0                      ## $ par once
 var historique: Array = []            ## cours des semaines passées, la dernière est l'actuelle
 var statut: Array = []                ## par engin : ABSENT, LOUE, ACHETE
 var du: Array = []                    ## location due cette semaine, même si l'engin est rendu avant
+var equipe: Array = []                ## par engin : un conducteur est embauché
+var gages: Array = []                 ## salaire dû cette semaine, même s'il est renvoyé avant
 var graine := 1
 # Compte de la semaine
 var ventes := 0.0
@@ -37,6 +39,7 @@ func replacer(g := 1) -> void:
 	cours = p.cours_depart
 	historique = [cours]
 	statut = [ACHETE, LOUE, LOUE]
+	equipe = [false, false, false]
 	bilan = {}
 	_nouvelle_semaine()
 
@@ -47,6 +50,7 @@ func _nouvelle_semaine() -> void:
 	achats = 0.0
 	recolte = 0.0
 	du = [false, statut[1] == LOUE, statut[2] == LOUE]
+	gages = equipe.duplicate()
 
 
 func dispo(i: int) -> bool:
@@ -55,7 +59,11 @@ func dispo(i: int) -> bool:
 
 ## Locations et camp à payer en fin de semaine.
 func a_payer() -> float:
-	return p.camp + locations()
+	return p.camp + locations() + salaires()
+
+
+func salaires() -> float:
+	return gages.count(true) * p.salaire
 
 
 func locations() -> float:
@@ -66,9 +74,10 @@ func locations() -> float:
 	return t
 
 
-func avancer(dt: float, conduit: bool) -> void:
-	if conduit:
-		var c: float = p.carburant_min / 60.0 * dt
+## `moteurs` : nombre d'engins qui travaillent.
+func avancer(dt: float, moteurs: int) -> void:
+	if moteurs > 0:
+		var c: float = moteurs * p.carburant_min / 60.0 * dt
 		carburant += c
 		argent -= c
 	temps += dt
@@ -78,12 +87,14 @@ func avancer(dt: float, conduit: bool) -> void:
 
 func _finir_semaine() -> void:
 	var loc := locations()
-	argent -= loc + p.camp
+	var sal := salaires()
+	argent -= loc + sal + p.camp
 	var repartis := false
 	if argent < p.decouvert:
 		for i in 3:
 			if statut[i] == LOUE:
 				statut[i] = ABSENT
+				equipe[i] = false
 				repartis = true
 	var ancien := cours
 	var r := RandomNumberGenerator.new()
@@ -92,8 +103,8 @@ func _finir_semaine() -> void:
 	historique.append(cours)
 	if historique.size() > 12:
 		historique.pop_front()
-	bilan = {"semaine": semaine, "recolte": recolte, "ventes": ventes, "carburant": carburant, "locations": loc, "camp": p.camp,
-			"achats": achats, "resultat": ventes - carburant - loc - p.camp - achats, "argent": argent, "cours": cours, "ancien": ancien, "repartis": repartis}
+	bilan = {"semaine": semaine, "recolte": recolte, "ventes": ventes, "carburant": carburant, "locations": loc, "salaires": sal, "camp": p.camp,
+			"achats": achats, "resultat": ventes - carburant - loc - sal - p.camp - achats, "argent": argent, "cours": cours, "ancien": ancien, "repartis": repartis}
 	semaine += 1
 	temps = 0.0
 	_nouvelle_semaine()
@@ -118,7 +129,22 @@ func rendre(i: int) -> bool:
 	if statut[i] != LOUE:
 		return false
 	statut[i] = ABSENT
+	equipe[i] = false
 	return true
+
+
+func embaucher(i: int) -> bool:
+	if equipe[i] or statut[i] == ABSENT or argent < 0.0:
+		return false
+	equipe[i] = true
+	gages[i] = true
+	return true
+
+
+func renvoyer(i: int) -> bool:
+	var la: bool = equipe[i]
+	equipe[i] = false
+	return la
 
 
 func acheter(i: int) -> bool:

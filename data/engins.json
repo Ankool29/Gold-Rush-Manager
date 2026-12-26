@@ -25,7 +25,7 @@
 		"vitesse_charge_m_s": 5.0,
 		"benne_m3": 18.0,
 		"pente_max_vide": 0.45,
-		"pente_max_charge": 0.3,
+		"pente_max_charge": 0.36,
 		"levage_s": 4.0,
 		"vidage_m3_s": 6.0
 	}

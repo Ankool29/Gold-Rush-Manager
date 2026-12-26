@@ -107,7 +107,7 @@ func avancer(dt: float, gaz: float, tour: float, fleche: float, godet_cmd: float
 	_poser(1.0 - exp(-10.0 * dt))
 	_pair = not _pair
 	if not _pair:
-		sol.ebouler()
+		sol.ebouler_seul()
 		return
 	var d := vers(cap_cabine())
 	creuse = false
@@ -146,9 +146,13 @@ func _bras(dt: float, gaz: float, tour: float, fleche: float, godet_cmd: float) 
 	if manque > 0.0:
 		var da := manque / maxf(portee - AXE.x, 2.0)
 		if da > leve + maxf(avant_a[0] - angles[0], 0.0):
-			angles = avant_a.duplicate()
+			# Ce qui bute s'arrête, le reste continue : d'abord la rotation, puis tout sauf la flèche qui monte.
 			tourelle = avant_t
 			_vt = 0.0
+			var monte := maxf(angles[0], avant_a[0])
+			if _manque() / maxf(portee - AXE.x, 2.0) > leve + maxf(avant_a[0] - angles[0], 0.0):
+				angles = avant_a.duplicate()
+				angles[0] = monte
 			_mesurer()
 			da = minf(maxf(_manque(), 0.0) / maxf(portee - AXE.x, 2.0), leve)
 		angles[0] = minf(angles[0] + da, BUTEES[0].y)

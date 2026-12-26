@@ -24,6 +24,10 @@ var _sol_cam := 0.0      ## hauteur du sol sous la caméra
 var _paysage := false
 var _ecriture := -1      ## sauvegarde en cours dans un autre fil
 var _depuis := 0.0       ## secondes depuis la dernière sauvegarde
+var _regard := Vector2.ZERO  ## vue de dessus : point regardé
+var _recul := 40.0       ## vue de dessus : hauteur (m)
+var _zone := Rect2()     ## zone tracée, en attente du côté où pousser
+var _lent := 1.0         ## pas réellement calculés par image, lissés
 var _tache := -1         ## calcul de la terre en cours dans un autre fil
 
 
@@ -66,7 +70,18 @@ func _ready() -> void:
 	cde.camera.connect(func(d: Vector2) -> void:
 		_tourne -= d.x * 0.006
 		_plonge = clampf(_plonge + d.y * 0.004, 0.2, 1.4))
-	cde.zoom.connect(func(k: float) -> void: _dist = clampf(_dist * k, 8.0, 45.0))
+	cde.zoom.connect(func(k: float) -> void:
+		if cde.pose >= 0:
+			_recul = clampf(_recul * k, 18.0, 75.0)
+		else:
+			_dist = clampf(_dist * k, 8.0, 45.0))
+	cde.regarder.connect(func(d: Vector2) -> void:
+		_regard = (_regard - d * _recul / 700.0).clamp(Vector2(-42, -42), Vector2(42, 42)))
+	cde.ordonner.connect(_ordonner)
+	cde.tracer.connect(_tracer)
+	cde.rendre.connect(func() -> void:
+		_finir()
+		chantier.rendre_volant())
 	cde.refaire.connect(func() -> void:
 		_finir()
 		chantier.refaire(randi() % 100000)
@@ -109,14 +124,93 @@ func _cadrer() -> void:
 ## Prend les commandes d'un engin.
 func conduire(i: int) -> void:
 	_finir()
+	chantier.rendre_volant()
 	chantier.actif = i
 	chantier.rouler = false
 	cde.choisir(i)
 	_dist = DISTANCES[i]
 
 
+## Vue de dessus pour tracer l'ordre d'un conducteur.
+func _ordonner(i: int) -> void:
+	_finir()
+	var o := chantier.conducteurs[i].ordre
+	_regard = chantier.engins[i].pos
+	if o.has("zone"):
+		_regard = o.zone.get_center()
+	elif o.has("point"):
+		_regard = o.point
+	_zone = Rect2()
+	cde.panneau = false
+	cde.pose = i
+	cde.consigne = ["Bulldozer : glisse le doigt sur la zone à décaper", "Pelle : glisse le doigt sur la zone à creuser", "Tombereau : appuie là où il se fait charger"][i]
+
+
+func _au_sol(ecran: Vector2) -> Vector2:
+	var o := cam.project_ray_origin(ecran)
+	var d := cam.project_ray_normal(ecran)
+	var p := o
+	for n in 4:  # la vue plonge : quelques reprises suffisent
+		p = o + d * ((sol.hauteur(Vector2(p.x, p.z)) - o.y) / minf(d.y, -0.1))
+	return Vector2(p.x, p.z).clamp(Vector2(-40, -40), Vector2(40, 40))
+
+
+func _tracer(a: Vector2, b: Vector2, fini: bool) -> void:
+	_finir()
+	var i := cde.pose
+	var q := _au_sol(b)
+	var ordre := {}
+	if i == Chantier.TOMBEREAU:
+		sol_vue.mat.set_shader_parameter("point_t", q)
+		ordre = {"point": q}
+	elif _zone.has_area():
+		var d := (q - _zone.get_center()) / _zone.size
+		var sens := Vector2(signf(d.x), 0) if absf(d.x) > absf(d.y) else Vector2(0, signf(d.y))
+		sol_vue.mat.set_shader_parameter("sens_b", sens)
+		ordre = {"zone": _zone, "sens": sens}
+	else:
+		var p := _au_sol(a)
+		var z := Rect2(p, (q - p).clamp(Vector2(-20, -20), Vector2(20, 20))).abs()
+		sol_vue.mat.set_shader_parameter("zone_p" if i == Chantier.PELLE else "zone_b", Vector4(z.position.x, z.position.y, z.end.x, z.end.y))
+		sol_vue.mat.set_shader_parameter("sens_b", Vector2.ZERO)
+		if not fini:
+			return
+		if minf(z.size.x, z.size.y) < 4.0:
+			cde.consigne = "Trop petit : au moins 4 m de côté"
+			return
+		if i == Chantier.BULLDOZER:
+			_zone = z
+			cde.consigne = "Appuie du côté où pousser la terre"
+			return
+		ordre = {"zone": z}
+	if fini:
+		chantier.au_volant = false
+		chantier.conducteurs[i].donner(ordre)
+		cde.pose = -1
+		_sauver()
+
+
+## Zones des ordres en cours, dessinées sur le sol.
+func _montrer_ordres() -> void:
+	var loin := Vector4(1000, 1000, 1000, 1000)
+	var z := [loin, loin]
+	for i in 2:
+		var o := chantier.conducteurs[i].ordre
+		if o.has("zone") and cde.pose != i:
+			z[i] = Vector4(o.zone.position.x, o.zone.position.y, o.zone.end.x, o.zone.end.y)
+	var m := sol_vue.mat
+	if cde.pose != Chantier.BULLDOZER:
+		m.set_shader_parameter("zone_b", z[0])
+		m.set_shader_parameter("sens_b", chantier.conducteurs[0].ordre.get("sens", Vector2.ZERO))
+	if cde.pose != Chantier.PELLE:
+		m.set_shader_parameter("zone_p", z[1])
+	if cde.pose != Chantier.TOMBEREAU:
+		m.set_shader_parameter("point_t", chantier.conducteurs[2].ordre.get("point", Vector2(1000, 1000)))
+
+
 func _action() -> void:
 	_finir()
+	chantier.au_volant = true
 	chantier.tombereau.leve = not chantier.tombereau.leve
 
 
@@ -138,6 +232,8 @@ func _physics_process(dt: float) -> void:
 	_montrer()
 	_etat()
 	_sol_cam = sol.hauteur(Vector2(cam.position.x, cam.position.z))
+	if cde.gaz != 0.0 or cde.tour != 0.0 or cde.fleche != 0.0 or cde.godet != 0.0:
+		cde.vitesse = 1
 	chantier.usine.debit = cde.debit
 	chantier.gaz = cde.gaz
 	chantier.tour = cde.tour
@@ -145,11 +241,17 @@ func _physics_process(dt: float) -> void:
 	chantier.fleche = cde.fleche
 	chantier.godet = cde.godet
 	chantier.rouler = cde.rouler
-	_tache = WorkerThreadPool.add_task(_simuler.bind(dt), true)
+	_tache = WorkerThreadPool.add_task(_simuler.bind(dt, cde.vitesse), true)
 
 
-func _simuler(dt: float) -> void:
-	chantier.avancer(dt)
+## Plusieurs pas par image pour accélérer le temps ; moins si le téléphone ne suit pas.
+func _simuler(dt: float, pas: int) -> void:
+	var debut := Time.get_ticks_usec()
+	var n := 0
+	while n < pas and (n == 0 or Time.get_ticks_usec() - debut < 10000) and chantier.eco.bilan.is_empty():
+		chantier.avancer(dt)
+		n += 1
+	_lent = lerpf(_lent, n, 0.03)
 	sol_vue.preparer()
 
 
@@ -205,11 +307,22 @@ func _montrer() -> void:
 		ou = ou.lerp(chantier.tombereau.centre_benne(), 0.5)
 	sol_vue.mat.set_shader_parameter("vise", chantier.pelle.pointe() if chantier.actif == Chantier.PELLE else Vector2(1000, 1000))
 	suivi.position = Vector3(ou.x, e.y + 0.8, ou.y)
+	_montrer_ordres()
 
 
 ## Ce que l'écran dit de l'engin conduit.
 func _etat() -> void:
 	_etat_usine()
+	_etat_engin()
+	var i := chantier.actif
+	cde.confie = chantier.eco.equipe[i] and not chantier.conducteurs[i].ordre.is_empty()
+	cde.au_volant = chantier.au_volant
+	cde.reelle = _lent
+	if chantier.confie(i):
+		cde.titre = chantier.conducteurs[i].avis
+
+
+func _etat_engin() -> void:
 	match chantier.actif:
 		Chantier.BULLDOZER:
 			cde.charge = lerpf(cde.charge, sol.charge, 0.2)
@@ -254,14 +367,43 @@ func _etat_usine() -> void:
 			"debit_max": u.p.debit_max, "debit_conseille": u.p.debit_conseille, "avis": avis}
 	var k := chantier.eco
 	cde.eco = {"argent": k.argent, "semaine": k.semaine, "temps": k.temps, "duree": k.p.semaine_s, "cours": k.cours, "historique": k.historique.duplicate(),
-			"statut": k.statut.duplicate(), "location": k.p.location, "achat": k.p.achat, "a_payer": k.a_payer()}
+			"statut": k.statut.duplicate(), "location": k.p.location, "achat": k.p.achat, "a_payer": k.a_payer(),
+			"equipe": k.equipe.duplicate(), "salaire": k.p.salaire,
+			"avis": range(3).map(func(i: int) -> String: return _avis(i)), "alerte": range(3).map(func(i: int) -> bool: return _alerte(i))}
 	if u.pesee > 0.0:
 		cde.afficher("Pesée : %s d'or" % Commandes.onces(u.pesee), "Coffre : %s" % Commandes.onces(u.coffre), 1.0)
 		u.pesee = 0.0
 
 
+func _avis(i: int) -> String:
+	if chantier.conducteurs[i].ordre.is_empty():
+		return "Attend un ordre"
+	return "Tu conduis" if not chantier.confie(i) else chantier.conducteurs[i].avis
+
+
+func _alerte(i: int) -> bool:
+	return chantier.eco.equipe[i] and (chantier.conducteurs[i].ordre.is_empty() or (chantier.confie(i) and chantier.conducteurs[i].alerte))
+
+
+## Casques et bulles suivent les engins à l'écran.
+func _bulles() -> void:
+	cde.bulles = []
+	for i in 3:
+		if cde.eco.is_empty() or not cde.eco.equipe[i]:
+			continue
+		var e := chantier.engins[i]
+		var p := Vector3(e.pos.x, e.y + 4.6, e.pos.y)
+		if not cam.is_position_behind(p):
+			cde.bulles.append([cam.unproject_position(p), cde.eco.avis[i], cde.eco.alerte[i]])
+
+
 func _process(dt: float) -> void:
 	sol_vue.mettre_a_jour()
+	_bulles()
+	if cde.pose >= 0:
+		var c := Vector3(_regard.x, 0, _regard.y)
+		cam.look_at_from_position(c + Vector3(0, _recul, _recul * 0.18), c)
+		return
 	_cap_cam = lerp_angle(_cap_cam, _cap_vise, 1.0 - exp(-2.5 * dt))
 	var a := _cap_cam + _tourne
 	var cible := suivi.get_global_transform_interpolated().origin
@@ -272,6 +414,7 @@ func _process(dt: float) -> void:
 
 func _exit_tree() -> void:
 	_finir()
+	(chantier.conducteurs[Chantier.TOMBEREAU] as ConducteurTombereau).attendre_chemin()
 	if _ecriture >= 0:
 		WorkerThreadPool.wait_for_task_completion(_ecriture)
 

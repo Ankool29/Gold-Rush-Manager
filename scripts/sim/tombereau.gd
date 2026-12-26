@@ -129,14 +129,14 @@ func avancer(dt: float, gaz: float, tour: float) -> void:
 				sol.marquer(c[0] + Vector2(-d.y, d.x) * 1.2)
 				sol.marquer(c[0] - Vector2(-d.y, d.x) * 1.2)
 	else:
-		sol.ebouler()
+		sol.ebouler_seul()
 
 
 ## Pente montante sous l'essieu qui mène (avant, ou dernier essieu en reculant).
 func _talus(sens: float) -> float:
 	if sens > 0.0:
-		return assiette(pos, cap, 1.2, 0.9).y
-	return -assiette(centre_benne() - vers(cap2), cap2, 1.2, 0.9).y
+		return assiette(pos, cap, 1.2, 1.4).y
+	return -assiette(centre_benne() - vers(cap2), cap2, 1.2, 1.4).y
 
 
 func reposer(dt: float) -> void:

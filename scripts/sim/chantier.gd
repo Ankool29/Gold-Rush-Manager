@@ -13,7 +13,11 @@ var tombereau: Tombereau
 var usine: Usine
 var eco: Economie
 var engins: Array[Engin]
+var conducteurs: Array[Conducteur]
 var actif := BULLDOZER
+var synchrone := false  ## tests : chercher les chemins sur place, sans autre fil
+var au_volant := false   ## le joueur a repris l'engin confié qu'il regarde
+var _pair := false
 
 # Ordres du joueur
 var gaz := 0.0
@@ -34,11 +38,15 @@ func _init(s: Sol) -> void:
 	usine = Usine.new(sol, Donnees.charger("usine"))
 	eco = Economie.new(Donnees.charger("economie"))
 	engins = [bulldozer, pelle, tombereau]
+	conducteurs = [ConducteurBulldozer.new(self, bulldozer), ConducteurPelle.new(self, pelle), ConducteurTombereau.new(self, tombereau)]
+	sol.groupe = true
 
 
 func refaire(graine := 1) -> void:
 	actif = BULLDOZER
 	eco.replacer(graine)
+	for k in conducteurs:
+		k.donner({})
 	pelle.benne = tombereau
 	sol.refaire()
 	for e: Engin in [bulldozer, pelle, tombereau]:
@@ -46,32 +54,81 @@ func refaire(graine := 1) -> void:
 	usine.replacer()
 
 
+## Le bulldozer confié est-il encore en train de décaper la zone de la pelle ?
+func decapage() -> bool:
+	var b := conducteurs[BULLDOZER] as ConducteurBulldozer
+	var o := conducteurs[PELLE].ordre
+	return confie(BULLDOZER) and not b.fini and eco.equipe[PELLE] and o.has("zone") and o.zone.intersects(b.ordre.zone)
+
+
+## Terrain dont le bulldozer a besoin : sa zone, sa rampe et son tas.
+func emprise() -> Rect2:
+	var o := conducteurs[BULLDOZER].ordre
+	var l: Vector2 = o.sens.abs() * 14.0 + Vector2(5, 5)
+	return o.zone.grow_individual(l.x, l.y, l.x, l.y)
+
+
+## Le joueur rend l'engin à son conducteur, qui reprend son ordre.
+func rendre_volant() -> void:
+	if au_volant and eco.equipe[actif]:
+		conducteurs[actif].recommencer()
+	au_volant = false
+
+
+## Le conducteur de cet engin est-il au travail ?
+func confie(i: int) -> bool:
+	return eco.equipe[i] and not conducteurs[i].ordre.is_empty() and not (i == actif and au_volant)
+
+
 func avancer(dt: float) -> void:
-	var e := engins[actif]
-	var avant := e.etat()
-	var choc := _choc(e)
-	match actif:
-		BULLDOZER:
-			bulldozer.avancer(dt, gaz, tour, lame)
-		PELLE:
-			pelle.avancer(dt, gaz, tour, fleche, godet, rouler)
-		TOMBEREAU:
-			tombereau.avancer(dt, gaz, tour)
-	# On peut toujours s'éloigner d'un autre engin, jamais s'y enfoncer.
-	var apres := _choc(e)
-	if apres > 0.0 and apres > choc:
-		e.restaurer(avant)
+	var moteurs := 0
+	var touche := gaz != 0.0 or tour != 0.0 or (actif == PELLE and (fleche != 0.0 or godet != 0.0))
+	if touche:
+		au_volant = true
 	for i in engins.size():
-		if i != actif and eco.dispo(i):
-			engins[i].reposer(dt)
+		if not eco.dispo(i):
+			continue
+		var e := engins[i]
+		var k := conducteurs[i]
+		if confie(i):
+			k.decider(dt)
+			if k.roule():
+				moteurs += 1
+			_conduire(i, dt, k.gaz, k.tour, k.lame, k.fleche, k.godet, k.rouler)
+		elif i == actif:
+			if touche:
+				moteurs += 1
+			_conduire(i, dt, gaz, tour, lame, fleche, godet, rouler)
+		else:
+			e.reposer(dt)
+	_pair = not _pair
+	if _pair:
+		sol.ebouler()
 	var coffre := usine.coffre
 	usine.avancer(dt)
 	eco.recolte += usine.coffre - coffre
 	var avant_dispo := eco.statut.duplicate()
-	eco.avancer(dt, gaz != 0.0 or tour != 0.0 or (actif == PELLE and (fleche != 0.0 or godet != 0.0)))
+	eco.avancer(dt, moteurs)
 	for i in engins.size():
 		if avant_dispo[i] != Economie.ABSENT and not eco.dispo(i):
 			_partir(i)
+
+
+func _conduire(i: int, dt: float, g: float, t: float, l: float, f: float, o: float, r: bool) -> void:
+	var e := engins[i]
+	var avant := e.etat()
+	var choc := _choc(e)
+	match i:
+		BULLDOZER:
+			bulldozer.avancer(dt, g, t, l)
+		PELLE:
+			pelle.avancer(dt, g, t, f, o, r)
+		TOMBEREAU:
+			tombereau.avancer(dt, g, t)
+	# On peut toujours s'éloigner d'un autre engin, jamais s'y enfoncer.
+	var apres := _choc(e)
+	if apres > 0.1 and apres > choc:
+		e.restaurer(avant)
 
 
 ## L'engin quitte la concession ; sa terre reste au sol.
@@ -108,6 +165,11 @@ func commercer(ordre: String, valeur: float) -> bool:
 			if eco.rendre(i):
 				_partir(i)
 				return true
+		"embaucher":
+			return eco.embaucher(i)
+		"renvoyer":
+			conducteurs[i].donner({})
+			return eco.renvoyer(i)
 		"louer", "acheter":
 			var la := eco.dispo(i)
 			if eco.louer(i) if ordre == "louer" else eco.acheter(i):

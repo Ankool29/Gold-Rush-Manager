@@ -11,6 +11,11 @@ uniform sampler2D grain : repeat_enable, filter_linear_mipmap;
 uniform bool plat = false;
 uniform vec2 vise = vec2(1000.0);  // point sous le godet, pour viser
 
+uniform vec4 zone_b = vec4(1000.0);  // bulldozer : coin, coin opposé
+uniform vec2 sens_b = vec2(0.0);     // côté où pousser
+uniform vec4 zone_p = vec4(1000.0);  // pelle
+uniform vec2 point_t = vec2(1000.0); // chargement du tombereau
+
 varying vec3 monde;
 varying vec3 nor;
 varying vec2 meuble;     // épaisseur, part de graviers
@@ -35,6 +40,13 @@ void vertex() {
 		nor = normalize(vec3(g - d, 0.5, a - b));
 		NORMAL = nor;
 	}
+}
+
+// Trait du contour d'une zone, et léger voile dedans.
+float zone(vec2 p, vec4 z) {
+	vec2 e = max(z.xy - p, p - z.zw);
+	float d = max(e.x, e.y);
+	return max(1.0 - smoothstep(0.1, 0.18, abs(d)), d < 0.0 ? 0.12 : 0.0);
 }
 
 // Couleurs écrites telles qu'on les voit, converties pour l'éclairage.
@@ -73,6 +85,16 @@ void fragment() {
 	c = mix(c, remue, r);
 	float cercle = abs(distance(monde.xz, vise) - 0.8);
 	c = mix(c, vec3(1.0, 0.85, 0.4), 0.75 * (1.0 - smoothstep(0.06, 0.12, cercle)));
+	float zb = zone(monde.xz, zone_b);
+	if (zb > 0.0 && sens_b != vec2(0.0)) {
+		vec2 m = monde.xz - (zone_b.xy + zone_b.zw) * 0.5;
+		float chevron = fract((dot(m, sens_b) + abs(dot(m, vec2(-sens_b.y, sens_b.x)))) / 3.0);
+		zb = max(zb, 0.45 * step(chevron, 0.12));
+	}
+	c = mix(c, vec3(1.0, 0.62, 0.05), zb);
+	c = mix(c, vec3(0.15, 0.6, 1.0), zone(monde.xz, zone_p));
+	float dt = distance(monde.xz, point_t);
+	c = mix(c, vec3(1.0), max(1.0 - smoothstep(0.1, 0.18, abs(dt - 1.8)), dt < 0.4 ? 1.0 : 0.0));
 	ALBEDO = c;
 	ROUGHNESS = 0.95;
 	SPECULAR = 0.15;

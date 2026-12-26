@@ -255,21 +255,17 @@ func _chargement() -> void:
 	_lavage()
 	_argent()
 	_reprise()
+	_equipe()
 
 
-## Pousse les deux manches pour amener la pointe à (portée, hauteur) avec une inclinaison voulue ; vrai une fois arrivé.
 func _piloter(c: Chantier, tour: float, r: float, h: float, pli: float) -> bool:
-	var p := c.pelle
-	var q := Vector2(r, h) + Vector2(sin(pli), cos(pli)) * Pelle.GODET - Pelle.AXE
-	var d := clampf(q.length(), 3.2, 11.2)
-	var a1 := q.angle() + acos(clampf((Pelle.FLECHE ** 2 + d * d - Pelle.BALANCIER ** 2) / (2 * Pelle.FLECHE * d), -1, 1))
-	var a2 := acos(clampf((Pelle.FLECHE ** 2 + Pelle.BALANCIER ** 2 - d * d) / (2 * Pelle.FLECHE * Pelle.BALANCIER), -1, 1))
-	var a3 := PI / 2 - pli - a1 - a2
-	c.tour = clampf(-(tour - p.tourelle) * 3.0, -1, 1)
-	c.fleche = clampf(-(a1 - p.angles[0]) * 6.0, -1, 1)
-	c.gaz = clampf((a2 - p.angles[1]) * 6.0, -1, 1)
-	c.godet = clampf((a3 - p.angles[2]) * 6.0, -1, 1)
-	return absf(tour - p.tourelle) < 0.08 and absf(a1 - p.angles[0]) < 0.08 and absf(a2 - p.angles[1]) < 0.1 and absf(a3 - p.angles[2]) < 0.15
+	var k := c.conducteurs[Chantier.PELLE] as ConducteurPelle
+	var la := k.viser(c.pelle, tour, r, h, pli)
+	c.gaz = k.gaz
+	c.tour = k.tour
+	c.fleche = k.fleche
+	c.godet = k.godet
+	return la
 
 
 ## Plein, le tombereau passe une rampe à 25 % et refuse une pente à 60 %.
@@ -407,7 +403,7 @@ func _argent() -> void:
 	var achats := []
 	for s in 8:
 		for i in 1200:
-			e.avancer(1.0, true)
+			e.avancer(1.0, 1)
 		e.vendre(2.0 * Usine.ONCE)
 		for i: int in [2, 1]:
 			if e.argent > e.p.achat[i] + 1000.0 and e.acheter(i):
@@ -444,6 +440,8 @@ func _reprise() -> void:
 	a.eco.acheter(0)
 	a.commercer("vendre", 0.5)
 	a.commercer("rendre", 1.0)
+	a.commercer("embaucher", 0.0)
+	a.conducteurs[0].donner({"zone": Rect2(-5, -5, 9, 8), "sens": Vector2(0, -1)})
 	a.actif = Chantier.TOMBEREAU
 	var t0 := Time.get_ticks_usec()
 	var d := Sauvegarde.copier(a)
@@ -459,7 +457,72 @@ func _reprise() -> void:
 		controle(b.sol.bilan().is_equal_approx(a.sol.bilan()) and b.sol.h == a.sol.h and b.sol.or_m == a.sol.or_m, "terrain repris")
 		controle(b.bulldozer.pos == a.bulldozer.pos and b.pelle.tourelle == 1.0 and b.tombereau.benne.vol == 7.0 and b.actif == a.actif, "engins repris")
 		controle(b.usine.tremie.vol == a.usine.tremie.vol and b.usine.coffre == 6.0 and b.eco.argent == a.eco.argent and not b.eco.dispo(1), "usine et argent repris")
+		controle(b.eco.equipe == a.eco.equipe and b.conducteurs[0].ordre == a.conducteurs[0].ordre and b.confie(0), "équipe et ordres repris")
 		b.avancer(1.0 / 60)
 	print("sauvegarde : copie %.1f ms, écriture %.0f ms, %.1f Mo" % [(t1 - t0) / 1000.0, (t2 - t1) / 2000.0, taille / 1048576.0])
 	for f: String in [F, F + ".bak"]:
 		DirAccess.remove_absolute(f)
+
+
+## Une équipe complète, sans aide : décaper, puis creuser, charger, transporter et laver.
+func _equipe() -> void:
+	var c := Chantier.new(Sol.new(Donnees.charger("terrain")))
+	c.synchrone = true
+	c.eco.argent = 50000.0
+	var suivi := OS.has_environment("SUIVI")
+	var zone := Rect2(-6, -16, 12, 12)
+	c.pelle.pos = Vector2(-14, 8)
+	c.tombereau.pos = Vector2(12, 10)
+	c.tombereau.reposer(1.0)
+	c.pelle.reposer(1.0)
+	c.actif = Chantier.TOMBEREAU
+	var avant := c.sol.bilan()
+	controle(c.commercer("embaucher", 0.0) and c.eco.a_payer() == 600.0 + 1800.0 + c.eco.p.salaire, "salaire")
+	c.conducteurs[0].donner({"zone": zone, "sens": Vector2(-1, 0)})
+	var n := 0
+	while not c.conducteurs[0].alerte and n < 60 * 1500:
+		c.avancer(1.0 / 60)
+		n += 1
+		if suivi and n % 14400 == 0:
+			print("  bulldozer %d min : %s, %d passes, reste %.2f, pos %s" % [n / 3600, c.conducteurs[0].avis, c.conducteurs[0]._passes, c.conducteurs[0]._meilleur, c.bulldozer.pos])
+	print("décapage confié : %.1f min pour 12 × 12 m, « %s », reste %.2f m" % [n / 3600.0, c.conducteurs[0].avis, c.conducteurs[0]._meilleur])
+	controle(c.conducteurs[0].avis == "Zone terminée" and n < 60 * 1300, "bulldozer autonome")
+	# Pelle et tombereau
+	c.commercer("embaucher", 1.0)
+	c.commercer("embaucher", 2.0)
+	c.conducteurs[1].donner({"zone": zone})
+	c.conducteurs[2].donner({"point": Vector2(10, -10)})
+	c.usine.debit = 12.0
+	var bennes := 0
+	var pleine := false
+	var or0 := c.usine.or_total()
+	var pire := 0
+	var total := 0
+	n = 0
+	while n < 60 * 60 * 15:
+		var t0 := Time.get_ticks_usec()
+		c.avancer(1.0 / 60)
+		t0 = Time.get_ticks_usec() - t0
+		pire = maxi(pire, t0)
+		total += t0
+		n += 1
+		if c.tombereau.benne.vol > 12.0:
+			pleine = true
+		elif pleine and c.tombereau.benne.vol < 0.1:
+			pleine = false
+			bennes += 1
+		if suivi and n % 7200 == 0:
+			print("  %.1f min : pelle %d « %s » godet %.1f pos %s ; tombereau %d « %s » benne %.1f en %s ; %d bennes" % [n / 3600.0, c.conducteurs[1].phase, c.conducteurs[1].avis, c.pelle.godet.vol, c.pelle.pos, c.conducteurs[2].phase, c.conducteurs[2].avis, c.tombereau.benne.vol, c.tombereau.centre_benne(), bennes])
+	print("équipe complète : %d bennes en 15 min, %.1f g d'or passés à l'usine, pelle « %s », tombereau « %s », calcul %.2f ms, pire %.0f ms" % [bennes, c.usine.or_total() - or0, c.conducteurs[1].avis, c.conducteurs[2].avis, total / 1000.0 / n, pire / 1000.0])
+	controle(bennes >= 4, "équipe autonome")
+	var apres := c.sol.bilan()
+	apres.x += (c.tombereau.benne.vol + c.pelle.godet.vol + c.usine.volume_total()) / 1.25
+	apres.y += c.usine.or_total() + c.tombereau.benne.vol * c.tombereau.benne.or_m + c.pelle.godet.vol * c.pelle.godet.or_m
+	controle(absf(apres.x - avant.x) < 0.6 and absf(apres.y - avant.y) < 0.002 * avant.y, "conservation avec l'équipe")
+	# Le joueur prend le volant, puis le rend.
+	c.gaz = 0.5
+	c.avancer(1.0 / 60)
+	controle(not c.confie(Chantier.TOMBEREAU), "le joueur reprend le volant")
+	c.gaz = 0.0
+	c.rendre_volant()
+	controle(c.confie(Chantier.TOMBEREAU), "volant rendu")

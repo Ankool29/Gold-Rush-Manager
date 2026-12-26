@@ -1,5 +1,5 @@
 # Étape 5 — Déléguer
-Statut : À valider (cahier du 26/12/2026)
+Statut : En cours (cahier validé le 26/12/2026) ; livrée, à tester sur le téléphone
 
 **Objectif** : embaucher des conducteurs qui travaillent seuls, et accélérer le temps.
 
@@ -11,7 +11,9 @@ Statut : À valider (cahier du 26/12/2026)
 
 **Conducteurs** : ils poussent les mêmes manches que le joueur (mêmes pentes, chocs, éboulements), environ 25 % moins vite. Bloqués, ils s'arrêtent et disent pourquoi. Le joueur peut reprendre puis rendre le volant.
 
-**Coûts** : salaire 900 $ par semaine ; carburant 80 $/min par engin qui roule, rien à l'attente. Équipe complète avec locations : au plus 9 900 $ par semaine, rentable à partir de 2,5 à 3 oz.
+**Coûts** : salaire 500 $ par semaine (prévu 900 $, baissé après mesure : l'équipe sort environ 1,3 oz par semaine une fois le gravier ouvert) ; carburant 80 $/min par engin qui roule, rien à l'attente. Équipe complète avec locations : 3 900 $ de frais fixes, plus 2 000 $ environ de carburant (mesuré).
+
+**Coordination** (ajoutée en codant) : pelle et tombereau attendent la fin du décapage à l'écart, le bulldozer se range ensuite ; la pelle garde intacte la piste du camion ; le point de chargement suit le front de taille ; le camion ne descend que ce qu'il sait remonter plein (limite chargé passée de 30 à 36 %).
 
 **Temps** : ×1, ×2, ×4, terre vraiment calculée. Retour à ×1 dès qu'on touche un manche. Le jeu ralentit de lui-même si le téléphone ne suit pas. Mesurer ×4 avant d'aller plus loin.
 

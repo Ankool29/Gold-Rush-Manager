@@ -12,6 +12,10 @@ signal toucher(ou: Vector2)  ## appui bref dans la scène
 signal nettoyer
 signal commercer(ordre: String, valeur: float)
 signal continuer      ## bilan de semaine lu
+signal rendre         ## rendre le volant au conducteur
+signal ordonner(i: int)      ## commencer à tracer un ordre
+signal tracer(debut: Vector2, fin: Vector2, fini: bool)
+signal regarder(glisse: Vector2)  ## vue de dessus : déplacer
 signal camera(glisse: Vector2)
 signal zoom(rapport: float)
 
@@ -39,6 +43,13 @@ var debit := 8.0
 var onglet := 0                            ## 0 usine, 1 or, 2 engins
 var eco := {}                              ## argent et engins, recopiés à chaque pas
 var bilan := {}                            ## bilan de semaine à montrer
+var vitesse := 1                           ## 1, 2 ou 4
+var reelle := 1.0                          ## vitesse que le téléphone tient
+var confie := false                        ## l'engin regardé a un conducteur et un ordre
+var au_volant := false                     ## … mais le joueur le conduit
+var bulles := []                           ## [place, texte, alerte] au-dessus des engins confiés
+var pose := -1                             ## engin dont on trace l'ordre
+var consigne := ""
 var _sur := ""                             ## ordre à confirmer par un second appui
 var _sur_reste := 0.0
 var u := {}                                ## état de l'usine, recopié à chaque pas
@@ -145,7 +156,8 @@ func _place_coffre() -> Vector2:
 
 
 func _cadre() -> Rect2:
-	return Rect2(24, 124, 430, 250) if _paysage() else Rect2(size.x / 2 - 215, 178, 430, 250)
+	var h := 352.0 if onglet == 2 else 250.0
+	return Rect2(24, 124, 430, h) if _paysage() else Rect2(size.x / 2 - 215, 178, 430, h)
 
 
 func _rail_debit() -> Rect2:
@@ -158,14 +170,14 @@ func _place_fermer() -> Vector2:
 
 
 func _cadre_bilan() -> Rect2:
-	return Rect2(size / 2 - Vector2(215, 190), Vector2(430, 380))
+	return Rect2(size / 2 - Vector2(215, 205), Vector2(430, 410))
 
 
 ## Boutons du panneau ouvert : [cadre, texte, actif, action].
 func _touches() -> Array:
 	if not bilan.is_empty():
 		var k := _cadre_bilan()
-		return [[Rect2(k.position + Vector2(125, 316), Vector2(180, 46)), "Continuer", true, continuer.emit]]
+		return [[Rect2(k.position + Vector2(125, 346), Vector2(180, 46)), "Continuer", true, continuer.emit]]
 	var o := _cadre().position
 	if onglet == 0:
 		return [[Rect2(o + Vector2(276, 172), Vector2(134, 42)), "Nettoyer", u.tapis > 0.05 and u.nettoyage <= 0.0, nettoyer.emit]]
@@ -174,20 +186,26 @@ func _touches() -> Array:
 		return [[Rect2(o + Vector2(24, 192), Vector2(180, 42)), "Vendre la moitié", plein, commercer.emit.bind("vendre", 0.5)],
 				[Rect2(o + Vector2(226, 192), Vector2(180, 42)), "Tout vendre", plein, commercer.emit.bind("vendre", 1.0)]]
 	var t := []
-	for i: int in [1, 2]:
-		var y := 96.0 + (i - 1) * 74.0
+	for i in 3:
+		var y := 98.0 + i * 82.0
+		var x := 406.0
+		if eco.statut[i] != Economie.ABSENT:
+			if eco.equipe[i]:
+				t.append([Rect2(o + Vector2(x - 76, y), Vector2(76, 34)), "Ordre", true, ordonner.emit.bind(i)])
+				x -= 82.0
+			t.append([Rect2(o + Vector2(x - 96, y), Vector2(96, 34)), "Renvoyer" if eco.equipe[i] else "Embaucher", eco.equipe[i] or eco.argent >= 0.0, _demander.bind("renvoyer" if eco.equipe[i] else "embaucher", i)])
 		if eco.statut[i] == Economie.ACHETE:
 			continue
 		var loue: bool = eco.statut[i] == Economie.LOUE
-		t.append([Rect2(o + Vector2(24, y), Vector2(150, 36)), "Rendre" if loue else "Louer", loue or eco.argent >= 0.0, _demander.bind("rendre" if loue else "louer", i)])
-		t.append([Rect2(o + Vector2(190, y), Vector2(216, 36)), "Acheter " + dollars(eco.achat[i]), eco.argent >= eco.achat[i], _demander.bind("acheter", i)])
+		t.append([Rect2(o + Vector2(24, y), Vector2(70, 34)), "Rendre" if loue else "Louer", loue or eco.argent >= 0.0, _demander.bind("rendre" if loue else "louer", i)])
+		t.append([Rect2(o + Vector2(100, y), Vector2(122, 34)), "Acheter " + dollars(eco.achat[i]), eco.argent >= eco.achat[i], _demander.bind("acheter", i)])
 	return t
 
 
 ## Un engin ne se rend ni ne s'achète d'un seul appui.
 func _demander(ordre: String, i: int) -> void:
 	var cle := "%s%d" % [ordre, i]
-	if ordre == "louer" or (_sur == cle and _sur_reste > 0.0):
+	if ordre in ["louer", "embaucher"] or (_sur == cle and _sur_reste > 0.0):
 		_sur_reste = 0.0
 		commercer.emit(ordre, float(i))
 	else:
@@ -199,10 +217,28 @@ func _place_tourner() -> Vector2:
 	return Vector2(size.x - 232, _haut())
 
 
+func _place_vitesse() -> Vector2:
+	return Vector2(size.x - 320, _haut())
+
+
+func _place_volant() -> Vector2:
+	return Vector2(size.x - 250, _bas() - 470)
+
+
+func _place_annuler() -> Vector2:
+	return Vector2(size.x / 2, _bas() - 130)
+
+
+func _toucher_vitesse() -> void:
+	vitesse = {1: 2, 2: 4, 4: 1}[vitesse]
+
+
 ## Boutons visibles pour l'engin conduit : [place, action].
 func _boutons() -> Array:
 	var b := [[_place_refaire(), _toucher_refaire], [_place_engin(), changer.emit], [_place_batee(), batee.emit], [_place_tourner(), tourner.emit],
-			[_place_coffre(), _toucher_coffre]]
+			[_place_coffre(), _toucher_coffre], [_place_vitesse(), _toucher_vitesse]]
+	if confie and au_volant:
+		b.append([_place_volant(), rendre.emit])
 	if engin == Chantier.TOMBEREAU:
 		b.append([_place_action(), action.emit])
 	if engin == Chantier.PELLE:
@@ -226,7 +262,43 @@ func _toucher_rouler() -> void:
 	rouler = not rouler
 
 
+## Ordre en cours de tracé : un doigt dessine, deux doigts déplacent et zooment.
+func _tracer_ordre(ev: InputEvent) -> void:
+	if ev is InputEventScreenTouch and ev.pressed:
+		if ev.position.distance_to(_place_annuler()) < 44.0:
+			pose = -1
+			_doigts.clear()
+			return
+		_places[ev.index] = ev.position
+		if _doigts.is_empty():
+			_doigts[ev.index] = "trace"
+			_debuts[ev.index] = ev.position
+		else:
+			for i: int in _doigts:
+				_doigts[i] = "vue"
+			_doigts[ev.index] = "vue"
+	elif ev is InputEventScreenTouch:
+		if _doigts.get(ev.index) == "trace":
+			tracer.emit(_debuts[ev.index], ev.position, true)
+		for d: Dictionary in [_doigts, _places, _debuts]:
+			d.erase(ev.index)
+	elif ev is InputEventScreenDrag and _doigts.has(ev.index):
+		if _doigts[ev.index] == "trace":
+			tracer.emit(_debuts[ev.index], ev.position, false)
+		else:
+			regarder.emit((ev.position - _places[ev.index]) / maxf(_doigts.size(), 1.0))
+			for i: int in _doigts:
+				if i != ev.index:
+					var o: Vector2 = _places[i]
+					zoom.emit(maxf(o.distance_to(_places[ev.index]), 1.0) / maxf(o.distance_to(ev.position), 1.0))
+					break
+		_places[ev.index] = ev.position
+
+
 func _input(ev: InputEvent) -> void:
+	if pose >= 0 and bilan.is_empty():
+		_tracer_ordre(ev)
+		return
 	if ev is InputEventScreenTouch:
 		if not ev.pressed:
 			if _doigts.get(ev.index) == "manche":
@@ -328,6 +400,12 @@ func _bouger_levier(p: Vector2) -> void:
 
 
 func _draw() -> void:
+	if pose >= 0:
+		_dessiner_ordre()
+		if not bilan.is_empty():
+			_dessiner_bilan()
+		return
+	_dessiner_bulles()
 	var bras := engin == Chantier.PELLE and not rouler
 	_dessiner_manche(_centre(), _manche, "Bras" if bras else "Conduire", ["Tendre", "Tourner", "Ramener", ""] if bras else [])
 	if engin == Chantier.PELLE:
@@ -350,6 +428,37 @@ func _draw() -> void:
 	if not bilan.is_empty():
 		_dessiner_bilan()
 	_texte("%d ips" % Engine.get_frames_per_second(), Vector2(56, _haut() + 7), 20)
+
+
+func _dessiner_ordre() -> void:
+	var c := Vector2(size.x / 2, _haut() + 20.0)
+	draw_rect(Rect2(c.x - 300, c.y - 36, 600, 84), Color(0, 0, 0, 0.6))
+	_texte(consigne, c, 23)
+	_texte("Deux doigts : déplacer et zoomer", c + Vector2(0, 32), 17, Color(0.8, 0.8, 0.8))
+	var b := _place_annuler()
+	draw_circle(b, 34, Color(0.75, 0.2, 0.15, 0.85))
+	for s: float in [-1.0, 1.0]:
+		draw_line(b + Vector2(-11, -11 * s), b + Vector2(11, 11 * s), BLANC, 4.0)
+	_texte("Annuler", b + Vector2(0, 60), 20)
+
+
+## Casque au-dessus des engins confiés ; une bulle quand le conducteur a besoin du joueur.
+func _dessiner_bulles() -> void:
+	for l: Array in bulles:
+		var p: Vector2 = l[0]
+		_casque(p, 1.0)
+		if l[2]:
+			var w := _police.get_string_size(l[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x + 24.0
+			var k := Rect2(clampf(p.x - w / 2, 6.0, maxf(size.x - w - 6.0, 6.0)), p.y - 58, w, 32)
+			draw_rect(k, Color(0.72, 0.2, 0.12, 0.9))
+			draw_colored_polygon([p + Vector2(-7, -26), p + Vector2(7, -26), p + Vector2(0, -16)], Color(0.72, 0.2, 0.12, 0.9))
+			_gauche(l[1], k.position + Vector2(12, 22), 18)
+
+
+func _casque(p: Vector2, e: float) -> void:
+	draw_circle(p, 15 * e, Color(0, 0, 0, 0.45))
+	draw_arc(p + Vector2(0, 3) * e, 5 * e, PI, TAU, 12, JAUNE, 9 * e)
+	draw_line(p + Vector2(-12, 4) * e, p + Vector2(12, 4) * e, JAUNE, 3 * e)
 
 
 const FOND := Color(0, 0, 0, 0.32)
@@ -444,6 +553,20 @@ func _dessiner_boutons() -> void:
 		draw_colored_polygon([w + u * 7, w + u.orthogonal() * 5, w - u.orthogonal() * 5], BLANC)
 	if _confirme <= 0.0:
 		_texte("Portrait" if _paysage() else "Paysage", b + Vector2(-6, 48), 18)
+	# Vitesse du temps
+	b = _place_vitesse()
+	draw_circle(b, 27, JAUNE if vitesse > 1 else FOND)
+	var kv := Color.BLACK if vitesse > 1 else BLANC
+	for x: float in [-11.0, 1.0]:
+		draw_colored_polygon([b + Vector2(x, -9), b + Vector2(x + 12, 0), b + Vector2(x, 9)], kv)
+	if _confirme <= 0.0:
+		_texte("Temps ×%d" % vitesse if reelle > vitesse * 0.85 else ("réel ×%.1f" % reelle).replace(".", ","), b + Vector2(0, 48), 16)
+	# Rendre le volant au conducteur
+	if confie and au_volant:
+		b = _place_volant()
+		draw_circle(b, 27, FOND)
+		_casque(b, 1.15)
+		_texte("Lui rendre", b + Vector2(0, 46), 18)
 	# Action de l'engin
 	if engin == Chantier.BULLDOZER:
 		return
@@ -507,7 +630,10 @@ func _touche(t: Array) -> void:
 	draw_rect(k, JAUNE if t[2] else Color(0.35, 0.35, 0.35))
 	if t[1] == "Nettoyer" and u.nettoyage > 0.0:
 		draw_rect(Rect2(k.position, Vector2(k.size.x * (1.0 - u.nettoyage / u.nettoyage_max), k.size.y)), Color(0.5, 0.75, 0.85))
-	_texte(t[1], k.get_center() + Vector2(0, 7), 18)
+	var taille := 18
+	while _police.get_string_size(t[1], HORIZONTAL_ALIGNMENT_LEFT, -1, taille).x > k.size.x - 8.0:
+		taille -= 1
+	_texte(t[1], k.get_center() + Vector2(0, 7), taille)
 
 
 func _dessiner_or(o: Vector2) -> void:
@@ -532,12 +658,15 @@ func _dessiner_or(o: Vector2) -> void:
 
 
 func _dessiner_engins(o: Vector2) -> void:
-	for i: int in [1, 2]:
-		var y := 84.0 + (i - 1) * 74.0
-		var etat: String = ["absent ; location %s par semaine" % dollars(eco.location[i]), "loué%s, %s par semaine" % ["e" if i == 1 else "", dollars(eco.location[i])], "à toi, plus de location"][eco.statut[i]]
+	for i in 3:
+		var y := 72.0 + i * 82.0
+		var e := "e" if i == 1 else ""
+		var etat: String = ["absent%s, location %s" % [e, dollars(eco.location[i])], "loué%s %s" % [e, dollars(eco.location[i])], "à toi"][eco.statut[i]]
 		var sur := _sur_reste > 0.0 and _sur.ends_with(str(i))
-		_gauche("Appuie encore pour confirmer" if sur else "%s : %s" % [NOMS[i], etat], o + Vector2(24, y), 16, JAUNE if sur else Color.WHITE)
-	_gauche("À payer en fin de semaine : %s" % dollars(eco.a_payer), o + Vector2(24, 234), 16, Color(1, 1, 1, 0.8))
+		_gauche("Appuie encore pour confirmer" if sur else "%s : %s" % [NOMS[i], etat], o + Vector2(24, y), 17, JAUNE if sur else Color.WHITE)
+		if not sur and eco.statut[i] != Economie.ABSENT:
+			_gauche(eco.avis[i] if eco.equipe[i] else "Conducteur : %s par semaine" % dollars(eco.salaire), o + Vector2(24, y + 19), 14, ROUGE if eco.alerte[i] else Color(1, 1, 1, 0.75))
+	_gauche("À payer en fin de semaine : %s" % dollars(eco.a_payer), o + Vector2(24, 336), 16, Color(1, 1, 1, 0.8))
 
 
 func _dessiner_bilan() -> void:
@@ -548,8 +677,8 @@ func _dessiner_bilan() -> void:
 	_texte("Bilan de la semaine %d" % bilan.semaine, o + Vector2(215, 40), 24)
 	var y := 82.0
 	for l: Array in [["Or récolté", onces(bilan.recolte), OR], ["Ventes d'or", dollars(bilan.ventes), VERT], ["Carburant", dollars(-bilan.carburant), ROUGE],
-			["Locations", dollars(-bilan.locations), ROUGE], ["Camp et usine", dollars(-bilan.camp), ROUGE], ["Achat d'engins", dollars(-bilan.achats), ROUGE]]:
-		if l[0] == "Achat d'engins" and bilan.achats <= 0.0:
+			["Locations", dollars(-bilan.locations), ROUGE], ["Conducteurs", dollars(-bilan.salaires), ROUGE], ["Camp et usine", dollars(-bilan.camp), ROUGE], ["Achat d'engins", dollars(-bilan.achats), ROUGE]]:
+		if l[0] == "Achat d'engins" and bilan.achats <= 0.0 or l[0] == "Conducteurs" and bilan.salaires <= 0.0:
 			continue
 		_gauche(l[0], o + Vector2(40, y), 18)
 		_droite(l[1], o + Vector2(390, y), 18, l[2])
@@ -560,7 +689,7 @@ func _dessiner_bilan() -> void:
 	_gauche("Argent", o + Vector2(40, y + 42), 18)
 	_droite(dollars(bilan.argent), o + Vector2(390, y + 42), 18)
 	_texte("Trop de dettes : les engins loués sont repartis" if bilan.repartis else "L'or passe de %s à %s" % [dollars(bilan.ancien), dollars(bilan.cours)],
-			o + Vector2(215, 306), 16, ROUGE if bilan.repartis else Color(1, 1, 1, 0.8))
+			o + Vector2(215, 334), 16, ROUGE if bilan.repartis else Color(1, 1, 1, 0.8))
 	_touche(_touches()[0])
 
 

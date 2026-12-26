@@ -85,7 +85,7 @@ func avancer(dt: float, gaz: float, tour: float, lame_voulue: float) -> void:
 				sol.marquer(pos + a + c)
 				sol.marquer(pos + a - c)
 	else:
-		sol.ebouler()
+		sol.ebouler_seul()
 
 
 func _poser(k: float) -> void:

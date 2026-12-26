@@ -19,13 +19,14 @@ Ancienne version isométrique : branche `isometrique` (réserve d'idées, ne pas
 - `scripts/sim/charge.gd` (`Charge`) : terre transportée, composition gardée. Avec le sol : `Sol.creuser` / `Sol.verser`.
 - `scripts/sim/usine.gd` (`Usine`, `data/usine.json`) : trémie qui avale la terre posée sur sa grille, `pertes` (débit, stérile, tapis), tapis, coffre, résidus versés à la `sortie`. Sol plat et intouchable dessous : `dalle` dans `data/terrain.json`, `Sol.fixe`.
 - `scripts/sim/chantier.gd` (`Chantier`) : les trois engins, celui qui est conduit, les ordres, les chocs, la batée.
+- `scripts/sim/conducteur*.gd` (`Conducteur` et un fichier par engin) : états (`phase`) qui remplissent les mêmes commandes que le joueur, à 75 % d'allure ; `ordre` (zone, sens, point), `avis` / `alerte`. `Chantier.confie`, `au_volant`, `decapage`. `scripts/sim/chemin.gd` (`Chemin`) : trajet du tombereau (arcs, marche arrière, pentes) dans un autre fil ; `detour` pour les chenilles. Tests : `c.synchrone = true`.
 - `scripts/sim/economie.gd` (`Economie`, `data/economie.json`) : argent, semaines de 20 min, cours de l'or, engins loués / achetés (`statut`), `bilan`. `Chantier.commercer` relie argent, coffre et engins ; un engin `ABSENT` n'est ni conduit, ni affiché, ni un obstacle.
 - `scripts/sim/sauvegarde.gd` (`Sauvegarde`) : `user://partie.sav` + `.bak`. Tout nouvel état à retenir s'ajoute à `champs()` de l'engin ou à `CHAMPS` ; si le format change, augmenter `VERSION` et convertir les anciennes parties.
 - `scripts/sim/donnees.gd` : lecture des JSON.
 - `scripts/vue/sol_vue.gd` + `shaders/sol.gdshader` : tuiles partagées, relief et strates lus dans les textures, cercle de visée du godet.
-- `scripts/vue/formes.gd` (`Formes`) : formes et matériaux communs. `*_vue.gd` : un fichier par engin. `scripts/vue/commandes.gd` : commandes tactiles, panneau à onglets (usine, or, engins), bilan de semaine.
+- `scripts/vue/formes.gd` (`Formes`) : formes et matériaux communs. `*_vue.gd` : un fichier par engin. `scripts/vue/commandes.gd` : commandes tactiles, panneau à onglets (usine, or, engins), bilan de semaine, tracé des ordres (`pose`), bulles, vitesse.
 - `scripts/main.gd` : assemblage, caméra, décor. La simulation tourne dans un autre fil (`_simuler`) : appeler `_finir()` avant de lire ou modifier `sol` / `chantier`.
 
 ## Vérifier
-`godot --headless --import --path .` puis `-s res://tools/verif.gd` (attendu « OK » ; les robots mesurent décapage, chargement et lavage). Captures : `tools/captures.gd` avec `xvfb-run` (images dans /tmp ; effacer d'abord `partie.sav` du dossier utilisateur). Toujours `timeout` et `< /dev/null`.
+`godot --headless --import --path .` puis `-s res://tools/verif.gd` (attendu « OK » ; les robots mesurent décapage, chargement et lavage). Captures : `tools/captures.gd` et `tools/captures_equipe.gd` (ordres au doigt) avec `xvfb-run` (images dans /tmp ; effacer d'abord `partie.sav` du dossier utilisateur). Toujours `timeout` et `< /dev/null`.
 APK : `.github/workflows/apk.yml` à chaque push sur `master`, lien stable dans le README.

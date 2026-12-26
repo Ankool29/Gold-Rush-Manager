@@ -27,6 +27,7 @@ var z_sterile := PackedFloat32Array()
 var teneur := PackedFloat32Array()   ## richesse locale (g par m³ en place)
 var fixe := PackedByteArray()        ## 1 : sol en place intouchable (sous l'usine)
 var eveil := {}                      ## blocs à ébouler -> passes restantes
+var groupe := false
 var change := true                   ## l'affichage doit être mis à jour
 
 # Résultat du dernier coup de lame
@@ -383,6 +384,12 @@ func batee(p: Vector2) -> Dictionary:
 					g += (_or_sous(i, y) - _or_sous(i, bas)) / (y - bas)
 				grav += 1.0 if y <= z_gravier[i] else 0.0
 	return {"or": g / 9.0, "gravier": grav / 9.0, "meuble": meuble > 4, "couche": couche(i0)}
+
+
+## Appelé par un engin conduit seul ; sur un chantier, c'est Chantier qui fait ébouler une fois pour tous.
+func ebouler_seul() -> void:
+	if not groupe:
+		ebouler()
 
 
 ## Une passe d'éboulement sur les blocs réveillés.
