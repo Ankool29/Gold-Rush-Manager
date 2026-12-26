@@ -252,6 +252,7 @@ func _chargement() -> void:
 	_pentes()
 	_conduite()
 	_chocs()
+	_lavage()
 
 
 ## Pousse les deux manches pour amener la pointe à (portée, hauteur) avec une inclinaison voulue ; vrai une fois arrivé.
@@ -337,3 +338,62 @@ func _conduite() -> void:
 		penche = maxf(penche, absf(t.tangage2))
 	print("vidage : reste %.1f m³ ; en reculant sur le tas : inclinaison max %.2f, bloqué %s" % [t.benne.vol, penche, t.bloque])
 	controle(t.benne.vol < 0.01 and penche < 0.35 and t.bloque, "il ne monte pas sur son tas")
+
+
+## Une benne vidée dans la trémie, lavée, pesée ; puis débit, tri et sortie bouchée.
+func _lavage() -> void:
+	var or_benne := {}
+	# [nom, or g/m³, part de graviers, débit]
+	for essai: Array in [["riche", 1.0, 1.0, 8.0], ["pauvre", 0.06, 1.0, 8.0], ["riche, débit à fond", 1.0, 1.0, 20.0], ["riche, moitié stérile", 1.0, 0.4, 8.0]]:
+		var sol := Sol.new(Donnees.charger("terrain"))
+		var c := Chantier.new(sol)
+		var t := c.tombereau
+		var us := c.usine
+		us.debit = essai[3]
+		c.actif = Chantier.TOMBEREAU
+		t.pos = us.entree() + Vector2(0, -Tombereau.AV - Tombereau.AR - 3.6)
+		t.reposer(1.0)
+		var avant := sol.bilan()
+		t.benne.ajouter(18.0, essai[2], essai[1])
+		t.leve = true
+		var n := 0
+		while (t.benne.vol > 0.0 or us.volume_total() > 0.0) and n < 60 * 400:
+			c.avancer(1.0 / 60)
+			n += 1
+		us.nettoyer()
+		for i in 60 * 7:
+			c.avancer(1.0 / 60)
+		or_benne[essai[0]] = us.coffre
+		for i in 800:
+			sol.ebouler()
+		var apres := sol.bilan()
+		print("%s : %.0f s, %.1f g au coffre sur %.1f" % [essai[0], n / 60.0, us.coffre, 18.0 * essai[1]])
+		controle(absf(apres.x - avant.x - 18.0 / 1.25) < 0.5 and absf(apres.y + us.or_total() - avant.y - 18.0 * essai[1]) < 0.002 * avant.y, "conservation à l'usine")
+	controle(or_benne["riche"] > 17.0 and or_benne["riche"] > 5.0 * or_benne["pauvre"], "graviers riches")
+	controle(or_benne["riche, débit à fond"] < 0.7 * or_benne["riche"] and or_benne["riche, moitié stérile"] < 0.88 * or_benne["riche"], "les mauvais choix coûtent")
+	# Bouchon : elle s'arrête d'elle-même, puis la lame pousse des graviers dans la trémie.
+	var sol := Sol.new(Donnees.charger("terrain"))
+	var c := Chantier.new(sol)
+	c.usine.debit = 20.0
+	var lave := 0.0
+	for i in 60 * 900:
+		if c.usine.tremie.vol < 5.0:
+			c.usine.tremie.ajouter(20.0, 1.0, 0.5)
+			lave += 20.0
+		c.usine.avancer(1.0 / 60)
+		sol.ebouler()
+		if c.usine.bouchee:
+			break
+	print("sortie bouchée après %.0f m³" % lave)
+	controle(c.usine.bouchee and lave > 40.0, "bouchon")
+	var b := c.bulldozer
+	b.pos = c.usine.entree() + Vector2(0, -14)
+	b.cap = PI
+	b.reposer(1.0)
+	c.usine.tremie = Charge.new()
+	c.gaz = 1.0
+	c.lame = -0.2
+	for i in 60 * 9:
+		c.avancer(1.0 / 60)
+	print("poussé à la lame : %.1f m³ dans la trémie, bulldozer en %s" % [c.usine.tremie.vol, b.pos])
+	controle(c.usine.tremie.vol > 2.0 and b.pos.y < 11.0, "trémie à la lame, usine infranchissable")

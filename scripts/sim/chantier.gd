@@ -8,6 +8,7 @@ var sol: Sol
 var bulldozer: Bulldozer
 var pelle: Pelle
 var tombereau: Tombereau
+var usine: Usine
 var engins: Array[Engin]
 var actif := BULLDOZER
 
@@ -27,6 +28,7 @@ func _init(s: Sol) -> void:
 	pelle = Pelle.new(sol, d.pelle)
 	tombereau = Tombereau.new(sol, d.tombereau)
 	pelle.benne = tombereau
+	usine = Usine.new(sol, Donnees.charger("usine"))
 	engins = [bulldozer, pelle, tombereau]
 
 
@@ -34,6 +36,7 @@ func refaire() -> void:
 	sol.refaire()
 	for e: Engin in [bulldozer, pelle, tombereau]:
 		e.call("replacer")
+	usine.replacer()
 
 
 func avancer(dt: float) -> void:
@@ -54,17 +57,19 @@ func avancer(dt: float) -> void:
 	for autre in engins:
 		if autre != e:
 			autre.reposer(dt)
+	usine.avancer(dt)
 
 
-## Enfoncement dans un autre engin (m), 0 si libre.
+## Enfoncement dans un autre engin ou l'usine (m), 0 si libre.
 func _choc(e: Engin) -> float:
 	var pire := 0.0
+	var obstacles := usine.cercles()
+	for autre in engins:
+		if autre != e:
+			obstacles.append_array(autre.cercles())
 	for a in e.cercles():
-		for autre in engins:
-			if autre == e:
-				continue
-			for b in autre.cercles():
-				pire = maxf(pire, a.z + b.z - Vector2(a.x, a.y).distance_to(Vector2(b.x, b.y)))
+		for b in obstacles:
+			pire = maxf(pire, a.z + b.z - Vector2(a.x, a.y).distance_to(Vector2(b.x, b.y)))
 	return pire
 
 

@@ -56,12 +56,31 @@ func _init() -> void:
 	_ordre(400, 0.0, 0.0, 0.0, 0.0)
 	_ordre(260, 0.25, 0.0, 0.0, 0.0)
 	_ordre(300, -1.0, 0.0, 0.0, 0.0)
-	s._tourne = 1.6
-	s._plonge = 0.35
-	await _voir("c")
-	_ordre(120, 0.6, 1.0, 0.0, 0.0)
-	s._plonge = 0.9
+	# Usine en marche : benne qui se vide dans la trémie, puis vue sur le tas de résidus
+	var u: Usine = s.chantier.usine
+	t.replacer()
+	t.pos = u.entree() + Vector2(0, -9)
+	t.reposer(1.0)
+	u.tremie.ajouter(38.0, 0.9, 0.9)
+	u.debit = 14.0
+	_ordre(60 * 130, 0.0, 0.0, 0.0, 0.0)
+	t.benne.ajouter(18.0, 0.8, 0.9)
+	t.leve = true
+	_ordre(60 * 5, 0.0, 0.0, 0.0, 0.0)
+	s.cde.debit = 14.0
+	s._tourne = 0.75
+	s._plonge = 0.42
+	s._dist = 26.0
 	await _voir("a")
+	s._tourne = 2.5
+	s._dist = 42.0
+	await _voir("c")
+	var ou: Vector2 = s.cam.unproject_position(s.usine_vue.zone().get_center())
+	_touche(7, ou, true)
+	_touche(7, ou, false)
+	await _attendre(2)
+	print("APPUI USINE OK" if s.cde.panneau else "APPUI USINE ÉCHEC")
+	await _voir("c")
 	quit()
 
 

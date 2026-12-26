@@ -6,6 +6,7 @@
 	"relief_m": 1.6,
 	"foisonnement": 1.25,
 	"roche_grattable_m": 0.5,
+	"dalle": { "x": 30.0, "z": 16.0, "demi_x": 7.0, "demi_z": 15.0, "fondu_m": 6.0, "fixe_demi_x": 3.5, "fixe_z": [5.5, 24.0] },
 	"ancien_lit": {
 		"largeur_m": 6.0,
 		"creux_roche_m": 0.9,

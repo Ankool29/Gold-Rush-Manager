@@ -8,6 +8,8 @@ signal batee
 signal changer        ## engin suivant
 signal action         ## tombereau : benne
 signal tourner        ## portrait / paysage
+signal toucher(ou: Vector2)  ## appui bref dans la scène
+signal nettoyer
 signal camera(glisse: Vector2)
 signal zoom(rapport: float)
 
@@ -28,7 +30,12 @@ var part := 0.0                            ## part de graviers dans la charge
 var titre := ""                            ## couche raclée ou état de l'engin
 var benne_levee := false
 var message := ""
-var message_or := 0.0                      ## teneur du dernier essai (g/m³)
+var detail := ""
+var eclat := 0.0                           ## couleur du détail : 0 gris, 1 or
+var panneau := false                       ## panneau de l'usine ouvert
+var debit := 8.0
+var u := {}                                ## état de l'usine, recopié à chaque pas
+var _debuts := {}                          ## index -> [place, instant] pour reconnaître un appui bref
 var _reste := 0.0
 var _doigts := {}                          ## index -> "manche" | "droit" | "levier" | "camera"
 var _places := {}
@@ -49,10 +56,15 @@ func _process(dt: float) -> void:
 	queue_redraw()
 
 
-func afficher_batee(texte: String, teneur: float) -> void:
+func afficher(texte: String, valeur: String, or_vif: float) -> void:
 	message = texte
-	message_or = teneur
+	detail = valeur
+	eclat = clampf(or_vif, 0.0, 1.0)
 	_reste = 5.0
+
+
+static func onces(g: float) -> String:
+	return ("%.2f oz" % (g / Usine.ONCE)).replace(".", ",")
 
 
 ## Remet manche et doigts à zéro en changeant d'engin.
@@ -111,13 +123,35 @@ func _place_rouler() -> Vector2:
 	return Vector2(size.x - 160, _bas() - 470)
 
 
+func _place_coffre() -> Vector2:
+	return Vector2(160, _haut())
+
+
+func _cadre() -> Rect2:
+	return Rect2(24, 124, 430, 250) if _paysage() else Rect2(size.x / 2 - 215, 178, 430, 250)
+
+
+func _rail_debit() -> Rect2:
+	var k := _cadre()
+	return Rect2(k.position + Vector2(24, 84), Vector2(k.size.x - 48, 14))
+
+
+func _place_fermer() -> Vector2:
+	return _cadre().position + Vector2(404, 26)
+
+
+func _bouton_nettoyer() -> Rect2:
+	return Rect2(_cadre().position + Vector2(276, 188), Vector2(134, 44))
+
+
 func _place_tourner() -> Vector2:
 	return Vector2(size.x - 212, _haut())
 
 
 ## Boutons visibles pour l'engin conduit : [place, action].
 func _boutons() -> Array:
-	var b := [[_place_refaire(), _toucher_refaire], [_place_engin(), changer.emit], [_place_batee(), batee.emit], [_place_tourner(), tourner.emit]]
+	var b := [[_place_refaire(), _toucher_refaire], [_place_engin(), changer.emit], [_place_batee(), batee.emit], [_place_tourner(), tourner.emit],
+			[_place_coffre(), _toucher_coffre]]
 	if engin == Chantier.TOMBEREAU:
 		b.append([_place_action(), action.emit])
 	if engin == Chantier.PELLE:
@@ -133,6 +167,10 @@ func _toucher_refaire() -> void:
 		_confirme = 3.0
 
 
+func _toucher_coffre() -> void:
+	panneau = not panneau
+
+
 func _toucher_rouler() -> void:
 	rouler = not rouler
 
@@ -144,6 +182,11 @@ func _input(ev: InputEvent) -> void:
 				_bouger_manche(_centre())
 			elif _doigts.get(ev.index) == "droit":
 				_bouger_droit(_centre_droit())
+			elif _doigts.get(ev.index) == "camera" and _debuts.has(ev.index):
+				var d: Array = _debuts[ev.index]
+				if ev.position.distance_to(d[0]) < 14.0 and Time.get_ticks_msec() - d[1] < 300:
+					toucher.emit(ev.position)
+			_debuts.erase(ev.index)
 			_doigts.erase(ev.index)
 			_places.erase(ev.index)
 			return
@@ -153,6 +196,15 @@ func _input(ev: InputEvent) -> void:
 				b[1].call()
 				return
 		_places[ev.index] = p
+		if panneau and _cadre().has_point(p):
+			if p.distance_to(_place_fermer()) < 36.0:
+				panneau = false
+			elif _bouton_nettoyer().grow(8).has_point(p):
+				nettoyer.emit()
+			elif _rail_debit().grow_individual(20, 30, 20, 26).has_point(p):
+				_doigts[ev.index] = "debit"
+				_bouger_debit(p)
+			return
 		if p.distance_to(_centre()) < R * 1.6:
 			_doigts[ev.index] = "manche"
 			_bouger_manche(p)
@@ -164,12 +216,15 @@ func _input(ev: InputEvent) -> void:
 			_bouger_levier(p)
 		else:
 			_doigts[ev.index] = "camera"
+			_debuts[ev.index] = [p, Time.get_ticks_msec()]
 	elif ev is InputEventScreenDrag and _doigts.has(ev.index):
 		match _doigts[ev.index]:
 			"manche":
 				_bouger_manche(ev.position)
 			"droit":
 				_bouger_droit(ev.position)
+			"debit":
+				_bouger_debit(ev.position)
 			"levier":
 				_bouger_levier(ev.position)
 			"camera":
@@ -199,6 +254,12 @@ func _zone_morte(a: float) -> float:
 	return signf(a) * clampf((absf(a) - 0.18) / 0.75, 0.0, 1.0)
 
 
+func _bouger_debit(p: Vector2) -> void:
+	var r := _rail_debit()
+	var d: float = u.debit_max * clampf((p.x - r.position.x) / r.size.x, 0.0, 1.0)
+	debit = 0.0 if d < 2.0 else maxf(roundf(d), 4.0)
+
+
 func _bouger_levier(p: Vector2) -> void:
 	var r := _rail()
 	var l := lerpf(borne.y, borne.x, clampf((p.y - r.position.y) / r.size.y, 0.0, 1.0))
@@ -214,12 +275,17 @@ func _draw() -> void:
 		_dessiner_levier()
 	_dessiner_charge()
 	_dessiner_boutons()
+	if not u.is_empty():
+		_dessiner_coffre()
+		if panneau:
+			_dessiner_panneau()
 	if _reste > 0.0:
-		var c := Vector2(size.x / 2, _haut() + (90.0 if not _paysage() else 0.0))
+		var c := Vector2(size.x / 2, _haut() + (0.0 if _paysage() else 90.0))
+		if panneau and not _paysage():
+			c.y = _cadre().end.y + 50.0
 		draw_rect(Rect2(c.x - 200, c.y - 34, 400, 84), Color(0, 0, 0, 0.45))
 		_texte(message, c)
-		_texte("%s g/m³" % ("%.2f" % message_or).replace(".", ","), c + Vector2(0, 34), 24,
-				Color(0.8, 0.8, 0.8).lerp(Color(1.0, 0.82, 0.2), clampf(message_or, 0.0, 1.0)))
+		_texte(detail, c + Vector2(0, 34), 24, Color(0.8, 0.8, 0.8).lerp(Color(1.0, 0.82, 0.2), eclat))
 	_texte("%d ips" % Engine.get_frames_per_second(), Vector2(56, _haut() + 7), 20)
 
 
@@ -331,6 +397,58 @@ func _dessiner_boutons() -> void:
 		draw_line(b + Vector2(-18, 14), b + Vector2(18, 14), c, 3.0)
 		draw_colored_polygon([b + Vector2(16, 10), b + Vector2(-12, -14), b + Vector2(-18, -4), b + Vector2(4, 12)], c)
 		_texte("Baisser" if benne_levee else "Benne", b + Vector2(0, 58))
+
+
+func _dessiner_coffre() -> void:
+	var b := _place_coffre()
+	draw_circle(b, 27, JAUNE if panneau else FOND)
+	var k := Color.BLACK if panneau else JAUNE
+	draw_rect(Rect2(b + Vector2(-16, -1), Vector2(32, 13)), k)
+	draw_colored_polygon([b + Vector2(-16, -3), b + Vector2(-13, -12), b + Vector2(13, -12), b + Vector2(16, -3)], k)
+	draw_rect(Rect2(b + Vector2(-3, -5), Vector2(6, 8)), BLANC if panneau else Color(0.2, 0.15, 0.05))
+	_texte(onces(u.coffre), b + Vector2(0, 48), 18, Color(1.0, 0.85, 0.35))
+
+
+func _dessiner_panneau() -> void:
+	var k := _cadre()
+	var o := k.position
+	draw_rect(k, Color(0.05, 0.06, 0.07, 0.72))
+	_gauche("Usine de lavage", o + Vector2(24, 34), 22)
+	var f := _place_fermer()
+	for s: float in [-1.0, 1.0]:
+		draw_line(f + Vector2(-8, -8 * s), f + Vector2(8, 8 * s), BLANC, 3.0)
+	# Débit : la partie verte est sans perte
+	_gauche("Débit : %s" % ("arrêt" if debit <= 0.0 else "%d m³/min" % debit), o + Vector2(24, 68), 18)
+	var r := _rail_debit()
+	var ok: float = u.debit_conseille / u.debit_max
+	draw_rect(r, Color(0.6, 0.24, 0.16))
+	draw_rect(Rect2(r.position, Vector2(r.size.x * ok, r.size.y)), Color(0.3, 0.55, 0.28))
+	draw_circle(Vector2(r.position.x + r.size.x * debit / u.debit_max, r.get_center().y), 17, JAUNE)
+	# Trémie et tapis
+	_jauge(o + Vector2(24, 138), "Trémie", "%.0f m³" % u.tremie, u.tremie / u.tremie_max, u.part, Color(0.42, 0.26, 0.15), Color(0.93, 0.74, 0.35))
+	_jauge(o + Vector2(222, 138), "Tapis", ("%.1f g d'or" % u.tapis).replace(".", ","), u.tapis / u.tapis_max, 1.0, JAUNE, JAUNE if u.tapis < u.tapis_max else Color(0.9, 0.3, 0.2))
+	# Récupération et ce qui cloche
+	_gauche("Or récupéré : %d %%" % roundi(u.taux * 100.0), o + Vector2(24, 206), 20,
+			Color(0.95, 0.4, 0.3).lerp(Color(0.5, 0.9, 0.45), clampf((u.taux - 0.5) / 0.45, 0.0, 1.0)))
+	_gauche(u.avis, o + Vector2(24, 232), 16, Color(1, 1, 1, 0.8))
+	var n := _bouton_nettoyer()
+	var pret: bool = u.tapis > 0.05 and u.nettoyage <= 0.0
+	draw_rect(n, JAUNE if pret else Color(0.35, 0.35, 0.35))
+	if u.nettoyage > 0.0:
+		draw_rect(Rect2(n.position, Vector2(n.size.x * (1.0 - u.nettoyage / u.nettoyage_max), n.size.y)), Color(0.5, 0.75, 0.85))
+	_texte("Nettoyer", n.get_center() + Vector2(0, 7), 20)
+
+
+func _jauge(o: Vector2, nom: String, valeur: String, plein: float, dore: float, fond: Color, vif: Color) -> void:
+	_gauche("%s : %s" % [nom, valeur], o, 17)
+	var l := 184.0 * clampf(plein, 0.0, 1.0)
+	draw_rect(Rect2(o + Vector2(0, 10), Vector2(184, 11)), Color(1, 1, 1, 0.16))
+	draw_rect(Rect2(o + Vector2(0, 10), Vector2(l, 11)), fond)
+	draw_rect(Rect2(o + Vector2(0, 10), Vector2(l * dore, 11)), vif)
+
+
+func _gauche(s: String, p: Vector2, t: int, c := Color.WHITE) -> void:
+	draw_string(_police, p, s, HORIZONTAL_ALIGNMENT_LEFT, -1, t, c)
 
 
 func _silhouette(o: Vector2) -> void:

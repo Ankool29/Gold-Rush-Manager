@@ -11,6 +11,7 @@ var sol_vue := SolVue.new(sol)
 var bulldozer_vue := BulldozerVue.new()
 var pelle_vue := PelleVue.new()
 var tombereau_vue := TombereauVue.new()
+var usine_vue := UsineVue.new()
 var suivi := Node3D.new()   ## point que regarde la caméra
 var cam := Camera3D.new()
 var cde := Commandes.new()
@@ -26,7 +27,7 @@ var _tache := -1         ## calcul de la terre en cours dans un autre fil
 
 func _ready() -> void:
 	_decor()
-	for n: Node in [sol_vue, bulldozer_vue, pelle_vue, tombereau_vue, suivi]:
+	for n: Node in [sol_vue, bulldozer_vue, pelle_vue, tombereau_vue, usine_vue, suivi]:
 		add_child(n)
 	_montrer()
 	reset_physics_interpolation()
@@ -39,6 +40,12 @@ func _ready() -> void:
 	cde.borne = Vector2(b.lame_bas_m, b.lame_haut_m)
 	couche.add_child(cde)
 	cde.batee.connect(_batee)
+	cde.nettoyer.connect(func() -> void:
+		_finir()
+		chantier.usine.nettoyer())
+	cde.toucher.connect(func(ou: Vector2) -> void:
+		if usine_vue.zone().intersects_ray(cam.project_ray_origin(ou), cam.project_ray_normal(ou)) != null:
+			cde.panneau = true)
 	cde.tourner.connect(func() -> void: _orienter(not _paysage))
 	get_window().size_changed.connect(_cadrer)
 	var r := ConfigFile.new()
@@ -99,6 +106,7 @@ func _physics_process(dt: float) -> void:
 	_montrer()
 	_etat()
 	_sol_cam = sol.hauteur(Vector2(cam.position.x, cam.position.z))
+	chantier.usine.debit = cde.debit
 	chantier.gaz = cde.gaz
 	chantier.tour = cde.tour
 	chantier.lame = cde.lame
@@ -133,6 +141,7 @@ func _montrer() -> void:
 	bulldozer_vue.montrer(chantier.bulldozer)
 	pelle_vue.montrer(chantier.pelle)
 	tombereau_vue.montrer(chantier.tombereau)
+	usine_vue.montrer(chantier.usine, sol.hauteur(chantier.usine.sortie()))
 	var e := chantier.engins[chantier.actif]
 	var ou := e.pos
 	_cap_vise = e.cap
@@ -147,6 +156,7 @@ func _montrer() -> void:
 
 ## Ce que l'écran dit de l'engin conduit.
 func _etat() -> void:
+	_etat_usine()
 	match chantier.actif:
 		Chantier.BULLDOZER:
 			cde.charge = lerpf(cde.charge, sol.charge, 0.2)
@@ -170,6 +180,28 @@ func _etat() -> void:
 			cde.part = t.benne.part
 			cde.benne_levee = t.leve
 			cde.titre = "Pente trop raide" if t.bloque else "Avance un peu" if t.tas_plein else ("Benne pleine" if t.benne.vol > cde.charge_max * 0.97 else "")
+
+
+func _etat_usine() -> void:
+	var u := chantier.usine
+	var e := u.pertes()
+	var avis := "Réglage idéal"
+	if u.nettoyage > 0.0:
+		avis = "Nettoyage des tapis…"
+	elif u.bouchee:
+		avis = "Sortie bouchée : dégage le tas"
+	elif u.debit <= 0.0:
+		avis = "Usine arrêtée"
+	elif u.tremie.vol <= 0.0:
+		avis = "Verse des graviers dans la trémie"
+	elif maxf(e.x, maxf(e.y, e.z)) > 0.03:
+		avis = ["Débit trop fort", "Trop de stérile dans la trémie", "Tapis pleins : nettoie"][e.max_axis_index()]
+	cde.u = {"tremie": u.tremie.vol, "tremie_max": u.p.tremie_m3, "part": u.tremie.part, "tapis": u.tapis, "tapis_max": u.p.tapis_g,
+			"taux": u.taux, "coffre": u.coffre, "nettoyage": u.nettoyage, "nettoyage_max": u.p.nettoyage_s,
+			"debit_max": u.p.debit_max, "debit_conseille": u.p.debit_conseille, "avis": avis}
+	if u.pesee > 0.0:
+		cde.afficher("Pesée : %s d'or" % Commandes.onces(u.pesee), "Coffre : %s" % Commandes.onces(u.coffre), 1.0)
+		u.pesee = 0.0
 
 
 func _process(dt: float) -> void:
@@ -243,4 +275,4 @@ func _batee() -> void:
 	var quoi: String = COUCHES[r.couche]
 	if r.meuble:
 		quoi = "%s, %d %% graviers" % [r.ou, roundi(r.gravier * 100.0)]
-	cde.afficher_batee(quoi, r["or"])
+	cde.afficher(quoi, ("%.2f g/m³" % r["or"]).replace(".", ","), r["or"])

@@ -25,6 +25,7 @@ var z_roche := PackedFloat32Array()  ## limites des couches d'origine
 var z_gravier := PackedFloat32Array()
 var z_sterile := PackedFloat32Array()
 var teneur := PackedFloat32Array()   ## richesse locale (g par m³ en place)
+var fixe := PackedByteArray()        ## 1 : sol en place intouchable (sous l'usine)
 var eveil := {}                      ## blocs à ébouler -> passes restantes
 var change := true                   ## l'affichage doit être mis à jour
 
@@ -57,6 +58,7 @@ func _init(p: Dictionary) -> void:
 	_bas = p.or_g_m3.part_bas
 	for a: PackedFloat32Array in [h, place, part, or_m, z_roche, z_gravier, z_sterile, teneur]:
 		a.resize(N * N)
+	fixe.resize(N * N)
 	refaire()
 
 
@@ -67,6 +69,7 @@ func refaire() -> void:
 	var b_sol := _bruit(g + 1, 0.05)
 	var b_lit := _bruit(g + 2, 0.012)
 	var lit: Dictionary = _p.ancien_lit
+	var dalle: Dictionary = _p.dalle
 	eveil.clear()
 	part.fill(0.0)
 	or_m.fill(0.0)
@@ -81,6 +84,9 @@ func refaire() -> void:
 			var e: float = (px - axe) / lit.largeur_m
 			var paleo := exp(-e * e)
 			var y: float = (b_relief.get_noise_2d(px, pz) * _p.relief_m - paleo * lit.creux_surface_m) * bord
+			var hors := maxf(absf(px - dalle.x) - dalle.demi_x, absf(pz - dalle.z) - dalle.demi_z)
+			y *= smoothstep(0.0, dalle.fondu_m, hors)
+			fixe[i] = 1 if absf(px - dalle.x) < dalle.fixe_demi_x and pz > dalle.fixe_z[0] and pz < dalle.fixe_z[1] else 0
 			var mousse: float = lerpf(_p.mousse_m[0], _p.mousse_m[1], s)
 			var sterile: float = lerpf(_p.sterile_m[0], _p.sterile_m[1], 1.0 - s)
 			var gravier: float = lerpf(_p.gravier_m[0], _p.gravier_m[1], s) + paleo * lit.creux_roche_m
@@ -145,7 +151,7 @@ func _prendre(i: int, q: float) -> void:
 		_or = or_m[i]
 		return
 	var y1 := place[i]
-	var y0 := maxf(h[i] - q, minf(z_roche[i] - _grattable, y1))
+	var y0 := y1 if fixe[i] else maxf(h[i] - q, minf(z_roche[i] - _grattable, y1))
 	var pris := (y1 - y0) * _foison
 	_vol = meuble + pris
 	if _vol <= 0.0:
@@ -174,7 +180,11 @@ func reveiller(i: int) -> void:
 
 ## Godet : prend dans un rectangle ce qui dépasse de la hauteur y, tant qu'il reste de la place.
 func creuser(centre: Vector2, dir: Vector2, demi_l: float, demi_a: float, bas: float, dans: Charge, capacite: float) -> void:
-	for i in _cases(centre, dir, demi_l, demi_a):
+	prendre_cases(cases(centre, dir, demi_l, demi_a), bas, dans, capacite)
+
+
+func prendre_cases(points: PackedInt32Array, bas: float, dans: Charge, capacite: float) -> void:
+	for i in points:
 		var q := minf(h[i] - bas, (capacite - dans.vol) / (C * C))
 		if q <= 0.001:
 			continue
@@ -186,11 +196,11 @@ func creuser(centre: Vector2, dir: Vector2, demi_l: float, demi_a: float, bas: f
 
 ## Verse un volume (m³) dans un rectangle, toujours au plus creux.
 func verser(centre: Vector2, dir: Vector2, demi_l: float, demi_a: float, volume: float, p: float, o: float) -> void:
-	var cases := _cases(centre, dir, demi_l, demi_a)
+	var points := cases(centre, dir, demi_l, demi_a)
 	var reste := volume / (C * C)
 	while reste > 0.0:
-		var b := cases[0]
-		for i in cases:
+		var b := points[0]
+		for i in points:
 			if h[i] < h[b]:
 				b = i
 		_vol = minf(reste, 0.12)
@@ -203,7 +213,7 @@ func verser(centre: Vector2, dir: Vector2, demi_l: float, demi_a: float, volume:
 
 
 ## Points de la grille dans un rectangle orienté.
-func _cases(centre: Vector2, dir: Vector2, demi_l: float, demi_a: float) -> PackedInt32Array:
+func cases(centre: Vector2, dir: Vector2, demi_l: float, demi_a: float) -> PackedInt32Array:
 	var cote := Vector2(-dir.y, dir.x)
 	var r := demi_l + demi_a
 	var o := PackedInt32Array()
@@ -408,7 +418,7 @@ func _bloc(bx: int, bz: int) -> bool:
 				var q := 0.0
 				if meuble > 0.002:
 					q = minf((ecart - PENTE_MEUBLE * large) * 0.22, meuble)
-				elif place[haut] > z_roche[haut]:
+				elif place[haut] > z_roche[haut] and not fixe[haut]:
 					q = (ecart - PENTE_FERME * large) * 0.2
 				if q <= 0.0005:
 					continue

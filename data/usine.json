@@ -1,0 +1,18 @@
+{
+	"x": 30.0,
+	"z_tremie": 8.0,
+	"z_sortie": 27.5,
+	"tremie_m3": 40.0,
+	"debit_depart": 8.0,
+	"debit_conseille": 8.0,
+	"debit_max": 20.0,
+	"recuperation": 0.98,
+	"perte_debit": 0.4,
+	"sterile_tolere": 0.15,
+	"sterile_max": 0.8,
+	"perte_sterile": 0.3,
+	"tapis_g": 60.0,
+	"perte_tapis": 0.5,
+	"nettoyage_s": 6.0,
+	"hauteur_sortie_m": 3.2
+}

@@ -17,12 +17,13 @@ Ancienne version isométrique : branche `isometrique` (réserve d'idées, ne pas
 - `scripts/sim/engin.gd` (`Engin`) : base commune (position, `assiette` sur le terrain, `cercles` occupés, `etat` / `restaurer`).
 - `scripts/sim/bulldozer.gd` : lame (`course`, `coupe`). `scripts/sim/pelle.gd` : trois articulations (`angles`) commandées à deux manches (ISO) ; `portee` / `haut` en sont déduits ; `_plancher` / `_manque` = la terre porte le godet ; `_renverser` = il garde ce que son inclinaison (`pli`) permet. `scripts/sim/tombereau.gd` : articulé (`cap`, `cap2`), pentes refusées, benne.
 - `scripts/sim/charge.gd` (`Charge`) : terre transportée, composition gardée. Avec le sol : `Sol.creuser` / `Sol.verser`.
+- `scripts/sim/usine.gd` (`Usine`, `data/usine.json`) : trémie qui avale la terre posée sur sa grille, `pertes` (débit, stérile, tapis), tapis, coffre, résidus versés à la `sortie`. Sol plat et intouchable dessous : `dalle` dans `data/terrain.json`, `Sol.fixe`.
 - `scripts/sim/chantier.gd` (`Chantier`) : les trois engins, celui qui est conduit, les ordres, les chocs, la batée.
 - `scripts/sim/donnees.gd` : lecture des JSON.
 - `scripts/vue/sol_vue.gd` + `shaders/sol.gdshader` : tuiles partagées, relief et strates lus dans les textures, cercle de visée du godet.
-- `scripts/vue/formes.gd` (`Formes`) : formes et matériaux communs. `*_vue.gd` : un fichier par engin. `scripts/vue/commandes.gd` : commandes tactiles.
+- `scripts/vue/formes.gd` (`Formes`) : formes et matériaux communs. `*_vue.gd` : un fichier par engin. `scripts/vue/commandes.gd` : commandes tactiles et panneau de l'usine.
 - `scripts/main.gd` : assemblage, caméra, décor. La simulation tourne dans un autre fil (`_simuler`) : appeler `_finir()` avant de lire ou modifier `sol` / `chantier`.
 
 ## Vérifier
-`godot --headless --import --path .` puis `-s res://tools/verif.gd` (attendu « OK » ; les robots mesurent décapage et chargement). Captures : `tools/captures.gd` avec `xvfb-run` (images dans /tmp). Toujours `timeout` et `< /dev/null`.
+`godot --headless --import --path .` puis `-s res://tools/verif.gd` (attendu « OK » ; les robots mesurent décapage, chargement et lavage). Captures : `tools/captures.gd` avec `xvfb-run` (images dans /tmp). Toujours `timeout` et `< /dev/null`.
 APK : `.github/workflows/apk.yml` à chaque push sur `master`, lien stable dans le README.

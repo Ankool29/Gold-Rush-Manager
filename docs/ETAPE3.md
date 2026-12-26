@@ -1,5 +1,5 @@
 # Étape 3 — Laver
-Statut : À valider (cahier du 26/12/2026)
+Statut : En cours (codée le 26/12/2026, à valider sur le téléphone)
 
 **Objectif** : verser les graviers dans l'usine, en sortir l'or, récolter les premières onces.
 
