@@ -1,28 +1,33 @@
 extends Node3D
-## Assemble la concession, le bulldozer, la caméra et les commandes.
+## Assemble la concession, les engins, la caméra et les commandes.
 
-const NOMS := ["Mousse", "Stérile", "Graviers", "Roche"]
+const COUCHES := ["Mousse", "Stérile", "Graviers", "Roche"]
+const DISTANCES := [16.0, 21.0, 20.0]  ## recul de la caméra par engin (m)
 
 var sol := Sol.new(Donnees.charger("terrain"))
-var engin := Bulldozer.new(sol, Donnees.charger("engins").bulldozer)
+var chantier := Chantier.new(sol)
 var sol_vue := SolVue.new(sol)
-var vue := BulldozerVue.new()
+var bulldozer_vue := BulldozerVue.new()
+var pelle_vue := PelleVue.new()
+var tombereau_vue := TombereauVue.new()
+var suivi := Node3D.new()   ## point que regarde la caméra
 var cam := Camera3D.new()
 var cde := Commandes.new()
+var _cap_vise := 0.0
 var _cap_cam := 0.0
 var _tourne := 0.5       ## décalage choisi au doigt
 var _plonge := 0.62
-var _dist := 16.0
+var _dist: float = DISTANCES[0]
 var _sol_cam := 0.0      ## hauteur du sol sous la caméra
 var _tache := -1         ## calcul de la terre en cours dans un autre fil
 
 
 func _ready() -> void:
 	_decor()
-	add_child(sol_vue)
-	add_child(vue)
-	vue.montrer(engin)
-	vue.reset_physics_interpolation()
+	for n: Node in [sol_vue, bulldozer_vue, pelle_vue, tombereau_vue, suivi]:
+		add_child(n)
+	_montrer()
+	reset_physics_interpolation()
 	cam.keep_aspect = Camera3D.KEEP_WIDTH
 	cam.fov = 48
 	cam.far = 260
@@ -30,40 +35,59 @@ func _ready() -> void:
 	add_child(cam)
 	var couche := CanvasLayer.new()
 	add_child(couche)
-	cde.lame_haut = engin.p.lame_haut_m
-	cde.lame_bas = engin.p.lame_bas_m
-	cde.charge_max = engin.p.charge_pleine_m3
+	var b := chantier.bulldozer.p
+	var q := chantier.pelle.p
+	cde.bornes = [Vector2(b.lame_bas_m, b.lame_haut_m), Vector2(q.godet_bas_m, q.godet_haut_m), Vector2.ZERO]
 	couche.add_child(cde)
 	cde.batee.connect(_batee)
+	cde.changer.connect(func() -> void: conduire((chantier.actif + 1) % 3))
+	cde.action.connect(_action)
 	cde.camera.connect(func(d: Vector2) -> void:
 		_tourne -= d.x * 0.006
 		_plonge = clampf(_plonge + d.y * 0.004, 0.2, 1.4))
 	cde.zoom.connect(func(k: float) -> void: _dist = clampf(_dist * k, 8.0, 45.0))
 	cde.refaire.connect(func() -> void:
 		_finir()
-		sol.refaire()
-		engin.replacer()
-		cde.lame = 0.5
-		cde.couche = ""
+		chantier.refaire()
+		cde.leviers = [0.5, 2.0, 0.0]
+		cde.titre = ""
 		rafraichir()
-		vue.reset_physics_interpolation())
+		reset_physics_interpolation())
+
+
+## Prend les commandes d'un engin.
+func conduire(i: int) -> void:
+	_finir()
+	chantier.actif = i
+	chantier.rouler = false
+	cde.choisir(i)
+	_dist = DISTANCES[i]
+
+
+func _action() -> void:
+	_finir()
+	if chantier.actif == Chantier.PELLE:
+		chantier.pelle.vide = chantier.pelle.godet.vol > 0.0
+	else:
+		chantier.tombereau.leve = not chantier.tombereau.leve
 
 
 ## La terre est calculée dans un autre fil pendant que l'image se dessine ; on lit le résultat au pas suivant.
-## Hors de _simuler, ne toucher à `sol` et `engin` qu'après _finir().
+## Hors de _simuler, ne toucher à `sol` et `chantier` qu'après _finir().
 func _physics_process(dt: float) -> void:
 	_finir()
-	cde.charge = lerpf(cde.charge, sol.charge, 0.2)
-	cde.part = sol.charge_gravier
-	if sol.effort > 0.0:
-		cde.couche = NOMS[sol.touche]
-	vue.montrer(engin)
+	_montrer()
+	_etat()
 	_sol_cam = sol.hauteur(Vector2(cam.position.x, cam.position.z))
-	_tache = WorkerThreadPool.add_task(_simuler.bind(dt, cde.gaz, cde.tour, cde.lame), true)
+	chantier.gaz = cde.gaz
+	chantier.tour = cde.tour
+	chantier.levier = cde.leviers[chantier.actif]
+	chantier.rouler = cde.rouler
+	_tache = WorkerThreadPool.add_task(_simuler.bind(dt), true)
 
 
-func _simuler(dt: float, gaz: float, tour: float, lame: float) -> void:
-	engin.avancer(dt, gaz, tour, lame)
+func _simuler(dt: float) -> void:
+	chantier.avancer(dt)
 	sol_vue.preparer()
 
 
@@ -79,21 +103,65 @@ func rafraichir() -> void:
 	_finir()
 	sol_vue.preparer(true)
 	sol_vue.recuperer()
-	vue.montrer(engin)
+	_montrer()
+	_etat()
 
 
-func _exit_tree() -> void:
-	_finir()
+func _montrer() -> void:
+	bulldozer_vue.montrer(chantier.bulldozer)
+	pelle_vue.montrer(chantier.pelle)
+	tombereau_vue.montrer(chantier.tombereau)
+	var e := chantier.engins[chantier.actif]
+	var ou := e.pos
+	_cap_vise = e.cap
+	if chantier.actif == Chantier.PELLE:
+		_cap_vise = chantier.pelle.cap_cabine()
+		ou = ou.lerp(chantier.pelle.pointe(), 0.45)
+	elif chantier.actif == Chantier.TOMBEREAU:
+		ou = ou.lerp(chantier.tombereau.centre_benne(), 0.5)
+	sol_vue.mat.set_shader_parameter("vise", chantier.pelle.pointe() if chantier.actif == Chantier.PELLE else Vector2(1000, 1000))
+	suivi.position = Vector3(ou.x, e.y + 0.8, ou.y)
+
+
+## Ce que l'écran dit de l'engin conduit.
+func _etat() -> void:
+	match chantier.actif:
+		Chantier.BULLDOZER:
+			cde.charge = lerpf(cde.charge, sol.charge, 0.2)
+			cde.charge_max = chantier.bulldozer.p.charge_pleine_m3
+			cde.part = sol.charge_gravier
+			if sol.effort > 0.0:
+				cde.titre = COUCHES[sol.touche]
+		Chantier.PELLE:
+			var g := chantier.pelle.godet
+			cde.charge = g.vol
+			cde.charge_max = chantier.pelle.p.godet_m3
+			cde.part = g.part
+			if chantier.tombereau.dessous(chantier.pelle.pointe()):
+				cde.titre = "Prêt à vider"
+			else:
+				cde.titre = "Godet plein" if g.vol > cde.charge_max * 0.97 else COUCHES[sol.couche(sol.indice(chantier.pelle.pointe()))]
+		Chantier.TOMBEREAU:
+			var t := chantier.tombereau
+			cde.charge = t.benne.vol
+			cde.charge_max = t.p.benne_m3
+			cde.part = t.benne.part
+			cde.benne_levee = t.leve
+			cde.titre = "Pente trop raide" if t.bloque else ("Benne pleine" if t.benne.vol > cde.charge_max * 0.97 else "")
 
 
 func _process(dt: float) -> void:
 	sol_vue.mettre_a_jour()
-	_cap_cam = lerp_angle(_cap_cam, engin.cap, 1.0 - exp(-2.5 * dt))
+	_cap_cam = lerp_angle(_cap_cam, _cap_vise, 1.0 - exp(-2.5 * dt))
 	var a := _cap_cam + _tourne
-	var cible := vue.get_global_transform_interpolated().origin + Vector3(0, 0.6, 0)
+	var cible := suivi.get_global_transform_interpolated().origin
 	var ou := cible + Vector3(sin(a) * cos(_plonge), sin(_plonge), cos(a) * cos(_plonge)) * _dist
 	ou.y = maxf(ou.y, _sol_cam + 0.6)
 	cam.look_at_from_position(ou, cible)
+
+
+func _exit_tree() -> void:
+	_finir()
 
 
 func _decor() -> void:
@@ -131,7 +199,7 @@ func _decor() -> void:
 	cone.height = 6.0
 	cone.radial_segments = 7
 	cone.rings = 0
-	cone.material = BulldozerVue._mat(Color(0.13, 0.25, 0.13), 1.0)
+	cone.material = Formes.mat(Color(0.13, 0.25, 0.13), 1.0)
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.mesh = cone
@@ -147,11 +215,10 @@ func _decor() -> void:
 	add_child(foret)
 
 
-## Teste la terre juste devant la lame.
 func _batee() -> void:
 	_finir()
-	var r := sol.batee(engin.pos + engin.avant() * (Bulldozer.LAME_AV + 0.8))
-	var quoi: String = NOMS[r.couche]
+	var r := chantier.batee()
+	var quoi: String = COUCHES[r.couche]
 	if r.meuble:
-		quoi = "Terre poussée, %d %% graviers" % roundi(r.gravier * 100.0)
+		quoi = "%s, %d %% graviers" % [r.ou, roundi(r.gravier * 100.0)]
 	cde.afficher_batee(quoi, r["or"])

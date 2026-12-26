@@ -1,27 +1,33 @@
 class_name Commandes
 extends Control
-## Manche (conduite), levier de lame, batée, bouton « remettre le terrain », caméra au doigt.
+## Commandes au doigt, à la même place pour tous les engins : manche à gauche, levier ou action à droite.
 
 signal refaire
 signal batee
+signal changer        ## engin suivant
+signal action         ## pelle : vider ; tombereau : benne
 signal camera(glisse: Vector2)
 signal zoom(rapport: float)
 
 const R := 88.0
+const NOMS := ["Bulldozer", "Pelle", "Tombereau"]
+const LEVIERS := ["Lame", "Godet", ""]
 
+var engin := 0
 var gaz := 0.0
 var tour := 0.0
-var lame := 0.5
-var lame_haut := 1.2
-var lame_bas := -0.4
+var leviers := [0.5, 2.0, 0.0]             ## position du levier de chaque engin (m)
+var bornes := [Vector2(-0.4, 1.2), Vector2(-6, 5), Vector2.ZERO]
+var rouler := false                        ## pelle : le manche conduit les chenilles
 var charge := 0.0
-var charge_max := 17.0
-var part := 0.0       ## part de graviers dans la charge
-var couche := ""
+var charge_max := 18.0
+var part := 0.0                            ## part de graviers dans la charge
+var titre := ""                            ## couche raclée ou état de l'engin
+var benne_levee := false
 var message := ""
-var message_or := 0.0 ## teneur du dernier essai (g/m³)
+var message_or := 0.0                      ## teneur du dernier essai (g/m³)
 var _reste := 0.0
-var _doigts := {}   ## index -> "manche" | "lame" | "camera"
+var _doigts := {}                          ## index -> "manche" | "levier" | "camera"
 var _places := {}
 var _manche := Vector2.ZERO
 var _confirme := 0.0
@@ -45,8 +51,14 @@ func afficher_batee(texte: String, teneur: float) -> void:
 	_reste = 5.0
 
 
-func _place_batee() -> Vector2:
-	return Vector2(size.x - 80, size.y - 470)
+## Remet manche et doigts à zéro en changeant d'engin.
+func choisir(i: int) -> void:
+	engin = i
+	rouler = false
+	titre = ""
+	_doigts.clear()
+	_places.clear()
+	_bouger_manche(_centre())
 
 
 func _centre() -> Vector2:
@@ -57,8 +69,46 @@ func _rail() -> Rect2:
 	return Rect2(size.x - 92, size.y - 390, 24, 260)
 
 
-func _bouton() -> Vector2:
+func _place_batee() -> Vector2:
+	return Vector2(size.x - 80, size.y - 470)
+
+
+func _place_refaire() -> Vector2:
 	return Vector2(size.x - 50, 100)
+
+
+func _place_engin() -> Vector2:
+	return Vector2(size.x - 122, 100)
+
+
+func _place_action() -> Vector2:
+	return Vector2(size.x - 80, size.y - 260) if engin == Chantier.TOMBEREAU else Vector2(size.x - 178, size.y - 300)
+
+
+func _place_rouler() -> Vector2:
+	return Vector2(size.x - 178, size.y - 410)
+
+
+## Boutons visibles pour l'engin conduit : [place, action].
+func _boutons() -> Array:
+	var b := [[_place_refaire(), _toucher_refaire], [_place_engin(), changer.emit], [_place_batee(), batee.emit]]
+	if engin != Chantier.BULLDOZER:
+		b.append([_place_action(), action.emit])
+	if engin == Chantier.PELLE:
+		b.append([_place_rouler(), _toucher_rouler])
+	return b
+
+
+func _toucher_refaire() -> void:
+	if _confirme > 0.0:
+		_confirme = 0.0
+		refaire.emit()
+	else:
+		_confirme = 3.0
+
+
+func _toucher_rouler() -> void:
+	rouler = not rouler
 
 
 func _input(ev: InputEvent) -> void:
@@ -70,31 +120,25 @@ func _input(ev: InputEvent) -> void:
 			_places.erase(ev.index)
 			return
 		var p: Vector2 = ev.position
-		if p.distance_to(_bouton()) < 44.0:
-			if _confirme > 0.0:
-				_confirme = 0.0
-				refaire.emit()
-			else:
-				_confirme = 3.0
-			return
-		if p.distance_to(_place_batee()) < 42.0:
-			batee.emit()
-			return
+		for b: Array in _boutons():
+			if p.distance_to(b[0]) < 38.0:
+				b[1].call()
+				return
 		_places[ev.index] = p
 		if p.distance_to(_centre()) < R * 1.6:
 			_doigts[ev.index] = "manche"
 			_bouger_manche(p)
-		elif _rail().grow_individual(60, 40, 70, 40).has_point(p):
-			_doigts[ev.index] = "lame"
-			_bouger_lame(p)
+		elif engin != Chantier.TOMBEREAU and _rail().grow_individual(40, 40, 70, 40).has_point(p):
+			_doigts[ev.index] = "levier"
+			_bouger_levier(p)
 		else:
 			_doigts[ev.index] = "camera"
 	elif ev is InputEventScreenDrag and _doigts.has(ev.index):
 		match _doigts[ev.index]:
 			"manche":
 				_bouger_manche(ev.position)
-			"lame":
-				_bouger_lame(ev.position)
+			"levier":
+				_bouger_levier(ev.position)
 			"camera":
 				var autres := _doigts.keys().filter(
 						func(i: int) -> bool: return i != ev.index and _doigts[i] == "camera")
@@ -116,73 +160,157 @@ func _zone_morte(a: float) -> float:
 	return signf(a) * clampf((absf(a) - 0.18) / 0.75, 0.0, 1.0)
 
 
-func _bouger_lame(p: Vector2) -> void:
+func _bouger_levier(p: Vector2) -> void:
 	var r := _rail()
-	lame = lerpf(lame_haut, lame_bas, clampf((p.y - r.position.y) / r.size.y, 0.0, 1.0))
-	if absf(lame) < 0.05:
-		lame = 0.0  # cran au niveau du sol
+	var b: Vector2 = bornes[engin]
+	var l := lerpf(b.y, b.x, clampf((p.y - r.position.y) / r.size.y, 0.0, 1.0))
+	leviers[engin] = 0.0 if absf(l) < (b.y - b.x) * 0.03 else l  # cran au niveau du sol
 
 
 func _draw() -> void:
-	var blanc := Color(1, 1, 1, 0.85)
-	var fond := Color(0, 0, 0, 0.32)
-	# Manche
+	_dessiner_manche()
+	if engin != Chantier.TOMBEREAU:
+		_dessiner_levier()
+	_dessiner_charge()
+	_dessiner_boutons()
+	if _reste > 0.0:
+		var c := Vector2(size.x / 2, 190)
+		draw_rect(Rect2(c.x - 200, c.y - 34, 400, 84), Color(0, 0, 0, 0.45))
+		_texte(message, c)
+		_texte("%s g/m³" % ("%.2f" % message_or).replace(".", ","), c + Vector2(0, 34), 24,
+				Color(0.8, 0.8, 0.8).lerp(Color(1.0, 0.82, 0.2), clampf(message_or, 0.0, 1.0)))
+	_texte("%d ips" % Engine.get_frames_per_second(), Vector2(56, 107), 20)
+
+
+const FOND := Color(0, 0, 0, 0.32)
+const BLANC := Color(1, 1, 1, 0.85)
+const JAUNE := Color(0.93, 0.62, 0.07)
+
+
+func _dessiner_manche() -> void:
 	var c := _centre()
-	draw_circle(c, R, fond)
+	draw_circle(c, R, FOND)
 	draw_arc(c, R, 0, TAU, 48, Color(1, 1, 1, 0.35), 2.0, true)
 	for a in 4:
 		var d := Vector2.UP.rotated(a * PI / 2)
 		var n := Vector2(-d.y, d.x)
 		draw_colored_polygon([c + d * 78, c + d * 64 + n * 9, c + d * 64 - n * 9], Color(1, 1, 1, 0.55))
 	draw_circle(c + _manche * R * 0.6, 34, Color(1, 1, 1, 0.75))
-	_texte("Conduire", c + Vector2(0, R + 30))
-	# Levier de lame
+	_texte("Bras" if engin == Chantier.PELLE and not rouler else "Conduire", c + Vector2(0, R + 30))
+
+
+func _dessiner_levier() -> void:
 	var r := _rail()
-	draw_rect(r, fond)
-	var sol_y := remap(0.0, lame_haut, lame_bas, r.position.y, r.end.y)
+	var b: Vector2 = bornes[engin]
+	var gris := engin == Chantier.PELLE and rouler
+	draw_rect(r, FOND)
+	var sol_y := remap(0.0, b.y, b.x, r.position.y, r.end.y)
 	draw_rect(Rect2(r.position.x, sol_y, r.size.x, r.end.y - sol_y), Color(0.55, 0.33, 0.16, 0.8))
-	draw_line(Vector2(r.position.x - 12, sol_y), Vector2(r.end.x + 12, sol_y), blanc, 2.0)
+	draw_line(Vector2(r.position.x - 12, sol_y), Vector2(r.end.x + 12, sol_y), BLANC, 2.0)
 	_texte("sol", Vector2(r.end.x + 32, sol_y + 6), 18)
-	var y := remap(lame, lame_haut, lame_bas, r.position.y, r.end.y)
-	var o := Vector2(r.get_center().x, y)
-	draw_circle(o, 30, Color(0.93, 0.62, 0.07))
-	draw_arc(o + Vector2(12, -2), 17, PI * 0.72, PI * 1.28, 10, Color.BLACK, 5.0, true)
-	draw_line(o + Vector2(0, -2), o + Vector2(15, -2), Color.BLACK, 4.0)
-	_texte("Lame", Vector2(o.x, r.end.y + 56))
-	# Lame : couche raclée, volume poussé et mélange (brun : stérile, doré : graviers)
-	var m := Vector2(size.x / 2 + 12, size.y - 190)
-	if couche != "":
-		_texte(couche, m)
-	_texte("%.0f m³" % charge, m + Vector2(0, 30), 20)
+	var o := Vector2(r.get_center().x, remap(leviers[engin], b.y, b.x, r.position.y, r.end.y))
+	draw_circle(o, 30, Color(0.5, 0.5, 0.5) if gris else JAUNE)
+	if engin == Chantier.BULLDOZER:
+		draw_arc(o + Vector2(12, -2), 17, PI * 0.72, PI * 1.28, 10, Color.BLACK, 5.0, true)
+		draw_line(o + Vector2(0, -2), o + Vector2(15, -2), Color.BLACK, 4.0)
+	else:
+		_godet(o, 1.0, Color.BLACK)
+	_texte(LEVIERS[engin], Vector2(o.x, r.end.y + 56))
+
+
+## Couche ou état, volume et mélange (brun : stérile, doré : graviers).
+func _dessiner_charge() -> void:
+	var m := Vector2(size.x / 2 - (30 if engin == Chantier.PELLE else -12), size.y - 190)
+	if titre != "":
+		_texte(titre, m)
+	_texte(("%.0f m³" if engin != Chantier.PELLE else "%.1f m³") % charge, m + Vector2(0, 30), 20)
 	var l := 150.0 * clampf(charge / charge_max, 0.0, 1.0)
-	draw_rect(Rect2(m.x - 75, m.y + 42, 150, 10), fond)
+	draw_rect(Rect2(m.x - 75, m.y + 42, 150, 10), FOND)
 	draw_rect(Rect2(m.x - 75, m.y + 42, l, 10), Color(0.42, 0.26, 0.15))
 	draw_rect(Rect2(m.x - 75, m.y + 42, l * part, 10), Color(0.93, 0.74, 0.35))
+
+
+func _dessiner_boutons() -> void:
 	# Batée
-	var ba := _place_batee()
-	draw_circle(ba, 27, fond)
-	draw_set_transform(ba, 0.0, Vector2(1.0, 0.5))
+	var b := _place_batee()
+	draw_circle(b, 27, FOND)
+	draw_set_transform(b, 0.0, Vector2(1.0, 0.5))
 	draw_circle(Vector2.ZERO, 19, Color(0.62, 0.64, 0.66))
 	draw_circle(Vector2(0, 2), 14, Color(0.25, 0.22, 0.2))
 	draw_set_transform(Vector2.ZERO)
 	for q: Vector2 in [Vector2(-5, 1), Vector2(2, 4), Vector2(6, -1)]:
-		draw_circle(ba + q, 2.4, Color(1.0, 0.82, 0.2))
-	_texte("Batée", ba + Vector2(0, 46), 18)
-	if _reste > 0.0:
-		var c0 := Vector2(size.x / 2, 190)
-		draw_rect(Rect2(c0.x - 200, c0.y - 34, 400, 84), Color(0, 0, 0, 0.45))
-		_texte(message, c0)
-		_texte("%s g/m³" % ("%.2f" % message_or).replace(".", ","), c0 + Vector2(0, 34), 24,
-				Color(0.8, 0.8, 0.8).lerp(Color(1.0, 0.82, 0.2), clampf(message_or, 0.0, 1.0)))
+		draw_circle(b + q, 2.4, Color(1.0, 0.82, 0.2))
+	_texte("Batée", b + Vector2(0, 46), 18)
 	# Remettre le terrain
-	var b := _bouton()
-	draw_circle(b, 27, Color(0.75, 0.2, 0.15, 0.8) if _confirme > 0.0 else fond)
-	draw_arc(b, 13, -PI * 0.35, PI * 1.35, 24, blanc, 3.0, true)
+	b = _place_refaire()
+	draw_circle(b, 27, Color(0.75, 0.2, 0.15, 0.8) if _confirme > 0.0 else FOND)
+	draw_arc(b, 13, -PI * 0.35, PI * 1.35, 24, BLANC, 3.0, true)
 	var t := b + Vector2.from_angle(-PI * 0.35) * 13
-	draw_colored_polygon([t + Vector2(-9, -4), t + Vector2(4, -8), t + Vector2(3, 6)], blanc)
+	draw_colored_polygon([t + Vector2(-9, -4), t + Vector2(4, -8), t + Vector2(3, 6)], BLANC)
 	if _confirme > 0.0:
-		_texte("Encore : terrain à neuf", b + Vector2(-140, 7))
-	_texte("%d ips" % Engine.get_frames_per_second(), Vector2(56, 107), 20)
+		_texte("Encore : terrain à neuf", Vector2(size.x - 140, 178))
+	# Changer d'engin : silhouette de l'engin conduit et deux flèches
+	b = _place_engin()
+	draw_circle(b, 27, FOND)
+	_silhouette(b + Vector2(0, -3))
+	for s: float in [-1.0, 1.0]:
+		var f := b + Vector2(s * 9, 16)
+		draw_colored_polygon([f + Vector2(s * 7, 0), f + Vector2(-s * 2, -5), f + Vector2(-s * 2, 5)], BLANC)
+	if _confirme <= 0.0:
+		_texte(NOMS[engin], b + Vector2(0, 48), 18)
+	# Action de l'engin
+	if engin == Chantier.BULLDOZER:
+		return
+	b = _place_action()
+	if engin == Chantier.PELLE:
+		draw_circle(b, 30, JAUNE if charge > 0.05 else FOND)
+		var c := Color.BLACK if charge > 0.05 else BLANC
+		draw_set_transform(b + Vector2(0, -8), 0.9)
+		_godet(Vector2.ZERO, 0.8, c)
+		draw_set_transform(Vector2.ZERO)
+		_fleche_bas(b + Vector2(0, 16), c)
+		_texte("Vider", b + Vector2(0, 52), 18)
+		b = _place_rouler()
+		draw_circle(b, 27, JAUNE if rouler else FOND)
+		var k := Color.BLACK if rouler else BLANC
+		draw_arc(b + Vector2(-9, 0), 8, PI * 0.5, PI * 1.5, 12, k, 3.0, true)
+		draw_arc(b + Vector2(9, 0), 8, -PI * 0.5, PI * 0.5, 12, k, 3.0, true)
+		draw_line(b + Vector2(-9, -8), b + Vector2(9, -8), k, 3.0)
+		draw_line(b + Vector2(-9, 8), b + Vector2(9, 8), k, 3.0)
+		for x: float in [-9.0, 0.0, 9.0]:
+			draw_circle(b + Vector2(x, 0), 3, k)
+		_texte("Rouler", b + Vector2(0, 46), 18)
+	else:
+		draw_circle(b, 34, JAUNE if benne_levee else FOND)
+		var c := Color.BLACK if benne_levee else BLANC
+		draw_line(b + Vector2(-18, 14), b + Vector2(18, 14), c, 3.0)
+		draw_colored_polygon([b + Vector2(16, 10), b + Vector2(-12, -14), b + Vector2(-18, -4), b + Vector2(4, 12)], c)
+		_texte("Baisser" if benne_levee else "Benne", b + Vector2(0, 58))
+
+
+func _godet(o: Vector2, e: float, c: Color) -> void:
+	draw_colored_polygon([o + Vector2(-13, -10) * e, o + Vector2(13, -10) * e, o + Vector2(9, 8) * e, o + Vector2(-4, 12) * e, o + Vector2(-13, 4) * e], c)
+
+
+func _fleche_bas(o: Vector2, c: Color) -> void:
+	draw_colored_polygon([o + Vector2(-7, -5), o + Vector2(7, -5), o + Vector2(0, 5)], c)
+
+
+func _silhouette(o: Vector2) -> void:
+	match engin:
+		Chantier.BULLDOZER:
+			draw_rect(Rect2(o.x - 13, o.y + 1, 20, 7), JAUNE)
+			draw_rect(Rect2(o.x - 11, o.y - 9, 9, 10), JAUNE)
+			draw_line(o + Vector2(13, -5), o + Vector2(13, 9), JAUNE, 4.0)
+		Chantier.PELLE:
+			draw_rect(Rect2(o.x - 14, o.y + 3, 17, 6), JAUNE)
+			draw_rect(Rect2(o.x - 12, o.y - 7, 11, 10), JAUNE)
+			draw_polyline([o + Vector2(-2, -2), o + Vector2(6, -13), o + Vector2(14, -4), o + Vector2(10, 6)], JAUNE, 3.0)
+		Chantier.TOMBEREAU:
+			draw_colored_polygon([o + Vector2(-16, -8), o + Vector2(4, -8), o + Vector2(2, 2), o + Vector2(-14, 2)], JAUNE)
+			draw_rect(Rect2(o.x + 6, o.y - 6, 9, 9), JAUNE)
+			for x: float in [-11.0, -2.0, 10.0]:
+				draw_circle(o + Vector2(x, 6), 4, JAUNE)
 
 
 func _texte(s: String, p: Vector2, t := 22, c := Color.WHITE) -> void:

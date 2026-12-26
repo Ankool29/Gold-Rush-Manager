@@ -14,12 +14,15 @@ Ancienne version isométrique : branche `isometrique` (réserve d'idées, ne pas
 
 ## Plan du code
 - `scripts/sim/sol.gd` (`Sol`) : grille 401 × 401 au pas de 25 cm. Limites fixes des couches (`z_*`), dessus du sol en place (`place`), surface (`h`), composition du meuble (`part`, `or_m`). Tout transfert passe par `_prendre` / `_poser`. `lame` (terre versée par `_ou_verser`, débordement sur les côtés), `ebouler` (blocs réveillés), `batee`, `bilan`.
-- `scripts/sim/bulldozer.gd` (`Bulldozer`) : conduite, assiette, `course` et `coupe` de la lame.
+- `scripts/sim/engin.gd` (`Engin`) : base commune (position, `assiette` sur le terrain, `cercles` occupés, `etat` / `restaurer`).
+- `scripts/sim/bulldozer.gd` : lame (`course`, `coupe`). `scripts/sim/pelle.gd` : on commande la pointe du godet ; `_plancher` = hauteur minimale permise, `_atteint` = portée du bras. `scripts/sim/tombereau.gd` : articulé (`cap`, `cap2`), pentes refusées, benne.
+- `scripts/sim/charge.gd` (`Charge`) : terre transportée, composition gardée. Avec le sol : `Sol.creuser` / `Sol.verser`.
+- `scripts/sim/chantier.gd` (`Chantier`) : les trois engins, celui qui est conduit, les ordres, les chocs, la batée.
 - `scripts/sim/donnees.gd` : lecture des JSON.
-- `scripts/vue/sol_vue.gd` + `shaders/sol.gdshader` : tuiles partagées, relief et strates lus dans les textures.
-- `scripts/vue/bulldozer_vue.gd`, `scripts/vue/commandes.gd` : engin dessiné, commandes tactiles.
-- `scripts/main.gd` : assemblage, caméra, décor. La simulation tourne dans un autre fil (`_simuler`) : appeler `_finir()` avant de lire ou modifier `sol` / `engin`.
+- `scripts/vue/sol_vue.gd` + `shaders/sol.gdshader` : tuiles partagées, relief et strates lus dans les textures, cercle de visée du godet.
+- `scripts/vue/formes.gd` (`Formes`) : formes et matériaux communs. `*_vue.gd` : un fichier par engin. `scripts/vue/commandes.gd` : commandes tactiles.
+- `scripts/main.gd` : assemblage, caméra, décor. La simulation tourne dans un autre fil (`_simuler`) : appeler `_finir()` avant de lire ou modifier `sol` / `chantier`.
 
 ## Vérifier
-`godot --headless --import --path .` puis `-s res://tools/verif.gd` (attendu « OK » ; le robot mesure le temps de décapage). Captures : `tools/captures.gd` avec `xvfb-run` (images dans /tmp). Toujours `timeout` et `< /dev/null`.
+`godot --headless --import --path .` puis `-s res://tools/verif.gd` (attendu « OK » ; les robots mesurent décapage et chargement). Captures : `tools/captures.gd` avec `xvfb-run` (images dans /tmp). Toujours `timeout` et `< /dev/null`.
 APK : `.github/workflows/apk.yml` à chaque push sur `master`, lien stable dans le README.

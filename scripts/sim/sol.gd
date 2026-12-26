@@ -172,6 +172,51 @@ func reveiller(i: int) -> void:
 	eveil[mini(i / N / BLOC, NB - 1) * NB + mini(i % N / BLOC, NB - 1)] = 6
 
 
+## Godet : prend dans un rectangle ce qui dépasse de la hauteur y, tant qu'il reste de la place.
+func creuser(centre: Vector2, dir: Vector2, demi_l: float, demi_a: float, bas: float, dans: Charge, capacite: float) -> void:
+	for i in _cases(centre, dir, demi_l, demi_a):
+		var q := minf(h[i] - bas, (capacite - dans.vol) / (C * C))
+		if q <= 0.001:
+			continue
+		_prendre(i, q)
+		dans.ajouter(_vol * C * C, _part, _or)
+		reveiller(i)
+		change = true
+
+
+## Verse un volume (m³) dans un rectangle, toujours au plus creux.
+func verser(centre: Vector2, dir: Vector2, demi_l: float, demi_a: float, volume: float, p: float, o: float) -> void:
+	var cases := _cases(centre, dir, demi_l, demi_a)
+	var reste := volume / (C * C)
+	while reste > 0.0:
+		var b := cases[0]
+		for i in cases:
+			if h[i] < h[b]:
+				b = i
+		_vol = minf(reste, 0.12)
+		_part = p
+		_or = o
+		reste -= _vol
+		_poser(b)
+		reveiller(b)
+	change = true
+
+
+## Points de la grille dans un rectangle orienté.
+func _cases(centre: Vector2, dir: Vector2, demi_l: float, demi_a: float) -> PackedInt32Array:
+	var cote := Vector2(-dir.y, dir.x)
+	var r := demi_l + demi_a
+	var o := PackedInt32Array()
+	for z in range(clampi(int((centre.y - r + DEMI) / C), 4, N - 5), clampi(int((centre.y + r + DEMI) / C) + 1, 4, N - 5) + 1):
+		for x in range(clampi(int((centre.x - r + DEMI) / C), 4, N - 5), clampi(int((centre.x + r + DEMI) / C) + 1, 4, N - 5) + 1):
+			var e := Vector2(x * C - DEMI, z * C - DEMI) - centre
+			if absf(e.dot(cote)) <= demi_l and absf(e.dot(dir)) <= demi_a:
+				o.append(z * N + x)
+	if o.is_empty():
+		o.append(indice(centre))
+	return o
+
+
 ## Racle au-dessus de `coupe` et pousse la terre du côté où va la lame (`sens` : 1, -1, ou 0 à l'arrêt).
 func lame(centre: Vector2, dir: Vector2, demi_l: float, coupe: float, sens: float) -> void:
 	var cote := Vector2(-dir.y, dir.x)

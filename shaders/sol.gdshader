@@ -9,6 +9,7 @@ uniform highp sampler2D lim_gravier : filter_nearest;
 uniform highp sampler2D lim_sterile : filter_nearest;
 uniform sampler2D grain : repeat_enable, filter_linear_mipmap;
 uniform bool plat = false;
+uniform vec2 vise = vec2(1000.0);  // point sous le godet, pour viser
 
 varying vec3 monde;
 varying vec3 nor;
@@ -70,6 +71,8 @@ void fragment() {
 	vec3 remue = mix(sterile * 1.15, gravier * 0.82, p);
 	float r = smoothstep(0.01, 0.045, meuble.x + (mie - 0.5) * 0.02);
 	c = mix(c, remue, r);
+	float cercle = abs(distance(monde.xz, vise) - 0.8);
+	c = mix(c, vec3(1.0, 0.85, 0.4), 0.75 * (1.0 - smoothstep(0.06, 0.12, cercle)));
 	ALBEDO = c;
 	ROUGHNESS = 0.95;
 	SPECULAR = 0.15;

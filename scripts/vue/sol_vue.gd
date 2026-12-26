@@ -7,6 +7,7 @@ const TUILE := 10.0
 const LOIN := 32.0   ## au-delà, maillage deux fois moins dense
 
 var sol: Sol
+var mat: ShaderMaterial
 var _saute := false
 var _en_cours: Array[Image] = []
 var _pretes: Array[Image] = []
@@ -23,7 +24,7 @@ func _ready() -> void:
 	_tex_h = ImageTexture.create_from_image(_image(sol.h))
 	_tex_place = ImageTexture.create_from_image(_image(sol.place))
 	_tex_part = ImageTexture.create_from_image(_image(sol.part))
-	var mat := ShaderMaterial.new()
+	mat = ShaderMaterial.new()
 	mat.shader = preload("res://shaders/sol.gdshader")
 	mat.set_shader_parameter("hauteurs", _tex_h)
 	mat.set_shader_parameter("en_place", _tex_place)
@@ -46,7 +47,7 @@ func _ready() -> void:
 	# Fond brun sous le terrain : cache les fentes entre maillages dense et léger.
 	var fond := PlaneMesh.new()
 	fond.size = Vector2.ONE * (Sol.DEMI * 2.0 - 1.0)
-	_tuile(fond, BulldozerVue._mat(Color(0.3, 0.27, 0.16), 1.0), Vector3(0, -7.5, 0)).custom_aabb = AABB()
+	_tuile(fond, Formes.mat(Color(0.3, 0.27, 0.16), 1.0), Vector3(0, -7.5, 0)).custom_aabb = AABB()
 	# Toundra autour : quatre bandes, rien sous le terrain creusé.
 	var pre: ShaderMaterial = mat.duplicate()
 	pre.set_shader_parameter("plat", true)

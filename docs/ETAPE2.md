@@ -1,5 +1,5 @@
 # Étape 2 — Creuser et transporter
-Statut : À valider (cahier du 26/12/2026)
+Statut : En cours (codée le 26/12/2026, à valider sur le téléphone ; robot : 5 godets, 32 s)
 
 **Objectif** : creuser les graviers à la pelle, remplir le tombereau, vider la charge où l'on veut.
 

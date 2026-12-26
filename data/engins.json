@@ -7,5 +7,27 @@
 		"lame_bas_m": -0.4,
 		"lame_haut_m": 1.2,
 		"lame_vitesse_m_s": 0.9
+	},
+	"pelle": {
+		"vitesse_m_s": 1.8,
+		"rotation_rad_s": 0.5,
+		"tourelle_rad_s": 0.9,
+		"bras_m_s": 2.8,
+		"godet_m3": 3.6,
+		"morsure_m": 0.6,
+		"godet_bas_m": -6.0,
+		"godet_haut_m": 5.0,
+		"portee_min_m": 3.6,
+		"portee_max_m": 11.0,
+		"vidage_m3_s": 5.0
+	},
+	"tombereau": {
+		"vitesse_m_s": 7.0,
+		"vitesse_charge_m_s": 5.0,
+		"benne_m3": 18.0,
+		"pente_max_vide": 0.45,
+		"pente_max_charge": 0.3,
+		"levage_s": 4.0,
+		"vidage_m3_s": 6.0
 	}
 }

@@ -18,6 +18,7 @@ func _init() -> void:
 	_chantier(sol, e)
 	_pics(sol, e)
 	_tranchee(sol, e)
+	_chargement()
 	print("OK" if fautes == 0 else "ÉCHEC %d" % fautes)
 	quit(fautes)
 
@@ -170,3 +171,119 @@ func _tranchee(sol: Sol, e: Bulldozer) -> void:
 						raide = maxf(raide, sol.h[j] - minf(sol.h[j + 2], minf(sol.h[j - 2], minf(sol.h[j + 2 * Sol.N], sol.h[j - 2 * Sol.N]))))
 	print("tranchée : hauteur max %.2f m, dénivelé max sur 50 cm %.2f m, calcul %.2f ms, pire %.2f ms" % [haut, raide, total / 1000.0 / n, pire / 1000.0])
 	controle(haut < 3.5, "pas de colonne au bord de la tranchée")
+
+
+## Robot pelleteur : creuse, tourne, vide dans le tombereau garé à gauche, puis le tombereau sort et vide.
+func _chargement() -> void:
+	var sol := Sol.new(Donnees.charger("terrain"))
+	var c := Chantier.new(sol)
+	var p := c.pelle
+	var t := c.tombereau
+	var avant := sol.bilan()
+	t.pos = Vector2(-16.5, 5.0)
+	t.reposer(1.0)
+	c.actif = Chantier.PELLE
+	var images := 0
+	var godets := 0
+	var pire := 0
+	var total := 0
+	var phase := 0
+	var attente := 0
+	var vers_benne := t.centre_benne() - p.pos
+	var angle_benne := atan2(-vers_benne.x, -vers_benne.y)
+	while t.benne.vol < 17.5 and images < 60 * 300:
+		var but_t := 0.0
+		c.gaz = 0.0
+		c.tour = 0.0
+		if phase == 0:    # aller au-dessus de la fouille
+			c.levier = 1.5
+			c.gaz = clampf(9.0 - p.portee, -1.0, 1.0)
+			if absf(p.tourelle) < 0.05 and p.portee > 8.8:
+				phase = 1
+		elif phase == 1:  # descendre puis ramener
+			c.levier = -5.0
+			c.gaz = -1.0 if p.creuse or p.haut < sol.hauteur(p.pointe()) - p.y + 0.1 else 0.0
+			attente += 1
+			if p.godet.vol > 3.5 or p.portee < 4.2 or attente > 600:
+				phase = 2
+				attente = 0
+		elif phase == 2:  # lever et tourner vers la benne
+			c.levier = 4.6
+			but_t = angle_benne
+			c.gaz = clampf(vers_benne.length() - p.portee, -1.0, 1.0)
+			if t.dessous(p.pointe(), -0.3) and p.haut > 3.5:
+				p.vide = true
+				godets += 1
+				phase = 3
+		else:
+			c.levier = 4.6
+			but_t = angle_benne
+			if not p.vide:
+				phase = 0
+		if phase != 1 and (phase != 2 or p.haut > 0.5) and (phase != 0 or p.haut > 0.0):
+			c.tour = clampf(-(but_t - p.tourelle) * 2.5, -1.0, 1.0)
+		var u := Time.get_ticks_usec()
+		c.avancer(1.0 / 60)
+		u = Time.get_ticks_usec() - u
+		pire = maxi(pire, u)
+		total += u
+		images += 1
+	print("chargement : %.0f s, %d godets, benne %.1f m³ (%d %% graviers), calcul %.2f ms, pire %.2f ms" % [images / 60.0, godets, t.benne.vol, t.benne.part * 100, total / 1000.0 / images, pire / 1000.0])
+	controle(t.benne.vol > 17.0 and godets <= 6 and images < 60 * 120, "benne pleine en 6 godets et 2 minutes")
+	# Le tombereau part, tourne et vide.
+	c.actif = Chantier.TOMBEREAU
+	for i in 60 * 6:
+		c.gaz = 1.0
+		c.tour = -0.6 if i > 120 else 0.0
+		c.avancer(1.0 / 60)
+	var roule := t.pos.distance_to(Vector2(-16.5, 5.0))
+	t.leve = true
+	for i in 60 * 14:
+		c.gaz = 0.3 if i > 300 else 0.0
+		c.tour = 0.0
+		c.avancer(1.0 / 60)
+	t.leve = false
+	for i in 1500:
+		sol.ebouler()
+	print("tombereau : roule %.0f m, reste %.2f m³ après vidage" % [roule, t.benne.vol])
+	controle(roule > 8.0 and t.benne.vol < 0.01, "tombereau roule et vide")
+	var apres := sol.bilan()
+	apres.x += (t.benne.vol + p.godet.vol) / 1.25
+	apres.y += t.benne.vol * t.benne.or_m + p.godet.vol * p.godet.or_m
+	print("volume %.2f -> %.2f m³ ; or %.2f -> %.2f g" % [avant.x, apres.x, avant.y, apres.y])
+	controle(absf(apres.x - avant.x) < 0.5 and absf(apres.y - avant.y) < 0.002 * avant.y, "conservation avec pelle et tombereau")
+	_pentes()
+	_chocs()
+
+
+## Plein, le tombereau passe une rampe à 25 % et refuse une pente à 60 %.
+func _pentes() -> void:
+	for essai: Array in [[0.25, true], [0.6, false]]:
+		var sol := Sol.new(Donnees.charger("terrain"))
+		for z in Sol.N:
+			for x in Sol.N:
+				var i := z * Sol.N + x
+				sol.h[i] = clampf(-(z * Sol.C - Sol.DEMI) * essai[0], 0.0, 4.0)
+				sol.place[i] = sol.h[i]
+		var t := Tombereau.new(sol, Donnees.charger("engins").tombereau)
+		t.pos = Vector2(0, 6)
+		t.benne.ajouter(18.0, 0.5, 0.0)
+		t.reposer(1.0)
+		for i in 60 * 20:
+			t.avancer(1.0 / 60, 1.0, 0.0)
+		print("rampe à %d %% : arrivé à %.1f m de haut" % [essai[0] * 100, t.y])
+		controle((t.y > 3.5) == essai[1], "rampe à %d %%" % (essai[0] * 100))
+
+
+func _chocs() -> void:
+	var c := Chantier.new(Sol.new(Donnees.charger("terrain")))
+	c.bulldozer.pos = c.pelle.pos + Vector2(0, 12)
+	c.gaz = 1.0
+	for i in 60 * 10:
+		c.avancer(1.0 / 60)
+	var d := c.bulldozer.pos.distance_to(c.pelle.pos)
+	c.gaz = -1.0
+	for i in 60 * 3:
+		c.avancer(1.0 / 60)
+	print("choc : arrêt à %.1f m, repart à %.1f m" % [d, c.bulldozer.pos.distance_to(c.pelle.pos)])
+	controle(d > 4.0 and c.bulldozer.pos.distance_to(c.pelle.pos) > d + 3.0, "les engins ne se traversent pas")
