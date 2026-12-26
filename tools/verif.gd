@@ -1,70 +1,111 @@
-# Vérification sans écran : charge chaque script et signale ceux qui ne compilent pas.
 extends SceneTree
+## Vérification sans écran : scripts, volume et or conservés, or au bon endroit, chantier de 10 × 10 m, durées.
+
+var fautes := 0
+
 
 func _init() -> void:
-	var erreurs := 0
-	for chemin in _scripts("res://scripts"):
-		var s := load(chemin) as Script
-		if s == null or not s.can_instantiate():
-			push_error("Script en erreur : " + chemin)
-			erreurs += 1
-	if erreurs == 0:
-		erreurs += _tester_carte()
-		erreurs += _tester_chantier()
-	print("=== VERIF === ", erreurs, " erreur(s)")
-	quit(1 if erreurs > 0 else 0)
-
-func _scripts(dossier: String) -> Array[String]:
-	var liste: Array[String] = []
-	for f in DirAccess.get_files_at(dossier):
-		if f.ends_with(".gd"):
-			liste.append(dossier.path_join(f))
-	for d in DirAccess.get_directories_at(dossier):
-		liste.append_array(_scripts(dossier.path_join(d)))
-	return liste
+	for d: String in ["scripts", "scripts/sim", "scripts/vue", "shaders"]:
+		for f in DirAccess.get_files_at("res://" + d):
+			if f.ends_with(".gd") or f.ends_with(".gdshader"):
+				var r := load("res://%s/%s" % [d, f])
+				controle(r != null and not (r is GDScript and not r.can_instantiate()), "chargement " + f)
+	var t0 := Time.get_ticks_msec()
+	var sol := Sol.new(Donnees.charger("terrain"))
+	print("génération : %d ms" % (Time.get_ticks_msec() - t0))
+	var e := Bulldozer.new(sol, Donnees.charger("engins").bulldozer)
+	_or(sol)
+	_chantier(sol, e)
+	print("OK" if fautes == 0 else "ÉCHEC %d" % fautes)
+	quit(fautes)
 
 
-# Même graine = même carte ; temps de génération ; teneur moyenne visible.
-func _tester_carte() -> int:
-	var p: Dictionary = load("res://scripts/sim/donnees.gd").charger("terrain")
-	var Ct: Script = load("res://scripts/sim/carte.gd")
-	var t := Time.get_ticks_msec()
-	var a = Ct.new(42, p)
-	print("Génération : ", Time.get_ticks_msec() - t, " ms, niveau max ", a.niveau_max)
-	var b = Ct.new(42, p)
-	if a.niveaux != b.niveaux or a.teneur != b.teneur:
-		push_error("Même graine, cartes différentes")
-		return 1
-	var c = Ct.new(7, p)
-	if a.niveaux == c.niveaux:
-		push_error("Graines différentes, cartes identiques")
-		return 1
-	var riches := 0
-	for v in a.teneur:
-		if v > 0.8:
-			riches += 1
-	print("Cases riches (> 0,8 g/m³) : ", riches, " sur ", a.teneur.size())
-	return 0
+func controle(ok: bool, quoi: String) -> void:
+	if not ok:
+		print("ÉCHEC : ", quoi)
+		fautes += 1
 
 
-# Chantier sans intervention ; un tas plus loin = moins de volume creusé dans le même temps.
-func _tester_chantier() -> int:
-	var t: Dictionary = load("res://scripts/sim/donnees.gd").charger("terrain")
-	var e: Dictionary = load("res://scripts/sim/donnees.gd").charger("engins")
-	var Mo: Script = load("res://scripts/sim/monde.gd")
-	var volumes := []
-	for distance in [6, 80]:
-		var debut := Time.get_ticks_msec()
-		var m = Mo.new(42, t, e)
-		var p: Vector2i = m.pelle
-		m.definir_zone(p + Vector2i(-6, 8), p + Vector2i(-2, 12))
-		m.definir_tas(p + Vector2i(-6 - distance, 10))
-		for i in 600:
-			m.avancer()
-		print("Tas à %d cases : %d m³ en 10 h, %d voyages, init+sim %d ms, état %d" % [
-			distance, m.volume_creuse, m.tombereau.voyages, Time.get_ticks_msec() - debut, m.tombereau.etat])
-		volumes.append(m.volume_creuse)
-	if volumes[0] <= 0.0 or volumes[1] >= volumes[0]:
-		push_error("Chantier : volumes incohérents")
-		return 1
-	return 0
+func _or(sol: Sol) -> void:
+	var lit := 0
+	var hors := 0
+	var ligne := 200 * Sol.N
+	for x in range(20, Sol.N - 20):
+		if sol.teneur[ligne + x] > sol.teneur[ligne + lit]:
+			lit = x
+		if hors == 0 or sol.teneur[ligne + x] < sol.teneur[ligne + hors]:
+			hors = x
+	var haut_bas := []
+	for i: int in [ligne + lit, ligne + hors]:
+		var g := sol.z_gravier[i]
+		var r := sol.z_roche[i]
+		haut_bas.append([(sol._or_sous(i, g) - sol._or_sous(i, g - 0.2)) / 0.2,
+				(sol._or_sous(i, r + 0.2) - sol._or_sous(i, r)) / 0.2, (sol._or_sous(i, g) - sol._or_sous(i, r)) / (g - r)])
+	print("or g/m³ [haut, contact roche, moyenne] : ancien lit %s, ailleurs %s" % haut_bas)
+	controle(haut_bas[0][2] > 5.0 * haut_bas[1][2] and haut_bas[0][1] > 5.0 * haut_bas[0][0], "répartition de l'or")
+
+
+## Robot : pousse du milieu vers les deux bords, sur trois couloirs, sans entamer les graviers.
+func _chantier(sol: Sol, e: Bulldozer) -> void:
+	var avant := sol.bilan()
+	var images := 0
+	var mesures := 0
+	var pire := 0
+	var total := 0
+	var c_max := 0.0
+	var passe := 0
+	var nu := 0.0
+	while images < 60 * 60 * 15:
+		nu = _nu(sol)
+		if nu > 0.85:
+			break
+		var s := 1.0 if passe % 6 < 3 else -1.0
+		e.pos = Vector2([-3.4, 0.0, 3.4][passe % 3], 4.0 * s)
+		e.cap = 0.0 if s > 0.0 else PI
+		e.v = 0.0
+		passe += 1
+		for i in 30:  # se remettre d'aplomb
+			e.avancer(1.0 / 60, 0.0, 0.0, 0.6)
+		images += 60 * 4  # manœuvre pour changer de couloir
+		var bout := 11.0 + passe * 0.35  # le tas s'étale un peu plus loin à chaque passe
+		for i in 60 * 30:
+			var but := 0.1
+			if -e.pos.y * s < 2.6:
+				var c := sol.indice(e.pos + e.avant() * Bulldozer.LAME_AV)
+				var vise := maxf(sol.z_gravier[c] - 0.02, sol.place[c] - (0.35 if sol.charge < 12.0 else 0.02))
+				but = clampf(vise - e._ref_y - e._ref_t * Bulldozer.LAME_AV, e.p.lame_bas_m, 0.6)
+			var t := Time.get_ticks_usec()
+			e.avancer(1.0 / 60, 1.0, 0.0, but)
+			t = Time.get_ticks_usec() - t
+			pire = maxi(pire, t)
+			total += t
+			mesures += 1
+			images += 1
+			c_max = maxf(c_max, sol.charge)
+			if -e.pos.y * s > bout:
+				break
+		images += int((4.0 + bout) / e.p.vitesse_m_s * 60)  # marche arrière
+		if passe % 6 == 0:
+			print("  passe %d : %.1f min, nu %d %%, charge max %.1f" % [passe, images / 3600.0, _nu(sol) * 100, c_max])
+	for i in 3000:
+		if sol.eveil.is_empty():
+			break
+		sol.ebouler()
+	var apres := sol.bilan()
+	print("10 × 10 m : %.1f min, %d passes, graviers à nu %d %%, charge max %.1f m³" % [images / 3600.0, passe, nu * 100, c_max])
+	print("volume %.2f -> %.2f m³ ; or %.2f -> %.2f g" % [avant.x, apres.x, avant.y, apres.y])
+	print("calcul par image : moyenne %.2f ms, pire %.2f ms" % [total / 1000.0 / mesures, pire / 1000.0])
+	controle(absf(apres.x - avant.x) < 0.5, "volume conservé")
+	controle(absf(apres.y - avant.y) < 0.002 * avant.y, "or conservé")
+	controle(sol.eveil.is_empty(), "tas stables")
+	controle(nu > 0.85 and images < 3600 * 10, "10 × 10 m en moins de 10 min")
+
+
+func _nu(sol: Sol) -> float:
+	var n := 0
+	for z in 20:
+		for x in 20:
+			var i := sol.indice(Vector2(x * 0.5 - 4.75, z * 0.5 - 4.75))
+			if sol.place[i] <= sol.z_gravier[i] + 0.05 and sol.h[i] - sol.place[i] < 0.25:
+				n += 1
+	return n / 400.0

@@ -1,9 +1,10 @@
 {
-	"pelle": { "debit_m3_h": 150 },
-	"tombereau": {
-		"capacite_m3": 18,
-		"vitesse_km_h": 10,
-		"vidage_min": 1
-	},
-	"pente_max_m": 2.0
+	"bulldozer": {
+		"vitesse_m_s": 4.0,
+		"rotation_rad_s": 0.8,
+		"charge_max_m3": 24.0,
+		"lame_bas_m": -0.4,
+		"lame_haut_m": 1.2,
+		"lame_vitesse_m_s": 0.9
+	}
 }
