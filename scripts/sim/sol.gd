@@ -14,6 +14,7 @@ const NB := 40             ## blocs par côté
 const PENTE_MEUBLE := 0.17 ## dénivelé tenu par case, terre meuble (~34°)
 const PENTE_FERME := 0.5   ## dénivelé tenu par case, sol en place (~63°)
 const HAUT_LAME := 2.4        ## hauteur de terre retenue devant la lame (m), au-delà elle déborde
+const PAS := 8               ## points de déversement par couloir devant la lame
 const PRISE := [0.14, 0.12, 0.09, 0.012]  ## épaisseur raclée au plus par passe, selon la couche
 
 var h := PackedFloat32Array()        ## surface (m)
@@ -42,6 +43,10 @@ var _bas := 0.0
 var _vol := 0.0
 var _part := 0.0
 var _or := 0.0
+# Points où la lame peut verser, recalculés à chaque passe
+var _couloirs := PackedInt32Array()
+var _bords := PackedInt32Array()
+var _demi_couloirs := 0
 
 
 func _init(p: Dictionary) -> void:
@@ -180,6 +185,8 @@ func lame(centre: Vector2, dir: Vector2, demi_l: float, coupe: float, sens: floa
 	var v_grav := 0.0
 	var compte := [0, 0, 0, 0]
 	effort = 0.0
+	if sens != 0.0:
+		_preparer_couloirs(centre, dir, cote, demi_l, sens)
 	for z in range(z0, z1 + 1):
 		var ez := z * C - DEMI - centre.y
 		for x in range(x0, x1 + 1):
@@ -212,11 +219,13 @@ func lame(centre: Vector2, dir: Vector2, demi_l: float, coupe: float, sens: floa
 			if trop <= 0.0:
 				continue
 			# Par petites pelletées : une colonne entière versée d'un coup ferait un pic.
-			var l0 := ex * cote.x + ez * cote.y
+			var couloir := clampi(roundi((ex * cote.x + ez * cote.y) / C) + _demi_couloirs, 1, 2 * _demi_couloirs - 1)
 			while trop > 0.001:
 				var q := minf(trop, 0.25)
 				trop -= q
-				var b := _ou_verser(centre, l0, dir, cote, demi_l, coupe + HAUT_LAME, sens)
+				var b := _ou_verser(couloir, coupe + HAUT_LAME)
+				if b < 0:
+					break
 				_prendre(i, q)
 				_poser(b)
 				reveiller(b)
@@ -230,30 +239,47 @@ func lame(centre: Vector2, dir: Vector2, demi_l: float, coupe: float, sens: floa
 		touche = compte.find(mieux) as Couche
 
 
-## La terre poussée roule sur le tas, là où le talus est le plus creux ; quand la lame est pleine
-## (`plafond`), elle s'échappe sur les côtés en cordon, comme en vrai.
-func _ou_verser(centre: Vector2, l0: float, dir: Vector2, cote: Vector2, demi_l: float, plafond: float, sens: float) -> int:
+func _preparer_couloirs(centre: Vector2, dir: Vector2, cote: Vector2, demi_l: float, sens: float) -> void:
+	_demi_couloirs = roundi(demi_l / C) + 1
+	_couloirs.resize((2 * _demi_couloirs + 1) * PAS)
+	var i := 0
+	for l in range(-_demi_couloirs, _demi_couloirs + 1):
+		for k in PAS:
+			var p := centre + dir * ((0.4 if sens > 0.0 else 0.65) + k * 0.33) * sens + cote * l * C
+			_couloirs[i] = roundi((p.y + DEMI) / C) * N + roundi((p.x + DEMI) / C)
+			i += 1
+	_bords.resize(2 * 30)
+	i = 0
+	for s: float in [-1.0, 1.0]:
+		for k in 5:
+			for m in 6:
+				var p := centre + dir * (k * 0.4 - 0.4) * sens + cote * s * (demi_l + 0.35 + m * 0.3)
+				_bords[i] = roundi((p.y + DEMI) / C) * N + roundi((p.x + DEMI) / C)
+				i += 1
+
+
+## La terre poussée roule sur le tas, là où le talus est le plus creux. Lame pleine (`plafond`) : elle
+## s'échappe sur les côtés en cordon. Côtés pleins aussi : -1, elle passe par-dessus la lame.
+func _ou_verser(couloir: int, plafond: float) -> int:
 	var mieux := INF
-	var b := 0
-	for k in 8:
-		var p := centre + dir * ((0.4 if sens > 0.0 else 0.65) + k * 0.33) * sens
-		for l: float in [l0, l0 - 0.3, l0 + 0.3]:
-			var j := roundi((p.y + cote.y * l + DEMI) / C) * N + roundi((p.x + cote.x * l + DEMI) / C)
+	var b := -1
+	for c in range(couloir - 1, couloir + 2):
+		for k in PAS:
+			var j := _couloirs[c * PAS + k]
 			var niveau := h[j] + k * 0.2
 			if niveau < mieux:
 				mieux = niveau
 				b = j
 	if mieux < plafond:
 		return b
-	mieux = INF
-	for k in 5:
-		var p := centre + dir * (k * 0.27) * sens
-		for m in 5:
-			var l := signf(l0) * (demi_l + 0.35 + m * 0.27)
-			var j := roundi((p.y + cote.y * l + DEMI) / C) * N + roundi((p.x + cote.x * l + DEMI) / C)
-			if h[j] < mieux:
-				mieux = h[j]
-				b = j
+	mieux = plafond + 0.3
+	b = -1
+	var debut := 0 if couloir < _demi_couloirs else 30
+	for n in range(debut, debut + 30):
+		var j := _bords[n]
+		if h[j] < mieux:
+			mieux = h[j]
+			b = j
 	return b
 
 

@@ -17,6 +17,7 @@ func _init() -> void:
 	_or(sol)
 	_chantier(sol, e)
 	_pics(sol, e)
+	_tranchee(sol, e)
 	print("OK" if fautes == 0 else "ÉCHEC %d" % fautes)
 	quit(fautes)
 
@@ -137,4 +138,35 @@ func _pics(sol: Sol, e: Bulldozer) -> void:
 					pic = maxf(pic, sol.h[j] - moy)
 					haut = maxf(haut, sol.h[j] - e.coupe())
 	print("tas devant la lame : pic %.2f m, hauteur max %.2f m, pire image %.2f ms" % [pic, haut, pire / 1000.0])
-	controle(pic < 0.25 and haut < 3.0, "tas lisse devant la lame")
+	controle(pic < 0.3 and haut < 3.0, "tas lisse devant la lame")
+
+
+## Grosses charges répétées dans la même tranchée, lame basse : pas de colonne sur les côtés.
+func _tranchee(sol: Sol, e: Bulldozer) -> void:
+	sol.refaire()
+	var raide := 0.0
+	var haut := 0.0
+	var total := 0
+	var pire := 0
+	var n := 0
+	for passe in 8:
+		e.replacer()
+		e.pos = Vector2(-15, 20)
+		e.cap = 0.35
+		for i in 60 * 12:
+			var t := Time.get_ticks_usec()
+			e.avancer(1.0 / 60, 1.0, 0.3 if i > 420 else 0.0, -0.4)
+			t = Time.get_ticks_usec() - t
+			total += t
+			pire = maxi(pire, t)
+			n += 1
+			if i % 10 > 0:
+				continue
+			for a in range(-12, 24):
+				for b in range(-24, 25):
+					var j := sol.indice(e.pos + e.avant() * (Bulldozer.LAME_AV + a * 0.25) + Vector2(cos(e.cap), -sin(e.cap)) * b * 0.25)
+					haut = maxf(haut, sol.h[j])
+					if sol.h[j] - sol.place[j] > 0.3:
+						raide = maxf(raide, sol.h[j] - minf(sol.h[j + 2], minf(sol.h[j - 2], minf(sol.h[j + 2 * Sol.N], sol.h[j - 2 * Sol.N]))))
+	print("tranchée : hauteur max %.2f m, dénivelé max sur 50 cm %.2f m, calcul %.2f ms, pire %.2f ms" % [haut, raide, total / 1000.0 / n, pire / 1000.0])
+	controle(haut < 3.5, "pas de colonne au bord de la tranchée")

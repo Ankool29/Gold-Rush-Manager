@@ -1,5 +1,5 @@
 # Étape 1 — Décaper
-Statut : En cours (codée le 26/12/2026, à valider sur le téléphone)
+Statut : En cours — jugée bonne par le joueur le 26/12/2026 ; restent à confirmer la correction des colonnes de terre et la fluidité
 
 **Objectif** : décaper le stérile au bulldozer et voir apparaître les graviers aurifères.
 

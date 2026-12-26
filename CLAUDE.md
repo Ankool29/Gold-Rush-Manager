@@ -18,7 +18,7 @@ Ancienne version isométrique : branche `isometrique` (réserve d'idées, ne pas
 - `scripts/sim/donnees.gd` : lecture des JSON.
 - `scripts/vue/sol_vue.gd` + `shaders/sol.gdshader` : tuiles partagées, relief et strates lus dans les textures.
 - `scripts/vue/bulldozer_vue.gd`, `scripts/vue/commandes.gd` : engin dessiné, commandes tactiles.
-- `scripts/main.gd` : assemblage, caméra, décor.
+- `scripts/main.gd` : assemblage, caméra, décor. La simulation tourne dans un autre fil (`_simuler`) : appeler `_finir()` avant de lire ou modifier `sol` / `engin`.
 
 ## Vérifier
 `godot --headless --import --path .` puis `-s res://tools/verif.gd` (attendu « OK » ; le robot mesure le temps de décapage). Captures : `tools/captures.gd` avec `xvfb-run` (images dans /tmp). Toujours `timeout` et `< /dev/null`.

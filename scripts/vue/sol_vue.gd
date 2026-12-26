@@ -8,6 +8,8 @@ const LOIN := 32.0   ## au-delà, maillage deux fois moins dense
 
 var sol: Sol
 var _saute := false
+var _en_cours: Array[Image] = []
+var _pretes: Array[Image] = []
 var _tex_h: ImageTexture
 var _tex_place: ImageTexture
 var _tex_part: ImageTexture
@@ -58,15 +60,30 @@ func _ready() -> void:
 		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
-func mettre_a_jour() -> void:
-	# Une image sur deux suffit : la terre n'avance qu'à ce rythme.
+## Appelé dans le fil de calcul : copie l'état du sol en images.
+func preparer(force := false) -> void:
+	# Une fois sur deux suffit : la terre n'avance qu'à ce rythme.
 	_saute = not _saute
-	if _saute or not sol.change:
+	if not force and (_saute or not sol.change):
 		return
 	sol.change = false
-	_tex_h.update(_image(sol.h))
-	_tex_place.update(_image(sol.place))
-	_tex_part.update(_image(sol.part))
+	_en_cours = [_image(sol.h), _image(sol.place), _image(sol.part)]
+
+
+## Appelé dans le fil principal, calcul terminé.
+func recuperer() -> void:
+	if not _en_cours.is_empty():
+		_pretes = _en_cours
+		_en_cours = []
+
+
+func mettre_a_jour() -> void:
+	if _pretes.is_empty():
+		return
+	_tex_h.update(_pretes[0])
+	_tex_place.update(_pretes[1])
+	_tex_part.update(_pretes[2])
+	_pretes = []
 
 
 func _plan(coupes: int) -> PlaneMesh:

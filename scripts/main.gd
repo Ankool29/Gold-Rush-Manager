@@ -13,6 +13,8 @@ var _cap_cam := 0.0
 var _tourne := 0.5       ## décalage choisi au doigt
 var _plonge := 0.62
 var _dist := 16.0
+var _sol_cam := 0.0      ## hauteur du sol sous la caméra
+var _tache := -1         ## calcul de la terre en cours dans un autre fil
 
 
 func _ready() -> void:
@@ -38,21 +40,50 @@ func _ready() -> void:
 		_plonge = clampf(_plonge + d.y * 0.004, 0.2, 1.4))
 	cde.zoom.connect(func(k: float) -> void: _dist = clampf(_dist * k, 8.0, 45.0))
 	cde.refaire.connect(func() -> void:
+		_finir()
 		sol.refaire()
 		engin.replacer()
 		cde.lame = 0.5
 		cde.couche = ""
-		vue.montrer(engin)
+		rafraichir()
 		vue.reset_physics_interpolation())
 
 
+## La terre est calculée dans un autre fil pendant que l'image se dessine ; on lit le résultat au pas suivant.
+## Hors de _simuler, ne toucher à `sol` et `engin` qu'après _finir().
 func _physics_process(dt: float) -> void:
-	engin.avancer(dt, cde.gaz, cde.tour, cde.lame)
+	_finir()
 	cde.charge = lerpf(cde.charge, sol.charge, 0.2)
 	cde.part = sol.charge_gravier
 	if sol.effort > 0.0:
 		cde.couche = NOMS[sol.touche]
 	vue.montrer(engin)
+	_sol_cam = sol.hauteur(Vector2(cam.position.x, cam.position.z))
+	_tache = WorkerThreadPool.add_task(_simuler.bind(dt, cde.gaz, cde.tour, cde.lame), true)
+
+
+func _simuler(dt: float, gaz: float, tour: float, lame: float) -> void:
+	engin.avancer(dt, gaz, tour, lame)
+	sol_vue.preparer()
+
+
+func _finir() -> void:
+	if _tache >= 0:
+		WorkerThreadPool.wait_for_task_completion(_tache)
+		_tache = -1
+		sol_vue.recuperer()
+
+
+## Remet l'affichage au niveau du sol après un changement fait hors du fil de calcul.
+func rafraichir() -> void:
+	_finir()
+	sol_vue.preparer(true)
+	sol_vue.recuperer()
+	vue.montrer(engin)
+
+
+func _exit_tree() -> void:
+	_finir()
 
 
 func _process(dt: float) -> void:
@@ -61,7 +92,7 @@ func _process(dt: float) -> void:
 	var a := _cap_cam + _tourne
 	var cible := vue.get_global_transform_interpolated().origin + Vector3(0, 0.6, 0)
 	var ou := cible + Vector3(sin(a) * cos(_plonge), sin(_plonge), cos(a) * cos(_plonge)) * _dist
-	ou.y = maxf(ou.y, sol.hauteur(Vector2(ou.x, ou.z)) + 0.6)
+	ou.y = maxf(ou.y, _sol_cam + 0.6)
 	cam.look_at_from_position(ou, cible)
 
 
@@ -118,6 +149,7 @@ func _decor() -> void:
 
 ## Teste la terre juste devant la lame.
 func _batee() -> void:
+	_finir()
 	var r := sol.batee(engin.pos + engin.avant() * (Bulldozer.LAME_AV + 0.8))
 	var quoi: String = NOMS[r.couche]
 	if r.meuble:
