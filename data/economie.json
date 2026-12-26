@@ -5,6 +5,8 @@
 	"camp": 600.0,
 	"salaire": 500.0,
 	"carburant_min": 80.0,
+	"pompe_location": 300.0,
+	"pompe_carburant_min": 40.0,
 	"cours_depart": 3650.0,
 	"cours_rappel": 0.15,
 	"cours_ecart": 220.0,

@@ -8,3 +8,6 @@
 - Conducteurs : après 40 à 50 minutes sur une même fosse, le camion finit souvent par demander une rampe ; il ne sait pas la faire lui-même.
 - Conducteurs : personne ne dégage le tas de résidus de l'usine, qui se bouche après une dizaine de bennes. C'est au joueur (prévu au cahier).
 - Vitesse ×4 : 60 ips stables sur le téléphone avec trois conducteurs (26/12).
+- Eau : pas mesurée sur le téléphone. Ici 0,25 ms par image de calcul ; l'affichage ajoute une surface transparente.
+- Eau : une petite fosse creusée peu à peu par l'équipe se noie à peine (30 m³ en 40 min) ; la pompe ne devient utile que sur une fosse large ou restée ouverte. À régler selon l'avis du joueur (`suinte_paroi`).
+- Eau : la terre versée dans l'eau ne la trouble pas ; les fossés de moins de 2 m de large passent mal (grille de 1 m).

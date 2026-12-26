@@ -12,6 +12,8 @@ var bulldozer_vue := BulldozerVue.new()
 var pelle_vue := PelleVue.new()
 var tombereau_vue := TombereauVue.new()
 var usine_vue := UsineVue.new()
+var eau_vue := EauVue.new()
+var _asp := Vector2.INF  ## aspiration choisie, en attente du rejet
 var suivi := Node3D.new()   ## point que regarde la caméra
 var cam := Camera3D.new()
 var cde := Commandes.new()
@@ -33,7 +35,7 @@ var _tache := -1         ## calcul de la terre en cours dans un autre fil
 
 func _ready() -> void:
 	_decor()
-	for n: Node in [sol_vue, bulldozer_vue, pelle_vue, tombereau_vue, usine_vue, suivi]:
+	for n: Node in [sol_vue, bulldozer_vue, pelle_vue, tombereau_vue, usine_vue, eau_vue, suivi]:
 		add_child(n)
 	if Sauvegarde.charger(chantier):
 		cde.choisir(chantier.actif)
@@ -92,6 +94,9 @@ func _ready() -> void:
 		rafraichir()
 		reset_physics_interpolation()
 		_sauver())
+	cde.pomper.connect(func(oui: bool) -> void:
+		_finir()
+		chantier.eau.marche[Eau.FOSSE] = oui)
 	cde.continuer.connect(func() -> void:
 		cde.bilan = {}
 		_sauver())
@@ -134,14 +139,44 @@ func conduire(i: int) -> void:
 ## Vue de dessus pour tracer l'ordre d'un conducteur.
 func _ordonner(i: int) -> void:
 	_finir()
+	_zone = Rect2()
+	_asp = Vector2.INF
+	cde.panneau = false
+	if i >= Commandes.POMPE:
+		var k := i - Commandes.POMPE
+		var o := chantier.eau
+		_regard = o.aspire[k] if o.aspire[k] != Vector2.INF else (Vector2(22, 18) if k == Eau.USINE else chantier.engins[chantier.actif].pos)
+		cde.pose = i
+		cde.consigne = ["Usine : appuie dans ton bassin, là où aspirer", "Fosse : appuie au fond, là où aspirer"][k]
+		return
+	_ordre_engin(i)
+
+
+## Deux appuis : où aspirer, puis où rejeter.
+func _poser_pompe(k: int, q: Vector2) -> void:
+	if _asp == Vector2.INF:
+		_asp = q
+		cde.consigne = ["Appuie à l'autre bout du bassin : l'eau sale y revient", "Appuie là où rejeter l'eau"][k]
+		return
+	if _asp.distance_to(q) < 4.0:
+		cde.consigne = "Trop près : au moins 4 m entre les deux"
+		return
+	chantier.eau.aspire[k] = _asp
+	chantier.eau.rejette[k] = q
+	chantier.eau.crepine = 0
+	chantier.eau.marche[k] = true
+	cde.pose = -1
+	eau_vue.montrer(chantier.eau, chantier.usine, 0.0, true)
+	_sauver()
+
+
+func _ordre_engin(i: int) -> void:
 	var o := chantier.conducteurs[i].ordre
 	_regard = chantier.engins[i].pos
 	if o.has("zone"):
 		_regard = o.zone.get_center()
 	elif o.has("point"):
 		_regard = o.point
-	_zone = Rect2()
-	cde.panneau = false
 	cde.pose = i
 	cde.consigne = ["Bulldozer : glisse le doigt sur la zone à décaper", "Pelle : glisse le doigt sur la zone à creuser", "Tombereau : appuie là où il se fait charger"][i]
 
@@ -160,6 +195,11 @@ func _tracer(a: Vector2, b: Vector2, fini: bool) -> void:
 	var i := cde.pose
 	var q := _au_sol(b)
 	var ordre := {}
+	if i >= Commandes.POMPE:
+		sol_vue.mat.set_shader_parameter("point_t", q)
+		if fini:
+			_poser_pompe(i - Commandes.POMPE, q)
+		return
 	if i == Chantier.TOMBEREAU:
 		sol_vue.mat.set_shader_parameter("point_t", q)
 		ordre = {"point": q}
@@ -204,7 +244,7 @@ func _montrer_ordres() -> void:
 		m.set_shader_parameter("sens_b", chantier.conducteurs[0].ordre.get("sens", Vector2.ZERO))
 	if cde.pose != Chantier.PELLE:
 		m.set_shader_parameter("zone_p", z[1])
-	if cde.pose != Chantier.TOMBEREAU:
+	if cde.pose != Chantier.TOMBEREAU and cde.pose < Commandes.POMPE:
 		m.set_shader_parameter("point_t", chantier.conducteurs[2].ordre.get("point", Vector2(1000, 1000)))
 
 
@@ -252,6 +292,7 @@ func _simuler(dt: float, pas: int) -> void:
 		chantier.avancer(dt)
 		n += 1
 	_lent = lerpf(_lent, n, 0.03)
+	eau_vue.preparer(chantier.eau)
 	sol_vue.preparer()
 
 
@@ -260,6 +301,7 @@ func _finir() -> void:
 		WorkerThreadPool.wait_for_task_completion(_tache)
 		_tache = -1
 		sol_vue.recuperer()
+		eau_vue.recuperer()
 
 
 ## Copie la partie puis l'écrit dans un autre fil ; `attendre` quand le jeu passe en arrière-plan.
@@ -286,6 +328,10 @@ func rafraichir() -> void:
 	_finir()
 	sol_vue.preparer(true)
 	sol_vue.recuperer()
+	chantier.eau.change = true
+	eau_vue.preparer(chantier.eau)
+	eau_vue.recuperer()
+	eau_vue.montrer(chantier.eau, chantier.usine, 0.0, true)
 	_montrer()
 	_etat()
 
@@ -296,6 +342,7 @@ func _montrer() -> void:
 	tombereau_vue.montrer(chantier.tombereau)
 	pelle_vue.visible = chantier.eco.dispo(Chantier.PELLE)
 	tombereau_vue.visible = chantier.eco.dispo(Chantier.TOMBEREAU)
+	eau_vue.montrer(chantier.eau, chantier.usine, 1.0 / 60)
 	usine_vue.montrer(chantier.usine, sol.hauteur(chantier.usine.sortie()))
 	var e := chantier.engins[chantier.actif]
 	var ou := e.pos
@@ -320,6 +367,10 @@ func _etat() -> void:
 	cde.reelle = _lent
 	if chantier.confie(i):
 		cde.titre = chantier.conducteurs[i].avis
+	elif chantier.noye[i] > 0.0:
+		cde.titre = "Trop d'eau : pompe la fosse"
+	elif i == Chantier.PELLE and chantier.pelle.creuse and chantier.eau.profondeur(chantier.pelle.pointe()) > 0.3:
+		cde.titre = "Sous l'eau : l'or file"
 
 
 func _etat_engin() -> void:
@@ -358,6 +409,10 @@ func _etat_usine() -> void:
 		avis = "Sortie bouchée : dégage le tas"
 	elif u.debit <= 0.0:
 		avis = "Usine arrêtée"
+	elif u.reel < u.debit * 0.9 and u.marche:
+		avis = "Manque d'eau : voir l'onglet Eau"
+	elif chantier.eau.perte() > 0.03:
+		avis = "Eau trop sale : voir l'onglet Eau"
 	elif u.tremie.vol <= 0.0:
 		avis = "Verse des graviers dans la trémie"
 	elif maxf(e.x, maxf(e.y, e.z)) > 0.03:
@@ -365,10 +420,14 @@ func _etat_usine() -> void:
 	cde.u = {"tremie": u.tremie.vol, "tremie_max": u.p.tremie_m3, "part": u.tremie.part, "tapis": u.tapis, "tapis_max": u.p.tapis_g,
 			"taux": u.taux, "coffre": u.coffre, "nettoyage": u.nettoyage, "nettoyage_max": u.p.nettoyage_s,
 			"debit_max": u.p.debit_max, "debit_conseille": u.p.debit_conseille, "avis": avis}
+	var o := chantier.eau
+	var fond := o.profondeur(o.aspire[0]) if o.circuit() else 0.0
+	cde.eau = {"circuit": o.circuit(), "secours": o.secours, "debit": o.debits[0], "fond": fond, "perte": o.perte(), "trouble": o.trouble / o.p.sale,
+			"mini": o.p.fond_mini_m, "louee": o.louee, "posee": o.aspire[1] != Vector2.INF, "marche": o.marche[1], "pompe": o.debits[1]}
 	var k := chantier.eco
 	cde.eco = {"argent": k.argent, "semaine": k.semaine, "temps": k.temps, "duree": k.p.semaine_s, "cours": k.cours, "historique": k.historique.duplicate(),
 			"statut": k.statut.duplicate(), "location": k.p.location, "achat": k.p.achat, "a_payer": k.a_payer(),
-			"equipe": k.equipe.duplicate(), "salaire": k.p.salaire,
+			"equipe": k.equipe.duplicate(), "salaire": k.p.salaire, "pompe_location": k.p.pompe_location, "pompe_carburant": k.p.pompe_carburant_min,
 			"avis": range(3).map(func(i: int) -> String: return _avis(i)), "alerte": range(3).map(func(i: int) -> bool: return _alerte(i))}
 	if u.pesee > 0.0:
 		cde.afficher("Pesée : %s d'or" % Commandes.onces(u.pesee), "Coffre : %s" % Commandes.onces(u.coffre), 1.0)
@@ -399,6 +458,7 @@ func _bulles() -> void:
 
 func _process(dt: float) -> void:
 	sol_vue.mettre_a_jour()
+	eau_vue.mettre_a_jour()
 	_bulles()
 	if cde.pose >= 0:
 		var c := Vector3(_regard.x, 0, _regard.y)

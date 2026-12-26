@@ -187,7 +187,7 @@ func _chercher(p: Pelle) -> void:
 			if _refus.has(Vector2i(s.round())) or absf(s.x) > 42.0 or absf(s.y) > 42.0 or s.distance_to(p.pos) < 1.0 or s.distance_to(_mauvais) < 2.0:
 				continue
 			var inc := p.assiette(s, 0.0, Pelle.VOIE, Pelle.LONG)
-			if absf(inc.y) > 0.3 or absf(inc.z) > 0.3 or _occupe(s) or (c.confie(Chantier.TOMBEREAU) and c.conducteurs[Chantier.TOMBEREAU].sur_piste(s, 4.4)) or not _atteint(s, inc.x - 0.25, charge):
+			if absf(inc.y) > 0.3 or absf(inc.z) > 0.3 or c.eau.profondeur(s) > 0.5 or _occupe(s) or (c.confie(Chantier.TOMBEREAU) and c.conducteurs[Chantier.TOMBEREAU].sur_piste(s, 4.4)) or not _atteint(s, inc.x - 0.25, charge):
 				continue
 			var note := -0.1 * s.distance_to(p.pos)
 			for q in pts:

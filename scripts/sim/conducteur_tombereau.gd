@@ -137,7 +137,10 @@ func _planifier(dt: float, but: Vector2, cap_but: float, libre: bool, charge := 
 	if _tache < 0:
 		var obstacles := _autres()
 		obstacles.append_array(_pieges)
+		var lacs := c.eau.obstacles()
+		obstacles.append_array(lacs)
 		var fixes := c.usine.cercles()
+		fixes.append_array(lacs)
 		fixes.append_array(_pieges)
 		# Pour aller charger, il ne descend que ce qu'il saura remonter plein.
 		var plein: float = t.p.pente_max_charge * 0.92

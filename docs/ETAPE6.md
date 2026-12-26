@@ -1,5 +1,5 @@
 # Étape 6 — L'eau
-Statut : À valider
+Statut : En cours (cahier validé le 26/12/2026) ; livrée, à tester sur le téléphone ; perte de 25 % gardée, curage par le joueur
 
 **Objectif** : l'or est au fond, et le fond est sous l'eau. Pomper la fosse, alimenter l'usine, décanter l'eau sale.
 
@@ -18,8 +18,10 @@ Statut : À valider
 **Usine**
 - 2 m³ d'eau par m³ de graviers (réel : environ 5,4 ; réduit pour que les bassins tiennent sur la carte).
 - Sans bassin, une arrivée de secours permet 4 m³/min, la moitié du débit conseillé : jamais de blocage.
-- L'eau ressort boueuse, avec 1/6 du volume lavé en boue fine. Elle se dépose dans le bassin et le comble : à curer à la pelle, une fois par semaine environ.
+- L'eau ressort boueuse, avec 1/6 du volume lavé en boue fine. Elle se dépose dans le bassin et le comble : à curer à la pelle (mesuré : 23 m³ de boue pour 20 min de marche continue, soit plutôt toutes les 2 ou 3 semaines).
 - Eau repompée trop sale (bassin trop petit ou comblé) : jusqu'à 25 % d'or perdu. Un bassin de 10 × 10 × 1,5 m suffit au débit conseillé.
+
+**Mesuré en codant** : 12 × 12 m creusés à la roche = 43 m³ d'eau en 5 min, 145 m³ en 25 min ; la pompe assèche en 9 min. Circuit fermé : l'usine lave 137 m³ en 20 min contre 81 au secours seul. Bassin de 5 × 4 m : 25 % de perte. Tant que le bassin se remplit, le secours fournit d'abord. Au plus 14 m³/min de graviers (20 de pompe + 8 de secours).
 
 **Commandes** : onglet « Eau » dans le panneau (pompes, niveau et propreté du bassin) ; icône goutte ; tuyaux visibles au sol. Eau claire ou brune selon la boue.
 

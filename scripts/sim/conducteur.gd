@@ -82,6 +82,11 @@ func _signaler(texte: String, besoin := true) -> void:
 	alerte = besoin
 
 
+func noyer() -> void:
+	if c.confie(c.engins.find(e)):
+		_signaler("Trop d'eau : pompe la fosse")
+
+
 static func cap_vers(d: Vector2) -> float:
 	return atan2(-d.x, -d.y)
 
@@ -100,7 +105,7 @@ func _aller(but: Vector2, marge := 0.7) -> bool:
 		return true
 	# Un engin sur le passage : le contourner.
 	if _route.is_empty() and _fige > 1.0 and _fige < 1.05:
-		_route = Chemin.detour(Chemin.relief(c.sol), _autres(), e.pos, but, 4.6 if e is Bulldozer else 2.6)
+		_route = Chemin.detour(Chemin.relief(c.sol), _autres() + c.eau.obstacles(), e.pos, but, 4.6 if e is Bulldozer else 2.6)
 	if not _route.is_empty():
 		if _route[0].distance_to(e.pos) < 1.5:
 			_route.pop_front()
@@ -115,7 +120,7 @@ func _aller(but: Vector2, marge := 0.7) -> bool:
 		_recul -= 1.0 / 60
 		gaz = _sens_recul
 		if _recul <= 0.0:
-			_route = Chemin.detour(Chemin.relief(c.sol), _autres(), e.pos, but, 4.6)
+			_route = Chemin.detour(Chemin.relief(c.sol), _autres() + c.eau.obstacles(), e.pos, but, 4.6)
 		return false
 	var arriere := d.dot(e.avant()) < 0.0
 	var ecart := wrapf(cap_vers(-d if arriere else d) - e.cap, -PI, PI)
@@ -132,7 +137,7 @@ func _coin_libre(hors: Rect2) -> Vector2:
 		for a in 16:
 			var s := e.pos + Vector2.from_angle(a * TAU / 16) * r
 			var inc := e.assiette(s, 0.0, 1.4, 2.1)
-			if absf(s.x) > 42.0 or absf(s.y) > 42.0 or hors.has_point(s) or absf(inc.y) > 0.3 or absf(inc.z) > 0.3:
+			if absf(s.x) > 42.0 or absf(s.y) > 42.0 or hors.has_point(s) or absf(inc.y) > 0.3 or absf(inc.z) > 0.3 or c.eau.profondeur(s) > 0.5:
 				continue
 			var pris := c.confie(Chantier.TOMBEREAU) and (c.conducteurs[Chantier.TOMBEREAU] as ConducteurTombereau).sur_piste(s, 5.0)
 			for k in gens:

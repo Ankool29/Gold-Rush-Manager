@@ -15,7 +15,7 @@ env:
 jobs:
   apk:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -29,7 +29,7 @@ jobs:
       - name: Vérification
         run: |
           timeout 180 godot --headless --import --path . < /dev/null
-          timeout 300 godot --headless --path . -s res://tools/verif.gd < /dev/null | tee verif.log
+          timeout 1200 godot --headless --path . -s res://tools/verif.gd < /dev/null | tee verif.log
           grep -qx OK verif.log
       - name: Clé de signature (reprise si aucun secret)
         uses: actions/cache@v4

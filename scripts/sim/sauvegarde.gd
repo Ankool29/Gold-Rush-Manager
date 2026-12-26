@@ -35,6 +35,7 @@ static func copier(c: Chantier) -> Dictionary:
 	return {"version": VERSION, "terrain": c.sol.reglages(), "sol": lire_champs(c.sol, SOL + ["eveil"]),
 			"engins": c.engins.map(func(e: Engin) -> Dictionary: return lire_champs(e, e.champs())),
 			"usine": lire_champs(c.usine, Usine.CHAMPS), "eco": lire_champs(c.eco, Economie.CHAMPS), "actif": c.actif,
+			"eau": lire_champs(c.eau, Eau.CHAMPS),
 			"ordres": c.conducteurs.map(func(k: Conducteur) -> Dictionary: return k.ordre.duplicate())}
 
 
@@ -73,6 +74,9 @@ static func charger(c: Chantier, fichier := FICHIER) -> bool:
 		remettre(c.usine, d.usine)
 		remettre(c.eco, d.eco)
 		c.actif = d.actif
+		c.eau.replacer()
+		remettre(c.eau, d.get("eau", {}))  # parties d'avant l'eau : tout est sec, la nappe fera le reste
+		c.eau.reprendre()
 		var ordres: Array = d.get("ordres", [{}, {}, {}])  # parties d'avant les conducteurs
 		for i in ordres.size():
 			c.conducteurs[i].donner(ordres[i])

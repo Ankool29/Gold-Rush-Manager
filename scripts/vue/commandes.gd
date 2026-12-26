@@ -11,6 +11,7 @@ signal tourner        ## portrait / paysage
 signal toucher(ou: Vector2)  ## appui bref dans la scène
 signal nettoyer
 signal commercer(ordre: String, valeur: float)
+signal pomper(oui: bool)     ## pompe de fosse : marche ou arrêt
 signal continuer      ## bilan de semaine lu
 signal rendre         ## rendre le volant au conducteur
 signal ordonner(i: int)      ## commencer à tracer un ordre
@@ -20,6 +21,7 @@ signal camera(glisse: Vector2)
 signal zoom(rapport: float)
 
 const R := 88.0
+const POMPE := 3                           ## `pose` : 3 pompe d'usine, 4 pompe de fosse
 const NOMS := ["Bulldozer", "Pelle", "Tombereau"]
 
 var engin := 0
@@ -41,6 +43,7 @@ var eclat := 0.0                           ## couleur du détail : 0 gris, 1 or
 var panneau := false                       ## panneau de l'usine ouvert
 var debit := 8.0
 var onglet := 0                            ## 0 usine, 1 or, 2 engins
+var eau := {}                              ## bassin et pompes, recopiés à chaque pas
 var eco := {}                              ## argent et engins, recopiés à chaque pas
 var bilan := {}                            ## bilan de semaine à montrer
 var vitesse := 1                           ## 1, 2 ou 4
@@ -156,7 +159,7 @@ func _place_coffre() -> Vector2:
 
 
 func _cadre() -> Rect2:
-	var h := 352.0 if onglet == 2 else 250.0
+	var h := 352.0 if onglet == 2 else 296.0 if onglet == 3 else 250.0
 	return Rect2(24, 124, 430, h) if _paysage() else Rect2(size.x / 2 - 215, 178, 430, h)
 
 
@@ -185,6 +188,15 @@ func _touches() -> Array:
 		var plein: bool = u.coffre > 0.01
 		return [[Rect2(o + Vector2(24, 192), Vector2(180, 42)), "Vendre la moitié", plein, commercer.emit.bind("vendre", 0.5)],
 				[Rect2(o + Vector2(226, 192), Vector2(180, 42)), "Tout vendre", plein, commercer.emit.bind("vendre", 1.0)]]
+	if onglet == 3:
+		var e := [[Rect2(o + Vector2(276, 56), Vector2(130, 36)), "Déplacer" if eau.circuit else "Poser", true, ordonner.emit.bind(POMPE)]]
+		var loue: bool = eau.louee
+		e.append([Rect2(o + Vector2(24, 242), Vector2(110, 36)), "Rendre" if loue else "Louer", loue or eco.argent >= 0.0, commercer.emit.bind("pompe", 0.0 if loue else 1.0)])
+		if loue:
+			e.append([Rect2(o + Vector2(150, 242), Vector2(120, 36)), "Déplacer" if eau.posee else "Poser", true, ordonner.emit.bind(POMPE + 1)])
+			if eau.posee:
+				e.append([Rect2(o + Vector2(286, 242), Vector2(120, 36)), "Arrêter" if eau.marche else "Démarrer", true, pomper.emit.bind(not eau.marche)])
+		return e
 	var t := []
 	for i in 3:
 		var y := 98.0 + i * 82.0
@@ -328,7 +340,7 @@ func _input(ev: InputEvent) -> void:
 			if p.distance_to(_place_fermer()) < 36.0:
 				panneau = false
 			elif p.y < _cadre().position.y + 48.0:
-				onglet = clampi(int((p.x - _cadre().position.x - 14.0) / 122.0), 0, 2)
+				onglet = clampi(int((p.x - _cadre().position.x - 14.0) / 92.0), 0, 3)
 			elif onglet == 0 and _rail_debit().grow_individual(20, 30, 20, 26).has_point(p):
 				_doigts[ev.index] = "debit"
 				_bouger_debit(p)
@@ -607,11 +619,11 @@ func _dessiner_panneau() -> void:
 	var k := _cadre()
 	var o := k.position
 	draw_rect(k, Color(0.05, 0.06, 0.07, 0.72))
-	for i in 3:
+	for i in 4:
 		var ici := onglet == i
-		_gauche(["Usine", "Or", "Engins"][i], o + Vector2(24 + i * 122, 34), 21, Color.WHITE if ici else Color(1, 1, 1, 0.55))
+		_gauche(["Usine", "Or", "Engins", "Eau"][i], o + Vector2(24 + i * 92, 34), 21, Color.WHITE if ici else Color(1, 1, 1, 0.55))
 		if ici:
-			draw_rect(Rect2(o + Vector2(24 + i * 122, 42), Vector2(70, 3)), JAUNE)
+			draw_rect(Rect2(o + Vector2(24 + i * 92, 42), Vector2([54, 24, 66, 36][i], 3)), JAUNE)
 	var f := _place_fermer()
 	for s: float in [-1.0, 1.0]:
 		draw_line(f + Vector2(-8, -8 * s), f + Vector2(8, 8 * s), BLANC, 3.0)
@@ -619,6 +631,8 @@ func _dessiner_panneau() -> void:
 		_dessiner_or(o)
 	elif onglet == 2:
 		_dessiner_engins(o)
+	elif onglet == 3:
+		_dessiner_eau(o)
 	else:
 		_dessiner_usine(o)
 	for t: Array in _touches():
@@ -667,6 +681,37 @@ func _dessiner_engins(o: Vector2) -> void:
 		if not sur and eco.statut[i] != Economie.ABSENT:
 			_gauche(eco.avis[i] if eco.equipe[i] else "Conducteur : %s par semaine" % dollars(eco.salaire), o + Vector2(24, y + 19), 14, ROUGE if eco.alerte[i] else Color(1, 1, 1, 0.75))
 	_gauche("À payer en fin de semaine : %s" % dollars(eco.a_payer), o + Vector2(24, 336), 16, Color(1, 1, 1, 0.8))
+
+
+func _goutte(c: Vector2, k: Color) -> void:
+	draw_circle(c + Vector2(0, 3), 7, k)
+	draw_colored_polygon([c + Vector2(-6, 0), c + Vector2(0, -11), c + Vector2(6, 0)], k)
+
+
+func _dessiner_eau(o: Vector2) -> void:
+	const BLEU := Color(0.45, 0.75, 0.95)
+	_goutte(o + Vector2(32, 72), BLEU)
+	_gauche("Eau de l'usine", o + Vector2(48, 78), 19)
+	if not eau.circuit:
+		_gauche("Secours seul : 4 m³ de graviers par minute au plus.", o + Vector2(24, 112), 15, Color(1, 1, 1, 0.85))
+		_gauche("Creuse un bassin (10 × 10 m, 1,5 m de fond),", o + Vector2(24, 136), 15, Color(1, 1, 1, 0.85))
+		_gauche("puis pose la pompe dedans pour doubler le débit.", o + Vector2(24, 156), 15, Color(1, 1, 1, 0.85))
+	else:
+		_jauge(o + Vector2(24, 112), "Fond au tuyau", ("%.1f m" % eau.fond).replace(".", ","), eau.fond / 1.5, 1.0, BLEU, BLEU if eau.fond >= eau.mini else ROUGE)
+		_jauge(o + Vector2(222, 112), "Eau", "sale" if eau.trouble > 0.75 else "trouble" if eau.trouble > 0.3 else "propre", eau.trouble, 1.0, Color(0.6, 0.42, 0.25), Color(0.6, 0.42, 0.25))
+		var avis := "Le bassin fournit %d %% de l'eau" % roundi((1.0 - eau.secours) * 100.0)
+		if eau.perte > 0.03:
+			avis = "Eau sale : %d %% d'or perdu. Agrandis ou cure le bassin" % roundi(eau.perte * 100.0)
+		elif eau.fond < eau.mini:
+			avis = "Peu de fond : attends qu'il se remplisse, ou cure-le"
+		_gauche(avis, o + Vector2(24, 158), 15, ROUGE if eau.perte > 0.03 else Color(1, 1, 1, 0.85))
+	draw_line(o + Vector2(24, 176), o + Vector2(406, 176), Color(1, 1, 1, 0.2), 1.0)
+	_goutte(o + Vector2(32, 200), JAUNE)
+	_gauche("Pompe de fosse", o + Vector2(48, 206), 19)
+	var etat := "%s par semaine, %s par minute" % [dollars(eco.pompe_location), dollars(eco.pompe_carburant)]
+	if eau.louee:
+		etat = "à poser" if not eau.posee else "arrêtée" if not eau.marche else "tire %d m³ par minute" % roundi(eau.pompe) if eau.pompe > 1.0 else "à sec, ne consomme rien"
+	_gauche(etat, o + Vector2(24, 230), 15, Color(1, 1, 1, 0.85))
 
 
 func _dessiner_bilan() -> void:

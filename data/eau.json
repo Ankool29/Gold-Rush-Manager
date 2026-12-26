@@ -1,0 +1,17 @@
+{
+	"nappe_sous_mousse_m": 1.75,
+	"suinte_paroi": 0.0035,
+	"suinte_fond": 0.0002,
+	"infiltre_m_s": 0.0002,
+	"pompe_m3_min": 20.0,
+	"secours_m3_min": 8.0,
+	"par_m3": 2.0,
+	"boue_part": 0.1667,
+	"decante_s": 90.0,
+	"propre": 0.015,
+	"sale": 0.05,
+	"perte_max": 0.25,
+	"fond_mini_m": 0.5,
+	"gue_m": 0.8,
+	"or_lave": 0.3
+}

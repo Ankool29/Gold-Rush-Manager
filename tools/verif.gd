@@ -256,6 +256,7 @@ func _chargement() -> void:
 	_argent()
 	_reprise()
 	_equipe()
+	_eau()
 
 
 func _piloter(c: Chantier, tour: float, r: float, h: float, pli: float) -> bool:
@@ -347,6 +348,7 @@ func _lavage() -> void:
 		var c := Chantier.new(sol)
 		var t := c.tombereau
 		var us := c.usine
+		c.eau.p.secours_m3_min = 1000.0
 		us.debit = essai[3]
 		c.actif = Chantier.TOMBEREAU
 		t.pos = us.entree() + Vector2(0, -Tombereau.AV - Tombereau.AR - 3.6)
@@ -373,6 +375,7 @@ func _lavage() -> void:
 	var sol := Sol.new(Donnees.charger("terrain"))
 	var c := Chantier.new(sol)
 	c.usine.debit = 20.0
+	c.usine.eau = null
 	var lave := 0.0
 	for i in 60 * 900:
 		if c.usine.tremie.vol < 5.0:
@@ -493,6 +496,9 @@ func _equipe() -> void:
 	c.conducteurs[1].donner({"zone": zone})
 	c.conducteurs[2].donner({"point": Vector2(10, -10)})
 	c.usine.debit = 12.0
+	c.commercer("pompe", 1.0)
+	c.eau.aspire[1] = zone.get_center()
+	c.eau.rejette[1] = Vector2(-38, -38)
 	var bennes := 0
 	var pleine := false
 	var or0 := c.usine.or_total()
@@ -526,3 +532,145 @@ func _equipe() -> void:
 	c.gaz = 0.0
 	c.rendre_volant()
 	controle(c.confie(Chantier.TOMBEREAU), "volant rendu")
+
+
+## Creuse une fosse d'un coup (essais).
+func _fosse(sol: Sol, r: Rect2, fond: Callable) -> void:
+	for z in range(roundi((r.position.y + 50) * 4), roundi((r.end.y + 50) * 4)):
+		for x in range(roundi((r.position.x + 50) * 4), roundi((r.end.x + 50) * 4)):
+			var i := z * Sol.N + x
+			sol._prendre(i, maxf(sol.h[i] - fond.call(i), 0.0))
+
+
+func _eau() -> void:
+	# Une fosse jusqu'à la roche se remplit, la pompe la vide, un fossé la fait couler.
+	var c := Chantier.new(Sol.new(Donnees.charger("terrain")))
+	var s := c.sol
+	var o := c.eau
+	_fosse(s, Rect2(-6, -16, 12, 12), func(i: int) -> float: return s.z_roche[i])
+	o.reprendre()
+	var t := Time.get_ticks_usec()
+	var l := ""
+	for n in 60 * 60 * 25:
+		o.avancer(1.0 / 60)
+		if n % 18000 == 17999:
+			l += " %d min %.0f m³" % [n / 3600 + 1, o.volume() - o.citerne]
+	t = Time.get_ticks_usec() - t
+	var plein := o.volume()
+	print("fosse 12 × 12 m :%s ; profondeur au centre %.2f m ; calcul %.2f ms par image" % [l, o.profondeur(Vector2(0, -10)), t / 1000.0 / 90000])
+	controle(plein > 80.0 and absf(o.entrees - o.sorties - plein) < 0.01 * plein, "eau suivie")
+	c.commercer("pompe", 1.0)
+	o.aspire[1] = Vector2(3, -8)
+	o.rejette[1] = Vector2(-30, -30)
+	var min_vide := 0
+	for n in 60 * 60 * 20:
+		c.avancer(1.0 / 60)
+		if o.profondeur(Vector2(0, -10)) < 0.25:
+			min_vide = n
+			break
+	print("pompe : à sec en %.1f min, reste %.2f m, carburant %.0f $, eau rejetée %.0f m³" % [min_vide / 3600.0, o.profondeur(Vector2(0, -10)), c.eco.carburant, o.volume() - o.citerne])
+	controle(min_vide > 0, "la pompe vide la fosse")
+	controle(absf(o.entrees - o.sorties - o.volume()) < 0.01 * plein, "eau suivie avec la pompe")
+	c = Chantier.new(Sol.new(Donnees.charger("terrain")))
+	var s2 := c.sol
+	o = c.eau
+	var y := s2.hauteur(Vector2(-20, 0))
+	_fosse(s2, Rect2(-30, -5, 10, 10), func(_i: int) -> float: return y - 1.2)
+	_fosse(s2, Rect2(-20, -1, 14, 2), func(_i: int) -> float: return y - 1.4)
+	_fosse(s2, Rect2(-6, -4, 8, 8), func(_i: int) -> float: return y - 3.0)
+	o.reprendre()
+	for z in range(46, 55):
+		for x in range(21, 30):
+			o.e[z * Eau.N + x] = 1.0
+	for z in Eau.N:
+		o._sonder(z)
+	o.entrees = o.volume()
+	for n in 60 * 120:
+		o.avancer(1.0 / 60)
+	var bas := 0.0
+	for z in range(46, 55):
+		for x in range(44, 53):
+			bas += o.e[z * Eau.N + x]
+	print("fossé : %.0f m³ passés en bas sur 81 en 2 min" % bas)
+	controle(bas > 40.0, "le fossé coule")
+	# Usine : secours seul, puis circuit fermé avec bassin, 20 minutes.
+	for ferme: bool in [false, true]:
+		c = Chantier.new(Sol.new(Donnees.charger("terrain")))
+		var s3 := c.sol
+		o = c.eau
+		if ferme:
+			_fosse(s3, Rect2(12, 14, 10, 10), func(_i: int) -> float: return s3.hauteur(Vector2(17, 13)) - 1.5)
+			o.aspire[0] = Vector2(14, 22)
+			o.rejette[0] = Vector2(20, 16)
+		o.reprendre()
+		var avant := s3.bilan()
+		var lave := 0.0
+		var orr := 0.0
+		var sale := 0.0
+		for n in 60 * 60 * 20:
+			if c.usine.tremie.vol < 5.0:
+				c.usine.tremie.ajouter(20.0, 1.0, 1.0)
+				lave += 20.0
+				orr += 20.0
+			if c.usine.tapis > 50.0:
+				c.usine.nettoyer()
+			if c.usine.bouchee or n % 3600 == 0:  # résidus dégagés
+				for x in range(-40, 41):
+					for z in range(-40, 41):
+						var i := s3.indice(c.usine.sortie() + Vector2(x, z) * 0.25)
+						if s3.h[i] > s3.place[i] + 0.3:
+							avant.x -= (s3.h[i] - s3.place[i] - 0.3) / 1.25 * 0.0625
+							s3.h[i] = s3.place[i] + 0.3
+			c.avancer(1.0 / 60)
+			sale = maxf(sale, o.perte())
+		var fait := lave - c.usine.tremie.vol
+		print("%s : %.0f m³ lavés en 20 min, perte max par eau sale %d %%, trouble %.3f, fond au tuyau %.2f m, boue déposée ou en suspension %.1f m³, secours %d %%" % ["circuit fermé" if ferme else "secours seul", fait, sale * 100, o.trouble, o.profondeur(o.aspire[0]) if ferme else 0.0, fait / 6.0 if ferme else 0.0, o.secours * 100])
+		controle((fait > 120.0 and sale < 0.12) if ferme else (fait > 70.0 and fait < 90.0), "eau de l'usine")
+		var apres := s3.bilan()
+		var ecart := apres.x + (c.usine.volume_total() + o.boue_total()) / 1.25 - avant.x - lave / 1.25
+		print("   écart de volume de terre %.2f m³, écart d'eau %.3f m³" % [ecart, o.entrees - o.sorties - o.volume()])
+		controle(absf(ecart) < 1.5, "terre conservée avec la boue")
+	# Bassin trop petit : l'eau revient sale.
+	c = Chantier.new(Sol.new(Donnees.charger("terrain")))
+	var s5 := c.sol
+	o = c.eau
+	_fosse(s5, Rect2(15, 16, 5, 4), func(_i: int) -> float: return -1.6)
+	o.aspire[0] = Vector2(15.5, 18)
+	o.rejette[0] = Vector2(19.5, 18)
+	o.reprendre()
+	var perte := 0.0
+	for n in 60 * 60 * 10:
+		if c.usine.tremie.vol < 5.0:
+			c.usine.tremie.ajouter(20.0, 1.0, 1.0)
+		c.avancer(1.0 / 60)
+		perte = maxf(perte, o.perte())
+	print("bassin de 5 × 4 m : perte max %d %%, fond %.2f m" % [perte * 100, o.profondeur(o.aspire[0])])
+	controle(perte > 0.08, "un petit bassin coûte de l'or")
+	# Un engin refuse l'eau profonde et peut en ressortir.
+	c = Chantier.new(Sol.new(Donnees.charger("terrain")))
+	var s4 := c.sol
+	o = c.eau
+	_fosse(s4, Rect2(-8, -20, 16, 12), func(i: int) -> float: return maxf(s4.z_roche[i], -0.3 * maxf(0.0, -7.0 - (i / Sol.N * 0.25 - 50.0)) + 0.2))
+	o.reprendre()
+	for k in Eau.N * Eau.N:
+		if o.fond[k] < -0.8:
+			o.e[k] = -0.8 - o.fond[k]
+	o.reprendre()
+	c.bulldozer.pos = Vector2(0, -2)
+	c.bulldozer.reposer(1.0)
+	c.gaz = 1.0
+	c.lame = 1.0
+	for n in 60 * 15:
+		c.avancer(1.0 / 60)
+	var p1 := o.profondeur(c.bulldozer.pos)
+	var stop := c.bulldozer.pos.y
+	c.gaz = -1.0
+	for n in 60 * 5:
+		c.avancer(1.0 / 60)
+	print("gué : arrêt dans %.2f m d'eau à z %.1f, puis recule jusqu'à %.1f" % [p1, stop, c.bulldozer.pos.y])
+	controle(p1 < 0.85 and p1 > 0.3 and c.bulldozer.pos.y > stop + 4.0, "gué")
+	var d := Sauvegarde.copier(c)
+	Sauvegarde.ecrire(d, "user://eau.sav")
+	var b := Chantier.new(Sol.new(Donnees.charger("terrain")))
+	controle(Sauvegarde.charger(b, "user://eau.sav") and b.eau.e == c.eau.e and absf(b.eau.entrees - b.eau.sorties - b.eau.volume()) < 0.1, "eau reprise")
+	DirAccess.remove_absolute("user://eau.sav")

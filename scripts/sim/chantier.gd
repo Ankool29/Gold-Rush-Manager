@@ -12,6 +12,8 @@ var pelle: Pelle
 var tombereau: Tombereau
 var usine: Usine
 var eco: Economie
+var eau: Eau
+var noye := [0.0, 0.0, 0.0]  ## secondes d'avis « trop d'eau » restantes, par engin
 var engins: Array[Engin]
 var conducteurs: Array[Conducteur]
 var actif := BULLDOZER
@@ -37,6 +39,9 @@ func _init(s: Sol) -> void:
 	tombereau = Tombereau.new(sol, d.tombereau)
 	pelle.benne = tombereau
 	usine = Usine.new(sol, Donnees.charger("usine"))
+	eau = Eau.new(sol, Donnees.charger("eau"))
+	usine.eau = eau
+	pelle.eau = eau
 	eco = Economie.new(Donnees.charger("economie"))
 	engins = [bulldozer, pelle, tombereau]
 	conducteurs = [ConducteurBulldozer.new(self, bulldozer), ConducteurPelle.new(self, pelle), ConducteurTombereau.new(self, tombereau)]
@@ -53,6 +58,7 @@ func refaire(graine := 1) -> void:
 	for e: Engin in [bulldozer, pelle, tombereau]:
 		e.call("replacer")
 	usine.replacer()
+	eau.replacer()
 
 
 ## Le bulldozer confié est-il encore en train de décaper la zone de la pelle ?
@@ -105,11 +111,13 @@ func avancer(dt: float) -> void:
 	_pair = not _pair
 	if _pair:
 		sol.ebouler()
+	eau.louee = eco.pompe
+	eau.avancer(dt)
 	var coffre := usine.coffre
 	usine.avancer(dt)
 	eco.recolte += usine.coffre - coffre
 	var avant_dispo := eco.statut.duplicate()
-	eco.avancer(dt, moteurs)
+	eco.avancer(dt, moteurs, eau.debits[Eau.FOSSE] > 1.0)
 	for i in engins.size():
 		if avant_dispo[i] != Economie.ABSENT and not eco.dispo(i):
 			_partir(i)
@@ -119,6 +127,7 @@ func _conduire(i: int, dt: float, g: float, t: float, l: float, f: float, o: flo
 	var e := engins[i]
 	var avant := e.etat()
 	var choc := _choc(e)
+	var gue := eau.profondeur(e.pos)
 	match i:
 		BULLDOZER:
 			bulldozer.avancer(dt, g, t, l)
@@ -132,6 +141,14 @@ func _conduire(i: int, dt: float, g: float, t: float, l: float, f: float, o: flo
 		e.restaurer(avant)
 		if confie(i):  # flanc contre flanc, ni l'avant ni l'arrière ne dégage : il s'écarte de côté
 			e.pos += _ecart * 0.015
+	# Trop d'eau devant : il refuse, mais peut toujours remonter.
+	var fond := eau.profondeur(e.pos)
+	if fond > eau.p.gue_m and fond > gue:
+		e.restaurer(avant)
+		noye[i] = 3.0
+	noye[i] = maxf(noye[i] - dt, 0.0)
+	if noye[i] > 0.0:
+		conducteurs[i].noyer()
 
 
 ## L'engin quitte la concession ; sa terre reste au sol.
@@ -168,6 +185,8 @@ func commercer(ordre: String, valeur: float) -> bool:
 			if eco.rendre(i):
 				_partir(i)
 				return true
+		"pompe":
+			return eco.louer_pompe(valeur > 0.0)
 		"embaucher":
 			return eco.embaucher(i)
 		"renvoyer":

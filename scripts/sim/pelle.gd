@@ -17,6 +17,7 @@ const DEPART := Vector2(-10, 14)
 
 var godet := Charge.new()
 var benne: Tombereau        ## tombereau que l'on peut charger
+var eau: Eau
 var tourelle := 0.0         ## angle de la cabine par rapport aux chenilles
 var angles := PackedFloat32Array(REPOS)  ## flèche, balancier, godet
 var portee := 7.0           ## distance de la pointe à l'axe (m), déduite des angles
@@ -113,14 +114,29 @@ func avancer(dt: float, gaz: float, tour: float, fleche: float, godet_cmd: float
 	creuse = false
 	if godet.vol < p.godet_m3 and _vr < 0.3 and pli() > -0.35:
 		var avant_vol := godet.vol
+		var avant_or := godet.vol * godet.or_m
 		sol.creuser(pointe(), d, DEMI_GODET, 0.3, y + haut, godet, p.godet_m3)
 		creuse = godet.vol > avant_vol
+		if creuse and eau and eau.profondeur(pointe()) > 0.3:
+			_laver(godet.vol - avant_vol, godet.vol * godet.or_m - avant_or, d)
 	_renverser(2.0 * dt, d)
 	if absf(v) > 0.05:
 		var a := avant()
 		for i in 4:
 			for c: float in [-VOIE, VOIE]:
 				sol.marquer(pos + a * (i - 1.5) * 1.2 + Vector2(-a.y, a.x) * c)
+
+
+## Creuser sous l'eau : une part de l'or fin file et retombe au fond avec un peu de terre.
+func _laver(vol: float, g: float, d: Vector2) -> void:
+	var perdu: float = g * eau.p.or_lave
+	var q := vol * 0.1
+	if perdu <= 0.0 or godet.vol <= q:
+		return
+	var reste := godet.vol * godet.or_m - perdu
+	godet.vol -= q
+	godet.or_m = reste / godet.vol
+	sol.verser(pointe(), d, DEMI_GODET, 0.3, q, godet.part, perdu / q)
 
 
 func _bras(dt: float, gaz: float, tour: float, fleche: float, godet_cmd: float) -> void:

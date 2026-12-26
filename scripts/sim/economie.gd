@@ -5,7 +5,7 @@ extends RefCounted
 
 enum { ABSENT, LOUE, ACHETE }
 
-const CHAMPS := ["argent", "semaine", "temps", "cours", "historique", "statut", "du", "graine", "ventes", "carburant", "achats", "recolte", "equipe", "gages"]
+const CHAMPS := ["argent", "semaine", "temps", "cours", "historique", "statut", "du", "graine", "ventes", "carburant", "achats", "recolte", "equipe", "gages", "pompe", "pompe_due"]
 
 var p: Dictionary
 var argent := 0.0
@@ -17,6 +17,8 @@ var statut: Array = []                ## par engin : ABSENT, LOUE, ACHETE
 var du: Array = []                    ## location due cette semaine, même si l'engin est rendu avant
 var equipe: Array = []                ## par engin : un conducteur est embauché
 var gages: Array = []                 ## salaire dû cette semaine, même s'il est renvoyé avant
+var pompe := false                    ## pompe de fosse louée
+var pompe_due := false
 var graine := 1
 # Compte de la semaine
 var ventes := 0.0
@@ -40,6 +42,7 @@ func replacer(g := 1) -> void:
 	historique = [cours]
 	statut = [ACHETE, LOUE, LOUE]
 	equipe = [false, false, false]
+	pompe = false
 	bilan = {}
 	_nouvelle_semaine()
 
@@ -51,6 +54,7 @@ func _nouvelle_semaine() -> void:
 	recolte = 0.0
 	du = [false, statut[1] == LOUE, statut[2] == LOUE]
 	gages = equipe.duplicate()
+	pompe_due = pompe
 
 
 func dispo(i: int) -> bool:
@@ -67,17 +71,17 @@ func salaires() -> float:
 
 
 func locations() -> float:
-	var t := 0.0
+	var t: float = p.pompe_location if pompe_due else 0.0
 	for i in 3:
 		if du[i]:
 			t += p.location[i]
 	return t
 
 
-## `moteurs` : nombre d'engins qui travaillent.
-func avancer(dt: float, moteurs: int) -> void:
-	if moteurs > 0:
-		var c: float = moteurs * p.carburant_min / 60.0 * dt
+## `moteurs` : nombre d'engins qui travaillent ; `pompage` : la pompe de fosse tourne.
+func avancer(dt: float, moteurs: int, pompage := false) -> void:
+	if moteurs > 0 or pompage:
+		var c: float = (moteurs * p.carburant_min + (p.pompe_carburant_min if pompage else 0.0)) / 60.0 * dt
 		carburant += c
 		argent -= c
 	temps += dt
@@ -91,6 +95,7 @@ func _finir_semaine() -> void:
 	argent -= loc + sal + p.camp
 	var repartis := false
 	if argent < p.decouvert:
+		pompe = false
 		for i in 3:
 			if statut[i] == LOUE:
 				statut[i] = ABSENT
@@ -130,6 +135,14 @@ func rendre(i: int) -> bool:
 		return false
 	statut[i] = ABSENT
 	equipe[i] = false
+	return true
+
+
+func louer_pompe(oui: bool) -> bool:
+	if pompe == oui or (oui and argent < 0.0):
+		return false
+	pompe = oui
+	pompe_due = pompe_due or oui
 	return true
 
 

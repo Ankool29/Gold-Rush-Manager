@@ -50,10 +50,10 @@ func _ready() -> void:
 	Formes.boite(self, Vector3(1.0, 0.18, 6.0), Vector3(0, 3.2, 16.4), noir, -0.16)
 	Formes.boite(self, Vector3(0.2, 3.0, 0.2), Vector3(0, 1.5, 15.2), gris)
 	_chute = Formes.boite(self, Vector3(0.6, 1.0, 0.5), Vector3(0, 3.0, 19.4), _mat_chute)
-	# Bassin et pompe
-	Formes.cyl(self, 3.0, 0.08, Vector3(6.2, 0.05, 9.5), eau).scale = Vector3(1, 1, 1.5)
-	Formes.boite(self, Vector3(1.0, 0.8, 1.2), Vector3(3.4, 0.4, 9.5), jaune)
-	Formes.cyl(self, 0.1, 2.6, Vector3(2.1, 1.9, 9.5), gris).rotation.z = 0.7
+	# Citerne de l'arrivée de secours
+	Formes.cyl(self, 1.1, 2.4, Vector3(3.6, 1.2, 9.5), bleu)
+	Formes.cyl(self, 1.15, 0.12, Vector3(3.6, 2.45, 9.5), gris)
+	Formes.cyl(self, 0.1, 1.9, Vector3(2.0, 2.6, 9.5), gris).rotation.z = PI / 2
 
 
 func montrer(u: Usine, sol_y: float) -> void:
