@@ -35,6 +35,8 @@ var rouler := false                        ## pelle : le manche conduit les chen
 var charge := 0.0
 var charge_max := 18.0
 var part := 0.0                            ## part de graviers dans la charge
+var trou := {}                             ## côtés, fond, volume du trou où travaille l'engin
+var metre := false                         ## carreaux de 1 m sur le sol
 var titre := ""                            ## couche raclée ou état de l'engin
 var benne_levee := false
 var message := ""
@@ -132,6 +134,10 @@ func _centre() -> Vector2:
 
 func _rail() -> Rect2:
 	return Rect2(size.x - 92, _bas() - 390, 24, 260)
+
+
+func _place_metre() -> Vector2:
+	return Vector2(size.x - 50, _haut() + 104)
 
 
 func _place_batee() -> Vector2:
@@ -248,7 +254,8 @@ func _toucher_vitesse() -> void:
 ## Boutons visibles pour l'engin conduit : [place, action].
 func _boutons() -> Array:
 	var b := [[_place_refaire(), _toucher_refaire], [_place_engin(), changer.emit], [_place_batee(), batee.emit], [_place_tourner(), tourner.emit],
-			[_place_coffre(), _toucher_coffre], [_place_vitesse(), _toucher_vitesse]]
+			[_place_coffre(), _toucher_coffre], [_place_vitesse(), _toucher_vitesse],
+			[_place_metre(), func() -> void: metre = not metre]]
 	if confie and au_volant:
 		b.append([_place_volant(), rendre.emit])
 	if engin == Chantier.TOMBEREAU:
@@ -525,7 +532,22 @@ func _dessiner_charge() -> void:
 
 func _dessiner_boutons() -> void:
 	# Batée
-	var b := _place_batee()
+	# Mètre : carreaux au sol, et mesure du trou
+	var b := _place_metre()
+	draw_circle(b, 27, JAUNE if metre else FOND)
+	var km := Color.BLACK if metre else BLANC
+	draw_rect(Rect2(b + Vector2(-17, -7), Vector2(34, 14)), km, false, 2.0)
+	for k in 5:
+		draw_line(b + Vector2(-10 + k * 5, -7), b + Vector2(-10 + k * 5, 1 if k % 2 else -2), km, 2.0)
+	_texte("Mètre", b + Vector2(0, 46), 16)
+	if not trou.is_empty() and not panneau:
+		var c := Vector2(24, _haut() + 92)
+		draw_rect(Rect2(c, Vector2(262, 58 if not metre else 80)), Color(0, 0, 0, 0.42))
+		_gauche(("Trou %.0f × %.0f m, fond %.1f m" % [trou.cotes.x, trou.cotes.y, trou.fond]).replace(".", ","), c + Vector2(12, 24), 18)
+		_gauche(("Ici %.1f m de profondeur" % trou.ici).replace(".", ","), c + Vector2(12, 47), 15, Color(1, 1, 1, 0.8))
+		if metre:
+			_gauche("1 carreau = 1 m, trait fort = 5 m", c + Vector2(12, 69), 14, Color(1, 1, 1, 0.8))
+	b = _place_batee()
 	draw_circle(b, 27, FOND)
 	draw_set_transform(b, 0.0, Vector2(1.0, 0.5))
 	draw_circle(Vector2.ZERO, 19, Color(0.62, 0.64, 0.66))

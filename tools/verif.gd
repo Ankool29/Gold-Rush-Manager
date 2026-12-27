@@ -257,6 +257,7 @@ func _chargement() -> void:
 	_reprise()
 	_equipe()
 	_eau()
+	_amenage()
 
 
 func _piloter(c: Chantier, tour: float, r: float, h: float, pli: float) -> bool:
@@ -480,7 +481,7 @@ func _equipe() -> void:
 	c.pelle.reposer(1.0)
 	c.actif = Chantier.TOMBEREAU
 	var avant := c.sol.bilan()
-	controle(c.commercer("embaucher", 0.0) and c.eco.a_payer() == 600.0 + 1800.0 + c.eco.p.salaire, "salaire")
+	controle(c.commercer("embaucher", 0.0) and c.eco.a_payer() == c.eco.p.camp + c.eco.p.location[1] + c.eco.p.location[2] + c.eco.p.salaire, "salaire")
 	c.conducteurs[0].donner({"zone": zone, "sens": Vector2(-1, 0)})
 	var n := 0
 	while not c.conducteurs[0].alerte and n < 60 * 1500:
@@ -674,3 +675,34 @@ func _eau() -> void:
 	var b := Chantier.new(Sol.new(Donnees.charger("terrain")))
 	controle(Sauvegarde.charger(b, "user://eau.sav") and b.eau.e == c.eau.e and absf(b.eau.entrees - b.eau.sorties - b.eau.volume()) < 0.1, "eau reprise")
 	DirAccess.remove_absolute("user://eau.sav")
+
+
+## Nouvelle partie : bassin prêt à l'emploi, mesure des trous, ancienne partie remise à flot.
+func _amenage() -> void:
+	var c := Chantier.new(Sol.new(Donnees.charger("terrain")))
+	controle(c.sol.trou(Vector2.ZERO).is_empty(), "pas de trou au départ")
+	controle(c.amenager() and not c.amenager(), "bassin posé une fois")
+	for n in 60 * 60 * 5:
+		if c.usine.tremie.vol < 5.0:
+			c.usine.tremie.ajouter(20.0, 1.0, 1.0)
+		c.avancer(1.0 / 60)
+	print("bassin offert : usine à %.1f m³/min après 5 min, fond %.2f m, perte %d %%" % [c.usine.reel, c.eau.profondeur(c.eau.aspire[0]), c.eau.perte() * 100])
+	controle(c.usine.reel > 7.0 and c.eau.perte() < 0.05, "plein débit dès le départ")
+	var s := c.sol
+	_fosse(s, Rect2(-20, -20, 9, 6), func(i: int) -> float: return s.z_sterile[i] + 0.25 - 1.5)
+	var m := s.trou(Vector2(-16, -17))
+	print("mesure d'un trou de 9 × 6 × 1,5 m : %s" % m)
+	controle(absf(m.cotes.x - 9.0) <= 0.5 and absf(m.cotes.y - 6.0) <= 0.5 and absf(m.fond - 1.5) < 0.1 and absf(m.vol - 81.0) < 9.0, "mesure du trou")
+	# Partie d'avant : même fichier sans la marque « amenage », en négatif.
+	var a := Chantier.new(Sol.new(Donnees.charger("terrain")))
+	a.eco.argent = -900.0
+	var d := Sauvegarde.copier(a)
+	d.erase("amenage")
+	Sauvegarde.ecrire(d, "user://vieux.sav")
+	var b := Chantier.new(Sol.new(Donnees.charger("terrain")))
+	controle(Sauvegarde.charger(b, "user://vieux.sav") and b.eco.argent == 6000.0 and b.eau.circuit(), "ancienne partie remise à flot")
+	b.eco.argent = -900.0
+	Sauvegarde.ecrire(Sauvegarde.copier(b), "user://vieux.sav")
+	controle(Sauvegarde.charger(a, "user://vieux.sav") and a.eco.argent == -900.0, "une seule fois")
+	for f: String in ["user://vieux.sav", "user://vieux.sav.bak"]:
+		DirAccess.remove_absolute(f)

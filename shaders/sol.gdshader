@@ -14,6 +14,7 @@ uniform vec2 vise = vec2(1000.0);  // point sous le godet, pour viser
 uniform vec4 zone_b = vec4(1000.0);  // bulldozer : coin, coin opposé
 uniform vec2 sens_b = vec2(0.0);     // côté où pousser
 uniform vec4 zone_p = vec4(1000.0);  // pelle
+uniform bool grille = false;         // carreaux de 1 m, trait fort tous les 5 m
 uniform vec2 point_t = vec2(1000.0); // chargement du tombereau
 
 varying vec3 monde;
@@ -95,6 +96,13 @@ void fragment() {
 	c = mix(c, vec3(0.15, 0.6, 1.0), zone(monde.xz, zone_p));
 	float dt = distance(monde.xz, point_t);
 	c = mix(c, vec3(1.0), max(1.0 - smoothstep(0.1, 0.18, abs(dt - 1.8)), dt < 0.4 ? 1.0 : 0.0));
+	if (grille) {
+		vec2 l = fwidth(monde.xz);
+		vec2 u = abs(fract(monde.xz + 0.5) - 0.5) / l;
+		vec2 g = abs(fract(monde.xz / 5.0 + 0.5) - 0.5) * 5.0 / l;
+		float loin = 1.0 - smoothstep(0.12, 0.35, max(l.x, l.y));
+		c = mix(c, vec3(1.0), max(0.14 * loin * (1.0 - smoothstep(0.6, 1.5, min(u.x, u.y))), 0.38 * (1.0 - smoothstep(0.8, 1.8, min(g.x, g.y)))));
+	}
 	ALBEDO = c;
 	ROUGHNESS = 0.95;
 	SPECULAR = 0.15;

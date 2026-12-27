@@ -34,7 +34,7 @@ static func remettre(o: Object, d: Dictionary) -> void:
 static func copier(c: Chantier) -> Dictionary:
 	return {"version": VERSION, "terrain": c.sol.reglages(), "sol": lire_champs(c.sol, SOL + ["eveil"]),
 			"engins": c.engins.map(func(e: Engin) -> Dictionary: return lire_champs(e, e.champs())),
-			"usine": lire_champs(c.usine, Usine.CHAMPS), "eco": lire_champs(c.eco, Economie.CHAMPS), "actif": c.actif,
+			"usine": lire_champs(c.usine, Usine.CHAMPS), "eco": lire_champs(c.eco, Economie.CHAMPS), "actif": c.actif, "amenage": true,
 			"eau": lire_champs(c.eau, Eau.CHAMPS),
 			"ordres": c.conducteurs.map(func(k: Conducteur) -> Dictionary: return k.ordre.duplicate())}
 
@@ -65,6 +65,9 @@ static func charger(c: Chantier, fichier := FICHIER) -> bool:
 		var d: Variant = f.get_var()
 		if not (d is Dictionary) or d.get("version") != VERSION or d.sol.h.size() != Sol.N * Sol.N:
 			continue
+		if not d.has("amenage"):  # partie d'avant l'enrichissement du terrain
+			d.terrain = d.terrain.duplicate(true)
+			d.terrain.or_g_m3 = c.sol.reglages().or_g_m3.duplicate()
 		c.sol.regler(d.terrain)
 		remettre(c.sol, d.sol)
 		c.sol.change = true
@@ -80,5 +83,8 @@ static func charger(c: Chantier, fichier := FICHIER) -> bool:
 		var ordres: Array = d.get("ordres", [{}, {}, {}])  # parties d'avant les conducteurs
 		for i in ordres.size():
 			c.conducteurs[i].donner(ordres[i])
+		if not d.has("amenage"):  # partie d'avant le bassin offert et la baisse des frais : on remet à flot
+			c.amenager()
+			c.eco.argent = maxf(c.eco.argent, 6000.0)
 		return true
 	return false

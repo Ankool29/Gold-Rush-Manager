@@ -13,6 +13,8 @@ var pelle_vue := PelleVue.new()
 var tombereau_vue := TombereauVue.new()
 var usine_vue := UsineVue.new()
 var eau_vue := EauVue.new()
+var _trou := {}          ## mesure du trou où travaille l'engin, faite dans le fil de calcul
+var _tic := 0
 var _asp := Vector2.INF  ## aspiration choisie, en attente du rejet
 var suivi := Node3D.new()   ## point que regarde la caméra
 var cam := Camera3D.new()
@@ -44,6 +46,9 @@ func _ready() -> void:
 		_dist = DISTANCES[chantier.actif]
 		rafraichir()
 		_cap_cam = _cap_vise
+	else:
+		chantier.amenager()
+		rafraichir()
 	_montrer()
 	reset_physics_interpolation()
 	cam.far = 260
@@ -213,6 +218,7 @@ func _tracer(a: Vector2, b: Vector2, fini: bool) -> void:
 		var z := Rect2(p, (q - p).clamp(Vector2(-20, -20), Vector2(20, 20))).abs()
 		sol_vue.mat.set_shader_parameter("zone_p" if i == Chantier.PELLE else "zone_b", Vector4(z.position.x, z.position.y, z.end.x, z.end.y))
 		sol_vue.mat.set_shader_parameter("sens_b", Vector2.ZERO)
+		cde.consigne = "%d × %d m" % [roundi(z.size.x), roundi(z.size.y)]
 		if not fini:
 			return
 		if minf(z.size.x, z.size.y) < 4.0:
@@ -220,7 +226,7 @@ func _tracer(a: Vector2, b: Vector2, fini: bool) -> void:
 			return
 		if i == Chantier.BULLDOZER:
 			_zone = z
-			cde.consigne = "Appuie du côté où pousser la terre"
+			cde.consigne = "%d × %d m. Appuie du côté où pousser la terre" % [roundi(z.size.x), roundi(z.size.y)]
 			return
 		ordre = {"zone": z}
 	if fini:
@@ -294,6 +300,15 @@ func _simuler(dt: float, pas: int) -> void:
 	_lent = lerpf(_lent, n, 0.03)
 	eau_vue.preparer(chantier.eau)
 	sol_vue.preparer()
+	_tic += 1
+	if _tic % 45 == 0:
+		var e := chantier.engins[chantier.actif]
+		var ou := e.pos
+		if chantier.actif == Chantier.PELLE:
+			ou = chantier.pelle.pointe()
+		elif chantier.actif == Chantier.BULLDOZER:
+			ou += e.avant() * Bulldozer.LAME_AV
+		_trou = sol.trou(ou)
 
 
 func _finir() -> void:
@@ -365,6 +380,8 @@ func _etat() -> void:
 	cde.confie = chantier.eco.equipe[i] and not chantier.conducteurs[i].ordre.is_empty()
 	cde.au_volant = chantier.au_volant
 	cde.reelle = _lent
+	cde.trou = _trou
+	sol_vue.mat.set_shader_parameter("grille", cde.metre or cde.pose >= 0)
 	if chantier.confie(i):
 		cde.titre = chantier.conducteurs[i].avis
 	elif chantier.noye[i] > 0.0:

@@ -23,6 +23,13 @@ Statut : En cours (cahier validé le 26/12/2026) ; livrée, à tester sur le té
 
 **Mesuré en codant** : 12 × 12 m creusés à la roche = 43 m³ d'eau en 5 min, 145 m³ en 25 min ; la pompe assèche en 9 min. Circuit fermé : l'usine lave 137 m³ en 20 min contre 81 au secours seul. Bassin de 5 × 4 m : 25 % de perte. Tant que le bassin se remplit, le secours fournit d'abord. Au plus 14 m³/min de graviers (20 de pompe + 8 de secours).
 
+**Retour du joueur (27/12)** : « difficile d'être rentable, on ne connaît pas les dimensions des trous ». Corrigé :
+- Bassin de 10 × 11 m déjà creusé, en eau, pompe d'usine posée (`Chantier.amenager`) ; ajouté aussi aux parties en cours si la place est libre.
+- Frais baissés : départ 10 000 $, camp 500, locations 700 / 600, salaire 400, carburant 40 $/min, pompe 200 $ et 20 $/min. Terrain 25 % plus riche. Ancienne partie remise une fois à 6 000 $ au moins.
+- Le tombereau confié recule jusqu'à la pelle ; coincé, il est tiré par le bulldozer (`renfort`).
+- Essai d'une heure, équipe complète louée : de 10 000 à 14 700 $, plus bas 5 100 $ (avant : passage sous zéro vers 45 min, même sans salaires).
+- Mesure du trou à l'écran, bouton « Mètre » (carreaux de 1 m), taille des zones pendant le tracé.
+
 **Commandes** : onglet « Eau » dans le panneau (pompes, niveau et propreté du bassin) ; icône goutte ; tuyaux visibles au sol. Eau claire ou brune selon la boue.
 
 **Partie en cours** : elle se charge ; une fosse déjà creusée sous la nappe se remplit peu à peu.

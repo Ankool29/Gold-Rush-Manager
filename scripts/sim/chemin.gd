@@ -28,7 +28,7 @@ static func _case(p: Vector2) -> int:
 
 
 ## Poses [position, cap, sens] du départ au but, ou [] sans chemin. `libre` : cap d'arrivée quelconque.
-static func chercher(h: PackedFloat32Array, obstacles: Array[Vector3], depart: Vector2, cap: float, but: Vector2, cap_but: float, libre: bool, monte_max: float, descend_max := 0.5) -> Array:
+static func chercher(h: PackedFloat32Array, obstacles: Array[Vector3], depart: Vector2, cap: float, but: Vector2, cap_but: float, libre: bool, monte_max: float, descend_max := 0.5, marge_cap := 0.2) -> Array:
 	var gx := PackedFloat32Array()
 	var gz := PackedFloat32Array()
 	var pris := PackedByteArray()
@@ -64,7 +64,7 @@ static func chercher(h: PackedFloat32Array, obstacles: Array[Vector3], depart: V
 			continue
 		vus[cle] = true
 		essais += 1
-		if p.distance_to(but) < 1.3 and (libre or absf(wrapf(a - cap_but, -PI, PI)) < 0.2):
+		if p.distance_to(but) < 1.3 and (libre or absf(wrapf(a - cap_but, -PI, PI)) < marge_cap):
 			var o := []
 			while i >= 0:
 				o.push_front([poses[i][0], poses[i][1], poses[i][2]])

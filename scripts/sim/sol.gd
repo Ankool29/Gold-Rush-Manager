@@ -461,3 +461,45 @@ func bilan() -> Vector2:
 		v += place[i] + meuble / _foison
 		g += _or_sous(i, place[i]) + meuble * or_m[i]
 	return Vector2(v, g) * C * C
+
+
+## Profondeur sous le terrain d'origine (m), à l'épaisseur de mousse près.
+func creuse_a(i: int) -> float:
+	return z_sterile[i] + 0.25 - h[i]
+
+
+## Mesure le trou où se trouve un point : côtés, fond, volume. Vide s'il n'y a pas de trou.
+func trou(ou: Vector2) -> Dictionary:
+	const SEUIL := 0.4
+	const PAS := 2      # une case sur deux : 50 cm
+	const M := 200
+	var d := indice(ou)
+	var depart := clampi(d / N / PAS, 1, M - 2) * M + clampi(d % N / PAS, 1, M - 2)
+	var vus := {depart: true}
+	var file := PackedInt32Array([depart])
+	var a := Vector2i(M, M)
+	var b := Vector2i.ZERO
+	var fond := 0.0
+	var vol := 0.0
+	var k := 0
+	while k < file.size() and k < 6400:
+		var c := file[k]
+		k += 1
+		var x := c % M
+		var z := c / M
+		var y := creuse_a(z * PAS * N + x * PAS)
+		if y < SEUIL:
+			continue
+		a = Vector2i(mini(a.x, x), mini(a.y, z))
+		b = Vector2i(maxi(b.x, x), maxi(b.y, z))
+		fond = maxf(fond, y)
+		vol += y * 0.25
+		if x < 2 or z < 2 or x > M - 3 or z > M - 3:
+			continue
+		for v: int in [c - 1, c + 1, c - M, c + M]:
+			if not vus.has(v):
+				vus[v] = true
+				file.append(v)
+	if vol < 1.0:
+		return {}
+	return {"cotes": Vector2(b.x - a.x + 1, b.y - a.y + 1) * 0.5, "fond": fond, "vol": vol, "ici": maxf(creuse_a(d), 0.0)}

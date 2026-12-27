@@ -5,9 +5,10 @@
 - Le bras de la pelle peut traverser les autres engins (seuls les châssis se bloquent) ; le godet passe au-dessus de la benne.
 - Les engins ne s'enlisent pas et ne sont pas freinés par la nature du sol.
 - Clé de signature : secret `CLE_BASE64` enregistré par le joueur le 26/12. Ne jamais la changer : une autre clé obligerait à désinstaller et ferait perdre la partie.
-- Conducteurs : après 40 à 50 minutes sur une même fosse, le camion finit souvent par demander une rampe ; il ne sait pas la faire lui-même.
+- Conducteurs : corrigé le 27/12 (marche arrière et renfort) ; à surveiller sur des fosses de plus d'une heure.
 - Conducteurs : personne ne dégage le tas de résidus de l'usine, qui se bouche après une dizaine de bennes. C'est au joueur (prévu au cahier).
 - Vitesse ×4 : 60 ips stables sur le téléphone avec trois conducteurs (26/12).
 - Eau : pas mesurée sur le téléphone. Ici 0,25 ms par image de calcul ; l'affichage ajoute une surface transparente.
 - Eau : une petite fosse creusée peu à peu par l'équipe se noie à peine (30 m³ en 40 min) ; la pompe ne devient utile que sur une fosse large ou restée ouverte. À régler selon l'avis du joueur (`suinte_paroi`).
 - Eau : la terre versée dans l'eau ne la trouble pas ; les fossés de moins de 2 m de large passent mal (grille de 1 m).
+- Mesure du trou : côtés pris selon les axes de la carte, donc trop grands pour un trou creusé de travers ; deux trous qui se touchent n'en font qu'un.

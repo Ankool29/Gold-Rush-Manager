@@ -1,16 +1,16 @@
 {
-	"argent_depart": 6000.0,
+	"argent_depart": 10000.0,
 	"semaine_s": 1200.0,
 	"decouvert": -2000.0,
-	"camp": 600.0,
-	"salaire": 500.0,
-	"carburant_min": 80.0,
-	"pompe_location": 300.0,
-	"pompe_carburant_min": 40.0,
+	"camp": 500.0,
+	"salaire": 400.0,
+	"carburant_min": 40.0,
+	"pompe_location": 200.0,
+	"pompe_carburant_min": 20.0,
 	"cours_depart": 3650.0,
 	"cours_rappel": 0.15,
 	"cours_ecart": 220.0,
 	"cours_bornes": [2400.0, 5200.0],
-	"location": [0.0, 1000.0, 800.0],
+	"location": [0.0, 700.0, 600.0],
 	"achat": [0.0, 9000.0, 7000.0]
 }

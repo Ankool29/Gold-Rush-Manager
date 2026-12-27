@@ -10,6 +10,7 @@ var _troncons: Array = []      ## suites de poses de même sens
 var _tache := -1               ## recherche de chemin dans un autre fil
 var _trouve := []
 var _gene := false
+var _eau_gene := false
 var gene := false              ## un engin bouche le seul passage : la pelle doit s'écarter
 var _echecs := 0               ## recherches de suite sans chemin : on les espace
 var _pannes := 0               ## arrêts de suite sur le même trajet
@@ -114,6 +115,16 @@ func _planifier_sortie(dt: float) -> bool:
 	return true
 
 
+## Sens de la sortie : du milieu de la zone creusée vers le point de chargement.
+func _cap_sortie() -> float:
+	var o := c.conducteurs[Chantier.PELLE].ordre
+	if o.has("zone"):
+		var d: Vector2 = ordre.point - o.zone.get_center()
+		if d.length() > 3.0 or not ordre.has("sortie"):
+			ordre.sortie = cap_vers(d)
+	return ordre.get("sortie", INF)
+
+
 func _noter(i: int) -> void:
 	_pistes[i] = []
 	for n: Array in _trouve:
@@ -139,6 +150,7 @@ func _planifier(dt: float, but: Vector2, cap_but: float, libre: bool, charge := 
 		obstacles.append_array(_pieges)
 		var lacs := c.eau.obstacles()
 		obstacles.append_array(lacs)
+		var sec := c.usine.cercles()
 		var fixes := c.usine.cercles()
 		fixes.append_array(lacs)
 		fixes.append_array(_pieges)
@@ -146,15 +158,28 @@ func _planifier(dt: float, but: Vector2, cap_but: float, libre: bool, charge := 
 		var plein: float = t.p.pente_max_charge * 0.92
 		var limite: float = plein if charge or libre else lerpf(t.p.pente_max_vide, t.p.pente_max_charge, t.benne.vol / t.p.benne_m3) * 0.92
 		var descente := plein if libre else 0.5
+		t.renfort = 0.0
+		if _echecs >= 2:  # coincé : le bulldozer le tire
+			t.renfort = 0.3
+			limite += 0.27
+			descente = 0.65
+		var recul := _cap_sortie() if phase == PARTIR_CHARGER and not c.decapage() else INF
 		var h := Chemin.relief(c.sol)
 		var ou := t.centre_benne()
 		var cap := t.cap2
 		var travail := func() -> void:
 			_gene = false
-			_trouve = Chemin.chercher(h, obstacles, ou, cap, but, cap_but, libre, limite, descente)
+			_trouve = []
+			if recul != INF:  # se garer nez vers la sortie, comme un vrai chauffeur
+				_trouve = Chemin.chercher(h, obstacles, ou, cap, but, recul, false, limite, descente, 0.6)
+			if _trouve.is_empty():
+				_trouve = Chemin.chercher(h, obstacles, ou, cap, but, cap_but, libre, limite, descente)
 			if _trouve.is_empty():
 				_trouve = Chemin.chercher(h, fixes, ou, cap, but, cap_but, libre, limite, descente)
 				_gene = not _trouve.is_empty()
+				_eau_gene = false
+				if _trouve.is_empty() and not lacs.is_empty():
+					_eau_gene = not Chemin.chercher(h, sec, ou, cap, but, cap_but, libre, limite, descente).is_empty()
 		if c.synchrone:
 			travail.call()
 		else:
@@ -172,10 +197,12 @@ func _planifier(dt: float, but: Vector2, cap_but: float, libre: bool, charge := 
 		return false
 	if _trouve.is_empty():
 		_pieges.clear()
-		_signaler("Pas de chemin : il faut une rampe")
+		_signaler("Trop d'eau : pompe la fosse" if _eau_gene else "Pas de chemin : il faut une rampe")
 		_echecs += 1
 		_attente = minf(8.0 * _echecs, 40.0)
 		return false
+	if _echecs >= 2:
+		_signaler("Tiré par le bulldozer", false)
 	_echecs = 0
 	_troncons = []
 	for n: Array in _trouve:
@@ -230,6 +257,8 @@ func _rouler(t: Tombereau, arrive: int, echec: int) -> void:
 			gene = c._choc(t) > 0.0  # la pelle le touche : à elle de reculer
 			if _pannes > 3:
 				_signaler("Pente trop raide : adoucis la rampe" if t.bloque else "Passage bloqué")
+				if t.bloque:
+					_echecs = 2
 				_attente = 8.0
 		_attente = maxf(_attente, 1.0)
 		_changer(echec)

@@ -51,7 +51,7 @@ func _points() -> PackedVector3Array:
 			var i := s.indice(Vector2(x, y))
 			var r := s.h[i] - s.z_roche[i]
 			if r > 0.3 and not s.fixe[i] and not _epuises.has(Vector2i(roundi(x), roundi(y))):
-				var pris := Vector2(x, y).distance_to(charge) < LOIN_CAMION or camion.sur_piste(Vector2(x, y), 3.5)
+				var pris := Vector2(x, y).distance_to(charge) < LOIN_CAMION or camion.sur_piste(Vector2(x, y), 4.0)
 				for k in libre:
 					pris = pris or Vector2(x - k.x, y - k.y).length() < k.z + 1.5
 				if not pris:

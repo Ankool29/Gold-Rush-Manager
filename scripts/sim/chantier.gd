@@ -59,6 +59,42 @@ func refaire(graine := 1) -> void:
 		e.call("replacer")
 	usine.replacer()
 	eau.replacer()
+	amenager()
+
+
+## Bassin laissé par l'ancien exploitant : creusé, en eau, pompe d'usine posée. Faux si la place est prise.
+func amenager() -> bool:
+	const BASSIN := Rect2(35.5, 12.0, 10.5, 11.0)
+	if eau.circuit():
+		return false
+	for e in engins:
+		if BASSIN.grow(3.0).has_point(e.pos):
+			return false
+	var cases := PackedInt32Array()
+	for z in range(roundi((BASSIN.position.y + Sol.DEMI) / Sol.C), roundi((BASSIN.end.y + Sol.DEMI) / Sol.C) + 1):
+		for x in range(roundi((BASSIN.position.x + Sol.DEMI) / Sol.C), roundi((BASSIN.end.x + Sol.DEMI) / Sol.C) + 1):
+			var i := z * Sol.N + x
+			if sol.h[i] > sol.place[i] + 0.01 or sol.creuse_a(i) > 0.1:
+				return false
+			cases.append(i)
+	for i in cases:
+		var p := Vector2(i % Sol.N, i / Sol.N) * Sol.C - Vector2.ONE * Sol.DEMI
+		var bord := minf(minf(p.x - BASSIN.position.x, BASSIN.end.x - p.x), minf(p.y - BASSIN.position.y, BASSIN.end.y - p.y))
+		sol._prendre(i, minf(bord * 1.3, 1.6))
+	sol.change = true
+	eau.aspire[Eau.USINE] = Vector2(38, 20)
+	eau.rejette[Eau.USINE] = Vector2(43, 14)
+	eau.reprendre()
+	var bas := INF
+	for z in range(15, 21):
+		for x in range(38, 44):
+			bas = minf(bas, eau.fond[(z + 50) * Eau.N + x + 50])
+	for z in range(12, 24):
+		for x in range(35, 47):
+			var i := (z + 50) * Eau.N + x + 50
+			eau.e[i] = maxf(bas + 1.0 - eau.fond[i], 0.0)
+	eau.reprendre()
+	return true
 
 
 ## Le bulldozer confié est-il encore en train de décaper la zone de la pelle ?

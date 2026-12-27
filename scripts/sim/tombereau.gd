@@ -10,6 +10,7 @@ const DEMI_LARGE := 1.4
 const DEPART := Vector2(10, 16)
 
 var benne := Charge.new()
+var renfort := 0.0     ## pente en plus quand le bulldozer le tire de la fosse
 var leve := false           ## ordre : benne levée
 var angle := 0.0            ## 0 à 1
 var bloque := false         ## pente refusée
@@ -88,7 +89,7 @@ func recevoir(vol: float, part: float, o: float) -> void:
 func avancer(dt: float, gaz: float, tour: float) -> void:
 	var plein: float = benne.vol / p.benne_m3
 	var v_max: float = lerpf(p.vitesse_m_s, p.vitesse_charge_m_s, plein) if angle < 0.05 else 2.0
-	var limite: float = lerpf(p.pente_max_vide, p.pente_max_charge, plein)
+	var limite: float = lerpf(p.pente_max_vide, p.pente_max_charge, plein) + renfort
 	var sens := signf(gaz)
 	var monte := maxf(tangage * sens, tangage2 * sens)
 	var vise := gaz * v_max * clampf(1.0 - 0.7 * maxf(monte, 0.0) / limite, 0.2, 1.0) * (1.0 if gaz > 0.0 else 0.5)

@@ -92,8 +92,9 @@ func montrer(o: Eau, u: Usine, dt: float, force := false) -> void:
 	_dit = 0.5
 	var c := Vector2(u.p.x, u.p.z_tremie)
 	var ferme := o.circuit()
-	_tuyau(0, ferme, o.sol, o.aspire[0], c + Vector2(-3.2, 7.6))
-	_tuyau(1, ferme, o.sol, c + Vector2(-2.6, 14.0), o.rejette[0])
+	var cote := signf(o.aspire[0].x - c.x) if ferme else -1.0
+	_tuyau(0, ferme, o.sol, o.aspire[0], c + Vector2(3.2 * cote, 7.6))
+	_tuyau(1, ferme, o.sol, c + Vector2(2.6 * cote, 14.0), o.rejette[0])
 	var fosse: bool = o.louee and o.aspire[1] != Vector2.INF and o.rejette[1] != Vector2.INF
 	var ici: Vector2 = o.aspire[1]
 	if fosse and o.crepine > 0 and o.debits[1] > 1.0:
@@ -105,7 +106,7 @@ func montrer(o: Eau, u: Usine, dt: float, force := false) -> void:
 		if _corps[k].visible:
 			# Le corps de pompe reste au sec, un peu en arrière sur le tuyau.
 			var a: Vector2 = o.aspire[k]
-			var b: Vector2 = o.rejette[1] if k == 1 else c + Vector2(-3.2, 7.6)
+			var b: Vector2 = o.rejette[1] if k == 1 else c + Vector2(3.2 * cote, 7.6)
 			var q := a
 			for n in 14:
 				if o.profondeur(q) < 0.05 and o.sol.hauteur(q) > o.sol.hauteur(a) + 0.6 or q.distance_to(b) < 2.0:
