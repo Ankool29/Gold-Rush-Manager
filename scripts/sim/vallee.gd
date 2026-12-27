@@ -79,6 +79,11 @@ func profondeur(p: Vector2) -> float:
 	return maxf(niveau[i] - hauteur(p), 0.0) if niveau[i] > -50.0 else 0.0
 
 
+## Part de graviers en surface, 0 à 1.
+func graviers(p: Vector2) -> float:
+	return masque[(clampi(roundi(p.y + D), 0, n - 1) * n + clampi(roundi(p.x + D), 0, n - 1)) * 4 + 2] / 255.0
+
+
 ## Écarte un marcheur des troncs, rochers et murs.
 func degager(p: Vector2, rayon: float) -> Vector2:
 	var m := _maille(p)

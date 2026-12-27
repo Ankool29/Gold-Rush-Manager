@@ -7,6 +7,9 @@ const OEIL := 1.68
 var monde := Vallee.new()
 var joueur := Marcheur.new(monde)
 var vue := ValleeVue.new(monde)
+var batee := Batee.new(monde)
+var piquets := PiquetsVue.new()
+var plat := BateeVue.new(batee)
 var cam := Camera3D.new()
 var cde := CommandesMarche.new()
 var cap := -PI / 2       ## vers la rivière
@@ -25,18 +28,29 @@ func _ready() -> void:
 	cam.physics_interpolation_mode = PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(cam)
 	cam.make_current()
+	cam.add_child(plat)
+	add_child(piquets)
+	cde.batee = batee
+	cde.joueur = joueur
+	cde.cam = cam
 	RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
 	var couche := CanvasLayer.new()
 	add_child(couche)
 	couche.add_child(cde)
 	cde.tourner.connect(func() -> void: Ecran.orienter(not cde.paysage()))
 	cde.accueil.connect(_accueil)
+	cde.agir.connect(_agir)
+	cde.arreter.connect(func() -> void: batee.phase = Batee.PLEINE)
+	cde.planter.connect(_finir.bind(true))
+	cde.continuer.connect(_finir.bind(false))
 	get_window().size_changed.connect(_cadrer)
 	_cadrer()
 	var p := ConfigFile.new()
 	if p.load(PARTIE) == OK:
 		joueur.poser(p.get_value("joueur", "pos", joueur.pos))
 		cap = p.get_value("joueur", "cap", cap)
+		if p.has_section_key("joueur", "batee"):
+			batee.restaurer(p.get_value("joueur", "batee"))
 
 
 func _cadrer() -> void:
@@ -54,11 +68,36 @@ func _process(dt: float) -> void:
 	var n := ceili(minf(dt, 0.1) * 60.0)
 	for i in n:
 		joueur.avancer(minf(dt, 0.1) / n, cde.manche.rotated(-cap))
+	if batee.phase == Batee.LAVAGE:
+		plat.tour += cde.tour
+		batee.tourner(dt, cde.tour)
+		if batee.phase == Batee.RESULTAT:
+			_sauver()
+	cde.tour = 0.0
 	placer()
+	plat.montrer(dt)
+	piquets.montrer(monde, batee.piquets)
 	_alleger(dt)
 	_depuis += dt
 	if _depuis > 30.0:
 		_sauver()
+
+
+func _agir() -> void:
+	if batee.phase == Batee.VIDE:
+		batee.remplir(joueur.pos)
+	else:
+		batee.laver()
+		cde.lacher()
+		haut = minf(haut, -0.25)
+
+
+func _finir(piquet: bool) -> void:
+	if piquet:
+		batee.planter()
+	else:
+		batee.ranger()
+	_sauver()
 
 
 ## Si le dessin est trop lent, réduire un peu la finesse de l'image, par paliers, jusqu'à 50 %.
@@ -66,7 +105,7 @@ func _alleger(dt: float) -> void:
 	var vp := get_viewport()
 	if not OS.has_feature("mobile") or vp.scaling_3d_scale <= 0.5:
 		return
-	_lent = _lent + dt if cde.ips < 55.0 and cde.gpu > 13.0 else 0.0
+	_lent = _lent + dt if cde.ips < 56.0 and cde.gpu > 9.5 else 0.0
 	if _lent > 1.5:
 		_lent = 0.0
 		vp.scaling_3d_scale = maxf(vp.scaling_3d_scale - 0.05, 0.5)
@@ -87,7 +126,9 @@ func _sauver() -> void:
 	var p := ConfigFile.new()
 	p.set_value("joueur", "pos", joueur.pos)
 	p.set_value("joueur", "cap", cap)
-	p.save(PARTIE)
+	p.set_value("joueur", "batee", batee.etat())
+	if p.save(PARTIE + ".tmp") == OK:  # jamais de partie à moitié écrite
+		DirAccess.rename_absolute(PARTIE + ".tmp", PARTIE)
 
 
 func _accueil() -> void:

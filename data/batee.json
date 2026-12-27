@@ -1,0 +1,15 @@
+{
+	"or": {
+		"fond": 0.0015, "virage": 0.075, "virage_min": 0.008, "virage_max": 0.045, "aval": 20.0, "banc": 17.0,
+		"dehors": 0.35, "rocher": 0.022, "confluence": 0.028, "confluence_rayon": 18.0,
+		"ruisseau": 0.005, "poche": 0.055, "poche_part": 0.08, "hors_lit": 0.0004
+	},
+	"paillette": 0.0028,
+	"graviers": 0.35,
+	"eau": 2.0,
+	"duree": 16.0,
+	"allure": 6.0,
+	"allure_max": 10.5,
+	"perte": 0.05,
+	"piquet": 1.5
+}

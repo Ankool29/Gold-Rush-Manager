@@ -753,6 +753,7 @@ func _vallee() -> void:
 		tete = m.balancement()
 	print("tête : au plus %.1f mm par image" % (saut * 1000.0))
 	controle(saut < 0.013, "caméra sans à-coup")
+	_or_vallee(v)
 	# Contre un arbre
 	var a := Vector2(v.arbres[0], v.arbres[1])
 	m.poser(a + Vector2(-4, 0))
@@ -791,3 +792,65 @@ func _vallee() -> void:
 			rives[q] += vu[roundi(b.y + 512) * v.n + roundi(b.x + 512)]
 	print("rives atteintes à pied : %d %% et %d %%, carte : %d %%" % [100 * rives[0] / total, 100 * rives[1] / total, 100 * file.size() / vu.size()])
 	controle(rives[0] > total * 0.8 and rives[1] > total * 0.8, "les deux rives sont accessibles")
+
+
+## L'or suit la rivière, et le lavage punit la précipitation.
+func _or_vallee(v: Vallee) -> void:
+	var b := Batee.new(v)
+	b.alea.seed = 1
+	var c := v.cours[0]
+	var cas := {"dehors": [], "droit": [], "virage doux": [], "virage serré": []}
+	for i in range(30, c.size() - 5, 5):
+		var p := Vector2(c[i], c[i + 1])
+		if absf(p.y) > 440.0:
+			continue
+		var k := c[i - 26]  # courbure 20 m en amont
+		var d := (Vector2(c[i + 5], c[i + 6]) - Vector2(c[i - 5], c[i - 4])).normalized()
+		var dedans := Vector2(d.y, -d.x) * signf(k)
+		for e: float in [0.5, 3.0, 6.0]:
+			if absf(k) < 0.008:
+				cas["droit"].append(b.filons.teneur(p + dedans * (c[i + 3] + e)))
+			else:
+				cas["virage serré" if absf(k) > 0.028 else "virage doux"].append(b.filons.teneur(p + dedans * (c[i + 3] + e)))
+				cas["dehors"].append(b.filons.teneur(p - dedans * (c[i + 3] + e)))
+	var moy := {}
+	for k: String in cas:
+		moy[k] = cas[k].reduce(func(a: float, x: float) -> float: return a + x, 0.0) / maxi(cas[k].size(), 1)
+	print("or par batée (g) : ", moy)
+	controle(moy["virage serré"] > 1.6 * moy["virage doux"] and moy["virage doux"] > 2.0 * moy["droit"] and moy["virage serré"] > 6.0 * moy["dehors"], "l'intérieur des virages serrés paie le mieux")
+	var riche := Vector2.ZERO
+	var m := 0.0
+	for i in range(30, c.size() - 5, 5):
+		for e: float in [-8.0, 8.0]:
+			var p := Vector2(c[i] + e, c[i + 1])
+			if absf(p.y) < 400.0 and b.filons.teneur(p) > m:
+				m = b.filons.teneur(p)
+				riche = p
+	# Un tour par seconde, puis trop vite
+	var res := []
+	for w: float in [6.3, 14.0]:
+		var or_ := 0.0
+		var avant := 0
+		var garde := 0
+		var t := 0.0
+		for essai in 40:
+			b.remplir(riche)
+			or_ += b.masse()
+			b.laver()
+			while b.phase == Batee.LAVAGE:
+				b.tourner(1.0 / 60.0, w / 60.0)
+				t += 1.0 / 60.0
+			avant += b.tirees
+			garde += b.paillettes.size()
+			b.ranger()
+		res.append([t / 40.0, float(garde) / avant])
+		controle(absf(or_ / 40.0 / m - 1.0) < 0.35, "tirage fidèle à la teneur")
+	print("lavage : %.1f s, %d %% gardé ; trop vite : %.1f s, %d %% ; meilleur coin %.3f g" % [res[0][0], res[0][1] * 100, res[1][0], res[1][1] * 100, m])
+	controle(res[0][0] > 14.0 and res[0][0] < 20.0 and res[0][1] == 1.0, "lavage de 15 à 20 s sans perte")
+	controle(res[1][1] < 0.6, "tourner trop vite perd de l'or")
+	b.remplir(riche)
+	b.planter()
+	b.planter()
+	var d := Batee.new(v)
+	d.restaurer(str_to_var(var_to_str(b.etat())))
+	controle(d.piquets.size() == 1 and b.piquets.size() == 1 and b.piquets[0][0].distance_to(d.piquets[0][0]) < 0.01 and is_equal_approx(d.piquets[0][2], b.piquets[0][2]) and is_equal_approx(d.or_total, b.or_total), "piquets et or gardés")

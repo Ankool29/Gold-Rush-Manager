@@ -32,6 +32,51 @@ func _init() -> void:
 		root.get_texture().get_image().save_png("/tmp/va%d%s.png" % [i, suf])
 		if i == 2 or i == 3:
 			print("vue %d : %d dessins, %d k triangles" % [i, RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME), RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME) / 1000])
+	# Batée : remplir, laver au pouce, piquet
+	var i0 := 0
+	for i in range(0, c.size(), 5):
+		if absf(c[i + 1]) < 300 and absf(c[i + 4]) > absf(c[i0 + 4]) or i0 == 0 and absf(c[i + 1]) < 300:
+			i0 = i
+	var bas := i0 + 25
+	var dd := (Vector2(c[bas + 5], c[bas + 6]) - Vector2(c[bas - 5], c[bas - 4])).normalized()
+	var ded := Vector2(dd.y, -dd.x) * signf(c[i0 + 4])
+	s.joueur.poser(Vector2(c[bas], c[bas + 1]) + ded * (c[bas + 3] + 1.0))
+	s.cap = atan2(ded.x, ded.y)
+	s.haut = -0.25
+	await _attendre(3)
+	var e: CommandesMarche = s.cde
+	_toucher(0, e._place_agir(), true)
+	_toucher(0, e._place_agir(), false)
+	await _attendre(3)
+	root.get_texture().get_image().save_png("/tmp/vb0%s.png" % suf)
+	_toucher(0, e._place_agir(), true)
+	_toucher(0, e._place_agir(), false)
+	await _attendre(4)
+	print("LAVAGE ", "OK" if s.batee.phase == Batee.LAVAGE else "ÉCHEC")
+	_toucher(0, Vector2(400, 400), true)
+	for u in 16:
+		var w := u * 0.4
+		_glisser(0, Vector2(300, 400) + Vector2.from_angle(w) * 100, Vector2.from_angle(w + PI / 2) * 40)
+		await process_frame
+	print("TOUR ", "OK" if s.batee.avance > 0.0 and absf(s.plat.tour) > 4.0 else "ÉCHEC", " ", s.plat.tour)
+	for u: Array in [[0.3, "vb1"], [0.85, "vb2"]]:
+		s.batee.avance = u[0]
+		s.batee.allure = 6.0
+		await _attendre(1)
+		s.batee.avance = u[0]
+		await _attendre(1)
+		root.get_texture().get_image().save_png("/tmp/%s%s.png" % [u[1], suf])
+	s.batee.avance = 0.999
+	s.batee.allure = 6.0
+	await _attendre(3)
+	root.get_texture().get_image().save_png("/tmp/vb3%s.png" % suf)
+	_toucher(0, e._bouton(0).get_center(), true)
+	_toucher(0, e._bouton(0).get_center(), false)
+	await _attendre(2)
+	print("PIQUET ", "OK" if s.batee.piquets.size() == 1 and s.batee.phase == Batee.VIDE else "ÉCHEC")
+	s.joueur.poser(s.joueur.pos + ded * 4.0)
+	await _attendre(3)
+	root.get_texture().get_image().save_png("/tmp/vb4%s.png" % suf)
 	# Marche au doigt
 	s.joueur.poser(v.cabane + Vector2(8, 0))
 	s.cap = -PI / 2
