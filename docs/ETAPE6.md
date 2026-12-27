@@ -1,5 +1,5 @@
 # Étape 6 — L'eau
-Statut : En cours (cahier validé le 26/12/2026) ; livrée, à tester sur le téléphone ; perte de 25 % gardée, curage par le joueur
+Statut : En pause (27/12/2026), à la demande du joueur. Livrée et corrigée, pas testée depuis. Reste à vérifier sur le téléphone : ips en ×4 avec l'eau, niveau d'eau ni inutile ni pénible, onglet Eau clair, argent gagné dès la deuxième semaine.
 
 **Objectif** : l'or est au fond, et le fond est sous l'eau. Pomper la fosse, alimenter l'usine, décanter l'eau sale.
 
