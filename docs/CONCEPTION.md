@@ -13,8 +13,8 @@ Mousse isolante, limon noir souvent gelé (1 à 10 m), graviers (1 à 5 m, bas l
 Vraie progression et monde ouvert. Départ à pied, pelle à main, vue première personne, une seule vallée (1 km). Paliers : prospecteur (aucun frais) ; première concession (mini-pelle, petite station) ; mine artisanale ; grosse exploitation. Sol au pas de 25 cm sur les concessions seulement, petits trous ailleurs. L'équilibrage se fait au fil des étapes.
 
 ## Feuille de route
-Faites : 1. Décaper. 2. Creuser et transporter. 3. Laver. 4. Gagner sa vie. 5. Déléguer. En pause : 6. L'eau.
-7. La vallée à pied (batée). 8. Vivre de ses mains (pelle à main, rampe, sac, vente). 9. La concession (carte, achat, sol creusable). 10. Premières machines (mini-pelle, petite station, pompe en rivière). 11. La mine (engins, usine et équipe existants, débloqués un par un). 12. Saisons (gel, crues, boue). 13. Plusieurs concessions, pannes, événements.
+Faites : 1. Décaper. 2. Creuser et transporter. 3. Laver. 4. Gagner sa vie. 5. Déléguer. 7. La vallée à pied (batée). En pause : 6. L'eau.
+8. Vivre de ses mains (pelle à main, rampe, sac, vente). 9. La concession (carte, achat, sol creusable). 10. Premières machines (mini-pelle, petite station, pompe en rivière). 11. La mine (engins, usine et équipe existants, débloqués un par un). 12. Saisons (gel, crues, boue). 13. Plusieurs concessions, pannes, événements.
 
 ## Outils
 Tout est natif Godot (shader, textures, FastNoiseLite) ; aucun addon.

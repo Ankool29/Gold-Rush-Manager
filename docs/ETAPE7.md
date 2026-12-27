@@ -1,5 +1,5 @@
 # Étape 7 — La vallée à pied
-Statut : En cours (cahier validé le 27/12/2026) ; livraison 1 (vallée et marche) testée par le joueur, livraison 2 (batée et piquets) à tester
+Statut : Terminée (27/12/2026), validée par le joueur (« tout est ok »). Ips affichées à retirer avec l'étape 8.
 
 **Objectif** : marcher dans une vallée, lire la rivière, trouver de l'or à la batée. Prouver que le téléphone tient ce monde.
 
