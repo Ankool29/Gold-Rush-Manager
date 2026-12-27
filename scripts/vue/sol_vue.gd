@@ -32,7 +32,7 @@ func _ready() -> void:
 	mat.set_shader_parameter("lim_roche", ImageTexture.create_from_image(_image(sol.z_roche)))
 	mat.set_shader_parameter("lim_gravier", ImageTexture.create_from_image(_image(sol.z_gravier)))
 	mat.set_shader_parameter("lim_sterile", ImageTexture.create_from_image(_image(sol.z_sterile)))
-	mat.set_shader_parameter("grain", _grain())
+	mat.set_shader_parameter("grain", grain())
 	var pres := _plan(39)
 	var loin := _plan(19)
 	var n := int(Sol.DEMI * 2.0 / TUILE)
@@ -110,7 +110,7 @@ func _image(d: PackedFloat32Array) -> Image:
 
 
 ## Une seule texture : pente des mottes (rouge, vert), mottes (bleu), grandes taches (alpha).
-func _grain() -> ImageTexture:
+static func grain() -> ImageTexture:
 	const T := 256
 	var b := FastNoiseLite.new()
 	b.frequency = 0.045

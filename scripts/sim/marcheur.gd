@@ -1,0 +1,67 @@
+class_name Marcheur
+extends RefCounted
+## Le personnage : marche, course, pentes et eau. Aucun affichage ici.
+
+const MARCHE := 1.6      ## m/s
+const COURSE := 4.2
+const PENTE_MAX := 1.0   ## 45°
+const GUE := 0.85        ## profondeur franchissable (m)
+const RAYON := 0.35
+
+var vallee: Vallee
+var pos := Vector2.ZERO
+var vit := Vector2.ZERO
+var y := 0.0             ## hauteur des pieds, lissée
+var pas := 0.0           ## distance parcourue, pour le balancement
+
+
+func _init(v: Vallee) -> void:
+	vallee = v
+	poser(v.cabane + Vector2(4.5, 1.5))
+
+
+func poser(p: Vector2) -> void:
+	pos = vallee.degager(p.clampf(-Vallee.BORD, Vallee.BORD), RAYON)
+	vit = Vector2.ZERO
+	y = _pied(pos)
+
+
+## Sous l'eau, on marche sur le fond.
+func _pied(p: Vector2) -> float:
+	return vallee.hauteur(p)
+
+
+## `ordre` : direction dans le monde, longueur = poussée du manche (0 à 1). À fond, il court.
+func avancer(dt: float, ordre: Vector2) -> void:
+	var f := minf(ordre.length(), 1.0)
+	var vise := Vector2.ZERO
+	if f > 0.05:
+		var d := ordre.normalized()
+		var allure := MARCHE * minf(f / 0.8, 1.0) if f < 0.9 else COURSE
+		var montee := (vallee.hauteur(pos + d * 0.8) - vallee.hauteur(pos)) / 0.8
+		allure *= 1.0 - 0.55 * clampf(montee, 0.0, 1.0)
+		allure *= 1.0 - 0.6 * clampf(vallee.profondeur(pos) / GUE, 0.0, 1.0)
+		vise = d * allure
+	vit = vit.move_toward(vise, 12.0 * dt)
+	if vit.length() < 0.01:
+		vit = Vector2.ZERO
+	else:
+		var avant := pos
+		for v: Vector2 in [vit, Vector2(vit.x, 0), Vector2(0, vit.y)]:  # sinon, glisser le long
+			var q := vallee.degager(pos + v * dt, RAYON).clampf(-Vallee.BORD, Vallee.BORD)
+			if _passe(pos, q):
+				pos = q
+				break
+		pas += avant.distance_to(pos)
+	y = lerpf(y, _pied(pos), 1.0 - exp(-14.0 * dt))
+
+
+func _passe(a: Vector2, b: Vector2) -> bool:
+	var d := b - a
+	if d.length() < 0.0001:
+		return false
+	var devant := a + d.normalized() * 0.5
+	if (vallee.hauteur(devant) - vallee.hauteur(a)) / 0.5 > PENTE_MAX:
+		return false
+	var f := vallee.profondeur(b)
+	return f < GUE or f < vallee.profondeur(a)

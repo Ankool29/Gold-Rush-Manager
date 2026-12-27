@@ -4,7 +4,8 @@ config_version=5
 
 config/name="Gold Rush"
 config/description="Exploite une concession d or en Alaska"
-run/main_scene="res://scenes/main.tscn"
+run/main_scene="res://scenes/accueil.tscn"
+config/quit_on_go_back=false
 config/features=PackedStringArray("4.8", "Mobile")
 config/icon="res://icon.svg"
 

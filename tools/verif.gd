@@ -10,6 +10,11 @@ func _init() -> void:
 			if f.ends_with(".gd") or f.ends_with(".gdshader"):
 				var r := load("res://%s/%s" % [d, f])
 				controle(r != null and not (r is GDScript and not r.can_instantiate()), "chargement " + f)
+	_vallee()
+	if OS.get_environment("VALLEE") != "":  # essai court
+		print("OK" if fautes == 0 else "ÉCHEC %d" % fautes)
+		quit(fautes)
+		return
 	var t0 := Time.get_ticks_msec()
 	var sol := Sol.new(Donnees.charger("terrain"))
 	print("génération : %d ms" % (Time.get_ticks_msec() - t0))
@@ -706,3 +711,73 @@ func _amenage() -> void:
 	controle(Sauvegarde.charger(a, "user://vieux.sav") and a.eco.argent == -900.0, "une seule fois")
 	for f: String in ["user://vieux.sav", "user://vieux.sav.bak"]:
 		DirAccess.remove_absolute(f)
+
+
+## La vallée : lecture, marche libre, obstacles respectés, un gué entre les deux rives.
+func _vallee() -> void:
+	var t0 := Time.get_ticks_msec()
+	var v := Vallee.new()
+	print("vallée : lue en %d ms" % (Time.get_ticks_msec() - t0))
+	controle(absf(v.hauteur(Vector2(10, 20)) - v.h[532 * v.n + 522]) < 0.001, "hauteur exacte sur la grille")
+	var m := Marcheur.new(v)
+	controle(v.profondeur(m.pos) == 0.0, "départ au sec")
+	# Marches au hasard : jamais dans un tronc, en eau profonde, ni hors de la carte
+	var alea := RandomNumberGenerator.new()
+	alea.seed = 3
+	var pire := 0.0
+	var ecart := 0.0
+	var loin := 0.0
+	t0 = Time.get_ticks_usec()
+	for essai in 40:
+		m.poser(v.cabane + Vector2(6, 0))
+		var d := Vector2.from_angle(alea.randf() * TAU)
+		for i in 60 * 90:
+			if i % 240 == 0:
+				d = d.rotated(alea.randf_range(-0.7, 0.7))
+			m.avancer(1.0 / 60.0, d)
+			pire = maxf(pire, v.profondeur(m.pos))
+			ecart = maxf(ecart, absf(m.y - v.hauteur(m.pos)))
+		loin = maxf(loin, m.pos.distance_to(v.cabane))
+		controle(m.pos.abs()[m.pos.abs().max_axis_index()] <= Vallee.BORD, "marcheur sur la carte")
+	print("marche : %.1f µs par pas, le plus loin %.0f m, eau %.2f m, pieds à %.2f m du sol" % [(Time.get_ticks_usec() - t0) / 216000.0, loin, pire, ecart])
+	controle(pire < Marcheur.GUE + 0.3, "pas d'eau profonde")
+	controle(ecart < 0.5, "pieds au sol")
+	controle(loin > 150.0, "on peut s'éloigner")
+	# Contre un arbre
+	var a := Vector2(v.arbres[0], v.arbres[1])
+	m.poser(a + Vector2(-4, 0))
+	var pres := INF
+	for i in 300:
+		m.avancer(1.0 / 60.0, (a - m.pos).normalized())
+		pres = minf(pres, m.pos.distance_to(a))
+	controle(pres > Marcheur.RAYON, "un tronc arrête")
+	# Traversée : chercher à pied, case par case, ce qu'on peut atteindre depuis la cabane
+	var vu := PackedByteArray()
+	vu.resize(v.n * v.n)
+	var file := PackedInt32Array([(int(v.cabane.y) + 512) * v.n + int(v.cabane.x) + 518])
+	vu[file[0]] = 1
+	var k := 0
+	while k < file.size():
+		var i := file[k]
+		k += 1
+		for s: int in [1, -1, v.n, -v.n]:
+			var j := i + s
+			if j < v.n or j >= v.n * (v.n - 1) or j % v.n in [0, v.n - 1] or vu[j]:
+				continue
+			if v.h[j] - v.h[i] < 0.9 and v.niveau[j] - v.h[j] < Marcheur.GUE - 0.1:
+				vu[j] = 1
+				file.append(j)
+	var c := v.cours[0]
+	var rives := [0, 0]
+	var total := 0
+	for i in range(5, c.size() - 5, 5):
+		var p := Vector2(c[i], c[i + 1])
+		if maxf(absf(p.x), absf(p.y)) > 440.0:
+			continue
+		total += 1
+		var t := (Vector2(c[i + 5], c[i + 6]) - Vector2(c[i - 5], c[i - 4])).normalized().orthogonal()
+		for q in 2:
+			var b := p + t * (c[i + 3] + 12.0) * (1 if q else -1)
+			rives[q] += vu[roundi(b.y + 512) * v.n + roundi(b.x + 512)]
+	print("rives atteintes à pied : %d %% et %d %%, carte : %d %%" % [100 * rives[0] / total, 100 * rives[1] / total, 100 * file.size() / vu.size()])
+	controle(rives[0] > total * 0.8 and rives[1] > total * 0.8, "les deux rives sont accessibles")

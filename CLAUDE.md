@@ -26,8 +26,10 @@ Ancienne version isométrique : branche `isometrique` (réserve d'idées, ne pas
 - `scripts/sim/donnees.gd` : lecture des JSON.
 - `scripts/vue/sol_vue.gd` + `shaders/sol.gdshader` : tuiles partagées, relief et strates lus dans les textures, cercle de visée du godet.
 - `scripts/vue/formes.gd` (`Formes`) : formes et matériaux communs. `*_vue.gd` : un fichier par engin. `scripts/vue/commandes.gd` : commandes tactiles, panneau à onglets (usine, or, engins, eau), bilan de semaine, tracé des ordres (`pose`), bulles, vitesse.
-- `scripts/main.gd` : assemblage, caméra, décor. La simulation tourne dans un autre fil (`_simuler`) : appeler `_finir()` avant de lire ou modifier `sol` / `chantier`.
+- Vallée (étape 7) : `tools/genere_vallee.py` (Python, hors du jeu) écrit `data/vallee.bin` + `.json`. `scripts/sim/vallee.gd` (`Vallee` : relief, `profondeur`, `cours`, obstacles), `scripts/sim/marcheur.gd` (`Marcheur`), `scripts/vue/vallee_vue.gd` (tuiles de 64 m, forêt, eau, herbe ; shaders `vallee`, `riviere`, `plante`, `herbe`), `scripts/vue/plantes.gd` (maillages), `scripts/vue/commandes_marche.gd`, `scripts/vallee.gd` (scène, `user://vallee.cfg`).
+- `scripts/accueil.gd` : première scène, choix vallée ou chantier. `scripts/ecran.gd` (`Ecran`) : orientation commune.
+- `scripts/main.gd` : scène « Chantier libre » ; assemblage, caméra, décor. La simulation tourne dans un autre fil (`_simuler`) : appeler `_finir()` avant de lire ou modifier `sol` / `chantier`.
 
 ## Vérifier
-`godot --headless --import --path .` puis `-s res://tools/verif.gd` (5 min ; attendu « OK » ; les robots mesurent décapage, chargement et lavage). Captures : `tools/captures.gd` et `tools/captures_equipe.gd` (ordres au doigt), `tools/captures_eau.gd`, `tools/captures_mesure.gd` avec `xvfb-run` (images dans /tmp ; effacer d'abord `partie.sav` du dossier utilisateur). Toujours `timeout` et `< /dev/null`.
+`godot --headless --import --path .` puis `-s res://tools/verif.gd` (5 min ; attendu « OK » ; les robots mesurent décapage, chargement et lavage ; `VALLEE=1` : la vallée seule, 10 s). Captures : `tools/captures.gd` et `tools/captures_equipe.gd` (ordres au doigt), `tools/captures_eau.gd`, `tools/captures_mesure.gd`, `tools/captures_vallee.gd` avec `xvfb-run` (images dans /tmp ; effacer d'abord `partie.sav` du dossier utilisateur). Toujours `timeout` et `< /dev/null`.
 APK : `.github/workflows/apk.yml` à chaque push sur `master`, lien stable dans le README.

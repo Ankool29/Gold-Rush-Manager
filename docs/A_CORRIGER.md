@@ -12,3 +12,5 @@
 - Eau : une petite fosse creusée peu à peu par l'équipe se noie à peine (30 m³ en 40 min) ; la pompe ne devient utile que sur une fosse large ou restée ouverte. À régler selon l'avis du joueur (`suinte_paroi`).
 - Eau : la terre versée dans l'eau ne la trouble pas ; les fossés de moins de 2 m de large passent mal (grille de 1 m).
 - Mesure du trou : côtés pris selon les axes de la carte, donc trop grands pour un trou creusé de travers ; deux trous qui se touchent n'en font qu'un.
+- Vallée : ips à mesurer sur le téléphone, surtout en forêt (ici 460 000 à 520 000 triangles et 340 à 560 dessins par image en paysage). Si besoin : `PRES`, `ARBRE`, `ARBRE2` dans `vallee_vue.gd`.
+- Vallée : les arbres changent de finesse d'un coup à 62 m et 210 m ; pas de son, pas de mains visibles.

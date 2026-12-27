@@ -4,6 +4,7 @@ extends Control
 ## à droite, levier de lame (bulldozer), second manche (pelle) ou bouton de benne (tombereau).
 
 signal refaire
+signal accueil
 signal batee
 signal changer        ## engin suivant
 signal action         ## tombereau : benne
@@ -136,6 +137,10 @@ func _rail() -> Rect2:
 	return Rect2(size.x - 92, _bas() - 390, 24, 260)
 
 
+func _place_accueil() -> Vector2:
+	return Vector2(50, _haut() + 104)
+
+
 func _place_metre() -> Vector2:
 	return Vector2(size.x - 50, _haut() + 104)
 
@@ -253,7 +258,7 @@ func _toucher_vitesse() -> void:
 
 ## Boutons visibles pour l'engin conduit : [place, action].
 func _boutons() -> Array:
-	var b := [[_place_refaire(), _toucher_refaire], [_place_engin(), changer.emit], [_place_batee(), batee.emit], [_place_tourner(), tourner.emit],
+	var b := [[_place_refaire(), _toucher_refaire], [_place_accueil(), accueil.emit], [_place_engin(), changer.emit], [_place_batee(), batee.emit], [_place_tourner(), tourner.emit],
 			[_place_coffre(), _toucher_coffre], [_place_vitesse(), _toucher_vitesse],
 			[_place_metre(), func() -> void: metre = not metre]]
 	if confie and au_volant:
@@ -532,6 +537,12 @@ func _dessiner_charge() -> void:
 
 func _dessiner_boutons() -> void:
 	# Batée
+	# Accueil
+	var ac := _place_accueil()
+	draw_circle(ac, 27, FOND)
+	draw_colored_polygon([ac + Vector2(-14, 0), ac + Vector2(0, -13), ac + Vector2(14, 0)], BLANC)
+	draw_rect(Rect2(ac + Vector2(-9, 0), Vector2(18, 11)), BLANC)
+	_texte("Accueil", ac + Vector2(0, 46), 16)
 	# Mètre : carreaux au sol, et mesure du trou
 	var b := _place_metre()
 	draw_circle(b, 27, JAUNE if metre else FOND)
@@ -541,7 +552,7 @@ func _dessiner_boutons() -> void:
 		draw_line(b + Vector2(-10 + k * 5, -7), b + Vector2(-10 + k * 5, 1 if k % 2 else -2), km, 2.0)
 	_texte("Mètre", b + Vector2(0, 46), 16)
 	if not trou.is_empty() and not panneau:
-		var c := Vector2(24, _haut() + 92)
+		var c := Vector2(100, _haut() + 78)
 		draw_rect(Rect2(c, Vector2(262, 58 if not metre else 80)), Color(0, 0, 0, 0.42))
 		_gauche(("Trou %.0f × %.0f m, fond %.1f m" % [trou.cotes.x, trou.cotes.y, trou.fond]).replace(".", ","), c + Vector2(12, 24), 18)
 		_gauche(("Ici %.1f m de profondeur" % trou.ici).replace(".", ","), c + Vector2(12, 47), 15, Color(1, 1, 1, 0.8))

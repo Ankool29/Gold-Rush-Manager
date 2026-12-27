@@ -1,5 +1,5 @@
 # Étape 7 — La vallée à pied
-Statut : À valider
+Statut : En cours (cahier validé le 27/12/2026) ; livraison 1 : vallée et marche
 
 **Objectif** : marcher dans une vallée, lire la rivière, trouver de l'or à la batée. Prouver que le téléphone tient ce monde.
 
