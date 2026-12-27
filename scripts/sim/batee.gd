@@ -14,6 +14,7 @@ var avance := 0.0                       ## 0 pleine, 1 lavée
 var perdu := 0.0                        ## part de l'or passée par-dessus bord
 var allure := 0.0                       ## vitesse de rotation (rad/s), lissée
 var tirees := 0                         ## paillettes qu'il y avait avant lavage
+var du_tapis := false                   ## concentré de la rampe : pas de piquet
 var essais := 0
 var or_total := 0.0                     ## g, dans le sac
 var piquets: Array = []                 ## [Vector2, paillettes, g]
@@ -26,10 +27,6 @@ func _init(v: Vallee) -> void:
 	alea.randomize()
 
 
-func peut_remplir(p: Vector2) -> bool:
-	return phase == VIDE and vallee.graviers(p) > r.graviers and vallee.profondeur(p) < 0.7
-
-
 func peut_laver(p: Vector2) -> bool:
 	if phase != PLEINE:
 		return false
@@ -40,14 +37,16 @@ func peut_laver(p: Vector2) -> bool:
 	return false
 
 
-func remplir(p: Vector2) -> void:
+## `moyenne` : or (g) de la terre mise dans la batée.
+func remplir(p: Vector2, moyenne: float) -> void:
 	lieu = p
+	du_tapis = false
 	avance = 0.0
 	perdu = 0.0
 	allure = 0.0
 	paillettes.clear()
 	# Tirage de Poisson autour de la teneur du lieu
-	var reste: float = filons.teneur(p) / r.paillette
+	var reste: float = moyenne / r.paillette
 	reste += log(maxf(alea.randf(), 1e-9))
 	while reste > 0.0 and paillettes.size() < 200:
 		paillettes.append(r.paillette * clampf(exp(alea.randfn(-0.25, 0.7)), 0.15, 8.0))
@@ -56,6 +55,23 @@ func remplir(p: Vector2) -> void:
 	paillettes.reverse()
 	tirees = paillettes.size()
 	phase = PLEINE
+
+
+## Finir le concentré du tapis : tout son or est là, en paillettes.
+func concentre(g: float) -> void:
+	remplir(lieu, 0.0)
+	du_tapis = true
+	paillettes.clear()
+	var n := clampi(roundi(g / r.paillette), 1 if g > 0.0 else 0, 150)
+	var s := 0.0
+	for i in n:
+		paillettes.append(exp(alea.randfn(-0.25, 0.7)))
+		s += paillettes[i]
+	for i in n:
+		paillettes[i] *= g / s
+	paillettes.sort()
+	paillettes.reverse()
+	tirees = n
 
 
 func laver() -> void:
@@ -110,12 +126,13 @@ static func avis(g: float) -> String:
 
 
 func etat() -> Dictionary:
-	return {"phase": PLEINE if phase == LAVAGE else VIDE if phase == RESULTAT else phase, "lieu": lieu, "paillettes": paillettes, "essais": essais, "or": or_total, "piquets": piquets}
+	return {"phase": PLEINE if phase == LAVAGE else VIDE if phase == RESULTAT else phase, "lieu": lieu, "du_tapis": du_tapis, "paillettes": paillettes, "essais": essais, "or": or_total, "piquets": piquets}
 
 
 func restaurer(d: Dictionary) -> void:
 	phase = d.phase
 	lieu = d.lieu
+	du_tapis = d.get("du_tapis", false)
 	paillettes = d.paillettes
 	tirees = paillettes.size()
 	essais = d.essais

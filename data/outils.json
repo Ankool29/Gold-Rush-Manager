@@ -1,0 +1,10 @@
+{
+	"pelle": { "volume": 0.02, "duree": 0.95, "duree_eau": 1.4, "perte_eau": 0.25, "portee": 2.4 },
+	"trou": { "talus": 1.1, "roche_min": 0.6, "roche_max": 1.5 },
+	"seau": { "pelletees": 4, "poids": 0.25 },
+	"rampe": {
+		"acces": 2.6, "tremie": 8, "pelletee_s": 0.8, "tapis": 48, "poids": 0.35,
+		"eau_min": 0.06, "eau_max": 0.62, "courant_min": 0.42, "courant_max": 1.1,
+		"rendement": 0.9, "rendement_faible": 0.55, "rendement_fort": 0.5
+	}
+}

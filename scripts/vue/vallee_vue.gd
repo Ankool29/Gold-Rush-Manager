@@ -9,6 +9,10 @@ const ARBRE := 50.0     ## m : arbres détaillés
 const ARBRE2 := 170.0
 
 var v: Vallee
+var sol: Dictionary                ## textures du relief
+var fond: ImageTexture
+var proches: Array[ShaderMaterial] = []  ## herbe et galets
+var _tuiles := []                  ## par tuile, ses trois finesses
 var _bas := PackedFloat32Array()  ## hauteurs extrêmes par tuile
 var _haut := PackedFloat32Array()
 
@@ -24,15 +28,17 @@ func _ready() -> void:
 	im.generate_mipmaps()
 	var masque := ImageTexture.create_from_image(im)
 	var grain := SolVue.grain()
-	_relief(hauteurs, masque, grain)
+	sol = {"hauteurs": hauteurs, "masque": masque, "grain": grain}
+	fond = ImageTexture.create_from_image(Image.create_from_data(v.n, v.n, false, Image.FORMAT_R8, v.fond))
+	_relief()
 	_lointain()
-	_eau(ImageTexture.create_from_image(Image.create_from_data(v.n, v.n, false, Image.FORMAT_R8, v.fond)), grain)
+	_eau(grain)
 	_foret()
 	_proche(hauteurs, masque)
 	_cabane()
 
 
-func _mat(fichier: String, d: Dictionary) -> ShaderMaterial:
+func mat(fichier: String, d: Dictionary) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = load("res://shaders/%s.gdshader" % fichier)
 	for k: String in d:
@@ -40,15 +46,15 @@ func _mat(fichier: String, d: Dictionary) -> ShaderMaterial:
 	return m
 
 
-## Carré de 64 m avec une jupe sur le pourtour.
-func _tuile(coupes: int) -> ArrayMesh:
+## Carré avec une jupe sur le pourtour.
+func tuile(coupes: int, cote := T) -> ArrayMesh:
 	var s := PackedVector3Array()
 	var f := PackedInt32Array()
 	var c := coupes + 3
 	for z in c:
 		for x in c:
 			var bord := x == 0 or z == 0 or x == c - 1 or z == c - 1
-			s.append(Vector3(clampi(x - 1, 0, coupes) * T / coupes, -6.0 if bord else 0.0, clampi(z - 1, 0, coupes) * T / coupes))
+			s.append(Vector3(clampi(x - 1, 0, coupes) * cote / coupes, -6.0 if bord else 0.0, clampi(z - 1, 0, coupes) * cote / coupes))
 	for z in c - 1:
 		for x in c - 1:
 			var i := z * c + x
@@ -62,9 +68,9 @@ func _tuile(coupes: int) -> ArrayMesh:
 	return m
 
 
-func _relief(hauteurs: Texture2D, masque: Texture2D, grain: Texture2D) -> void:
-	var mat := _mat("vallee", {"hauteurs": hauteurs, "masque": masque, "grain": grain})
-	var finesses := [[_tuile(64), 0.0, PRES], [_tuile(32), PRES, MOYEN], [_tuile(16), MOYEN, 0.0]]
+func _relief() -> void:
+	var mat := mat("vallee", sol)
+	var finesses := [[tuile(64), 0.0, PRES], [tuile(32), PRES, MOYEN], [tuile(16), MOYEN, 0.0]]
 	for tz in 16:
 		for tx in 16:
 			var bas := INF
@@ -75,9 +81,11 @@ func _relief(hauteurs: Texture2D, masque: Texture2D, grain: Texture2D) -> void:
 					haut = maxf(haut, v.h[z * v.n + x])
 			_bas.append(bas - 7.0)
 			_haut.append(haut + 2.0)
+			_tuiles.append([])
 			for k: Array in finesses:
 				var m := MeshInstance3D.new()
 				m.mesh = k[0]
+				_tuiles[-1].append(m)
 				m.material_override = mat
 				m.position = Vector3(tx * T - 512.0, 0, tz * T - 512.0)
 				m.custom_aabb = AABB(Vector3(0, bas - 7.0, 0), Vector3(T, haut - bas + 9.0, T))
@@ -85,6 +93,12 @@ func _relief(hauteurs: Texture2D, masque: Texture2D, grain: Texture2D) -> void:
 				m.visibility_range_end = k[2]
 				m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				add_child(m)
+
+
+## La tuile qui contient ce point laisse voir les cases creusées.
+func percer(p: Vector2, m: ShaderMaterial) -> void:
+	for t: MeshInstance3D in _tuiles[int((p.y + 512.0) / T) * 16 + int((p.x + 512.0) / T)]:
+		t.material_override = m
 
 
 ## Montagnes au-delà de la carte, en un seul maillage.
@@ -117,14 +131,14 @@ func _lointain() -> void:
 				s.add_index(k)
 	var mi := MeshInstance3D.new()
 	mi.mesh = s.commit()
-	mi.material_override = _mat("plante", {})
+	mi.material_override = mat("plante", {})
 	mi.position.y = -0.6
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
 
 
-func _eau(fond: Texture2D, grain: Texture2D) -> void:
-	var mat := _mat("riviere", {"fond": fond, "grain": grain})
+func _eau(grain: Texture2D) -> void:
+	var mat := mat("riviere", {"fond": fond, "grain": grain})
 	for q in v.cours.size():
 		var c := v.cours[q]
 		var n := c.size() / 5
@@ -162,8 +176,8 @@ func _foret() -> void:
 		_ranger(lots, int(v.arbres[i + 3]), p, v.arbres[i + 2], fposmod(p.x * 7.7 + p.y * 3.1, TAU))
 	for i in range(0, v.rochers.size(), 4):
 		_ranger(lots, 3, Vector2(v.rochers[i], v.rochers[i + 1]), v.rochers[i + 2], v.rochers[i + 3])
-	var feuille := _mat("plante", {"vent": 1.0})
-	var fixe := _mat("plante", {})
+	var feuille := mat("plante", {"vent": 1.0})
+	var fixe := mat("plante", {})
 	# [maillage, début, fin, matériau, ombre] par genre
 	var formes := [
 		[[Plantes.epicea(8, 12), 0.0, ARBRE, feuille, true], [Plantes.epicea(4, 6), ARBRE, ARBRE2, feuille, false], [Plantes.epicea(1, 4, false), ARBRE2, 0.0, fixe, false]],
@@ -217,7 +231,8 @@ func _proche(hauteurs: Texture2D, masque: Texture2D) -> void:
 			mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, alea.randf() * TAU).scaled(Vector3(e, e, e)), o))
 		var n := MultiMeshInstance3D.new()
 		n.multimesh = mm
-		n.material_override = _mat("herbe", {"hauteurs": hauteurs, "masque": masque, "cote": k[1], "galets": k[3]})
+		proches.append(mat("herbe", {"hauteurs": hauteurs, "masque": masque, "cote": k[1], "galets": k[3]}))
+		n.material_override = proches[-1]
 		n.custom_aabb = AABB(Vector3(-600, -50, -600), Vector3(1200, 400, 1200))
 		n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(n)

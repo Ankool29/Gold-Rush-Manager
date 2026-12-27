@@ -12,6 +12,7 @@ var vallee: Vallee
 var pos := Vector2.ZERO
 var vit := Vector2.ZERO
 var y := 0.0             ## hauteur des pieds, lissée
+var poids := 0.0         ## part de l'allure perdue à porter
 var foulee := 0.0        ## avancée du pas (rad), pour le balancement
 
 
@@ -40,6 +41,7 @@ func avancer(dt: float, ordre: Vector2) -> void:
 		var allure := MARCHE * minf(f / 0.8, 1.0) if f < 0.9 else COURSE
 		var montee := (vallee.hauteur(pos + d * 0.8) - vallee.hauteur(pos)) / 0.8
 		allure *= 1.0 - 0.55 * clampf(montee, 0.0, 1.0)
+		allure *= 1.0 - poids
 		allure *= 1.0 - 0.6 * clampf(vallee.profondeur(pos) / GUE, 0.0, 1.0)
 		vise = d * allure
 	vit = vit.move_toward(vise, 12.0 * dt)
@@ -70,7 +72,9 @@ func _passe(a: Vector2, b: Vector2) -> bool:
 	if d.length() < 0.0001:
 		return false
 	var devant := a + d.normalized() * 0.5
-	if (vallee.hauteur(devant) - vallee.hauteur(a)) / 0.5 > PENTE_MAX:
+	# On sort toujours de son propre trou
+	var raide := 1.8 if vallee.fouille and vallee.fouille.profondeur(a) > 0.03 else PENTE_MAX
+	if (vallee.hauteur(devant) - vallee.hauteur(a)) / 0.5 > raide:
 		return false
 	var f := vallee.profondeur(b)
 	return f < GUE or f < vallee.profondeur(a)

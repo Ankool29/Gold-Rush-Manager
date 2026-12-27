@@ -45,12 +45,12 @@ func _init() -> void:
 	s.haut = -0.25
 	await _attendre(3)
 	var e: CommandesMarche = s.cde
-	_toucher(0, e._place_agir(), true)
-	_toucher(0, e._place_agir(), false)
+	_toucher(0, e.place_action(1), true)
+	_toucher(0, e.place_action(1), false)
 	await _attendre(3)
 	root.get_texture().get_image().save_png("/tmp/vb0%s.png" % suf)
-	_toucher(0, e._place_agir(), true)
-	_toucher(0, e._place_agir(), false)
+	_toucher(0, e.place_action(0), true)
+	_toucher(0, e.place_action(0), false)
 	await _attendre(4)
 	print("LAVAGE ", "OK" if s.batee.phase == Batee.LAVAGE else "ÉCHEC")
 	_toucher(0, Vector2(400, 400), true)
@@ -77,6 +77,69 @@ func _init() -> void:
 	s.joueur.poser(s.joueur.pos + ded * 4.0)
 	await _attendre(3)
 	root.get_texture().get_image().save_png("/tmp/vb4%s.png" % suf)
+	# Pelle et rampe
+	var pro: Prospecteur = s.pro
+	var debut := v.cabane + Vector2(2.6, -7.5)
+	for etape in 7:
+		s.batee.phase = Batee.VIDE
+		s.haut = -0.75
+		match etape:
+			0:  # devant la cabane, la rampe
+				s.joueur.poser(debut)
+				s.cap = PI + 0.3
+				s.haut = -0.3
+			1:  # une pelletée au doigt
+				s.joueur.poser(Vector2(c[bas], c[bas + 1]) + ded * (c[bas + 3] + 7.0))
+				s.cap = atan2(ded.x, ded.y)
+				await _attendre(2)
+				_toucher(0, e.place_action(0), true)
+				await _attendre(2)
+				_toucher(0, e.place_action(0), false)
+				print("PELLETÉE ", "OK" if pro.seau >= 1 else "ÉCHEC", " ", pro.actions())
+				pro.attente = 0.55
+				s.set_process(true)
+			2:  # un vrai trou
+				for q in 34:
+					pro.fouille.pelleter(pro.cible, 0.02)
+				pro.attente = 0.0
+			3:  # vu de plus loin, avec d'autres trous
+				for q in 12:
+					pro.fouille.pelleter(pro.cible + Vector2(3.0, 1.0), 0.02)
+					pro.fouille.pelleter(s.joueur.pos - ded * 5.2 + Vector2(-ded.y, ded.x) * 1.5, 0.02)
+				s.joueur.poser(s.joueur.pos + ded * 1.5)
+				s.haut = -0.5
+				await _attendre(1)
+			4:  # porter la rampe
+				pro.rampe.portee = true
+				var b := Vector2(INF, INF)
+				for i in 6400:
+					var q: Vector2 = s.joueur.pos + Vector2(i % 80 - 40, i / 80 - 40) * 0.5
+					if pro.rampe.juger(q) == Rampe.BON and q.distance_to(s.joueur.pos) < b.distance_to(s.joueur.pos):
+						b = q
+				var vers: Vector2 = (b - s.joueur.pos).normalized()
+				s.joueur.poser(b - vers * 1.7)
+				s.cap = atan2(-vers.x, -vers.y)
+				s.haut = -0.78
+			5:  # posée, en marche
+				pro.agir("rampe")
+				pro.rampe.verser(4, 0.2)
+				pro.rampe.charge = 20
+				s.haut = -0.7
+			6:  # ancien lit
+				var o := Vector2.ZERO
+				for i in range(0, 60000):
+					var q := Vector2(i % 240 - 120, i / 240 * 2 - 250)
+					if v.graviers(q) > 0.8 and s.batee.filons.ancien_lit(q):
+						o = q
+						break
+				s.joueur.poser(o - Vector2(0, 6))
+				s.cap = PI
+				s.haut = -0.15
+		await _attendre(3)
+		root.get_texture().get_image().save_png("/tmp/vc%d%s.png" % [etape, suf])
+	print("dessins avec trous : %d" % RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME))
+	pro.rampe.portee = false
+	pro.seau = 0
 	# Marche au doigt
 	s.joueur.poser(v.cabane + Vector2(8, 0))
 	s.cap = -PI / 2

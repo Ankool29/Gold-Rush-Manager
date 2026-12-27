@@ -23,7 +23,7 @@ static func proche(c: PackedFloat32Array, p: Vector2) -> int:
 	return k
 
 
-## Or moyen d'une batée prise ici (g).
+## Or moyen d'une batée ou d'une pelletée prise en surface ici (g).
 func teneur(p: Vector2) -> float:
 	var c := v.cours[0]
 	var i := proche(c, p)
@@ -63,17 +63,36 @@ func teneur(p: Vector2) -> float:
 			g += r.ruisseau
 			if _alea((p / 3.0).floor()) < r.poche_part:  # fissure de la roche
 				g += r.poche
-	return g * _taches(p)
+	if ancien_lit(p):
+		g += r.ancien
+	return g * (0.45 + 1.1 * taches(p, 2.7))
 
 
 static func _alea(p: Vector2) -> float:
 	return fposmod(sin(p.x * 12.9898 + p.y * 78.233) * 43758.5453, 1.0)
 
 
-## Petites taches riches ou pauvres de quelques mètres : 0,45 à 1,55.
-static func _taches(p: Vector2) -> float:
-	var q := p / 2.7
+## Taches de quelques mètres, 0 à 1.
+static func taches(p: Vector2, taille: float) -> float:
+	var q := p / taille
 	var i := q.floor()
 	var f := q - i
 	f = f * f * (Vector2(3, 3) - 2.0 * f)
-	return 0.45 + 1.1 * lerpf(lerpf(_alea(i), _alea(i + Vector2(1, 0)), f.x), lerpf(_alea(i + Vector2(0, 1)), _alea(i + Vector2(1, 1)), f.x), f.y)
+	return lerpf(lerpf(_alea(i), _alea(i + Vector2(1, 0)), f.x), lerpf(_alea(i + Vector2(0, 1)), _alea(i + Vector2(1, 1)), f.x), f.y)
+
+
+## Ancien lit : des graviers loin de l'eau d'aujourd'hui.
+func ancien_lit(p: Vector2) -> bool:
+	if v.graviers(p) < 0.3:
+		return false
+	for c in v.cours:
+		var i := proche(c, p)
+		if p.distance_to(Vector2(c[i], c[i + 1])) < c[i + 3] + 6.0 + (24.0 if c == v.cours[0] else 0.0):
+			return false
+	return true
+
+
+## Part de l'or au-dessus de la profondeur t (0 surface, 1 roche), pour une teneur de surface de 1.
+## Rivière : 1 en haut, 2,3 au ras de la roche. Ancien lit : presque rien en haut, tout au fond.
+static func cumul(t: float, vieux: bool) -> float:
+	return 0.15 * t + 0.85 * pow(t, 4.0) if vieux else t + 0.325 * pow(t, 4.0)

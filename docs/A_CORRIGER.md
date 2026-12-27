@@ -13,5 +13,6 @@
 - Eau : la terre versée dans l'eau ne la trouble pas ; les fossés de moins de 2 m de large passent mal (grille de 1 m).
 - Mesure du trou : côtés pris selon les axes de la carte, donc trop grands pour un trou creusé de travers ; deux trous qui se touchent n'en font qu'un.
 - Vallée : les arbres changent de finesse d'un coup à 50 m et 170 m ; pas de son, pas de mains visibles.
-- Vallée : tremblement confirmé réglé (27/12). Eau plein écran à 40 ips pour 11 ms de dessin : eau sans éclairage du moteur, et finesse baissée dès 9,5 ms sous 56 ips ; à confirmer, puis retirer les durées affichées sous les ips.
-- Batée : un même endroit ne s'épuise pas (à faire avec la pelle à main, étape 8) ; un piquet se remplace mais ne se retire pas.
+- Vallée : 60 ips confirmées par le joueur (27/12). Si l'image ralentit, la finesse baisse seule jusqu'à 50 %.
+- Batée : un piquet se remplace mais ne se retire pas.
+- Pelle : un seau plein ne se vide que dans une rampe posée dans l'eau. Les cailloux rejetés et les résidus de la rampe ne forment pas de tas. Ips avec une vingtaine de trous à mesurer.

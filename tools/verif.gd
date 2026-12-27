@@ -754,6 +754,7 @@ func _vallee() -> void:
 	print("tête : au plus %.1f mm par image" % (saut * 1000.0))
 	controle(saut < 0.013, "caméra sans à-coup")
 	_or_vallee(v)
+	_main(m)
 	# Contre un arbre
 	var a := Vector2(v.arbres[0], v.arbres[1])
 	m.poser(a + Vector2(-4, 0))
@@ -834,7 +835,7 @@ func _or_vallee(v: Vallee) -> void:
 		var garde := 0
 		var t := 0.0
 		for essai in 40:
-			b.remplir(riche)
+			b.remplir(riche, b.filons.teneur(riche))
 			or_ += b.masse()
 			b.laver()
 			while b.phase == Batee.LAVAGE:
@@ -848,9 +849,129 @@ func _or_vallee(v: Vallee) -> void:
 	print("lavage : %.1f s, %d %% gardé ; trop vite : %.1f s, %d %% ; meilleur coin %.3f g" % [res[0][0], res[0][1] * 100, res[1][0], res[1][1] * 100, m])
 	controle(res[0][0] > 14.0 and res[0][0] < 20.0 and res[0][1] == 1.0, "lavage de 15 à 20 s sans perte")
 	controle(res[1][1] < 0.6, "tourner trop vite perd de l'or")
-	b.remplir(riche)
+	b.remplir(riche, 0.1)
 	b.planter()
 	b.planter()
 	var d := Batee.new(v)
 	d.restaurer(str_to_var(var_to_str(b.etat())))
 	controle(d.piquets.size() == 1 and b.piquets.size() == 1 and b.piquets[0][0].distance_to(d.piquets[0][0]) < 0.01 and is_equal_approx(d.piquets[0][2], b.piquets[0][2]) and is_equal_approx(d.or_total, b.or_total), "piquets et or gardés")
+
+
+## Pelle, seau, rampe : terre et or conservés, coin épuisé, production, sauvegarde.
+func _main(m: Marcheur) -> void:
+	var v := m.vallee
+	var b := Batee.new(v)
+	b.alea.seed = 2
+	var p := Prospecteur.new(v, m, b)
+	var c := v.cours[0]
+	# Meilleur coin sec d'un virage serré, puis l'endroit de rampe le plus proche
+	var coin := Vector2.ZERO
+	var mieux := 0.0
+	for i in range(30, c.size() - 5, 5):
+		for e: float in [-3.0, -1.5, 1.5, 3.0]:
+			var d := (Vector2(c[i + 5], c[i + 6]) - Vector2(c[i - 5], c[i - 4])).normalized().orthogonal()
+			var q := Vector2(c[i], c[i + 1]) + d * (e + signf(e) * c[i + 3])
+			if maxf(absf(q.x), absf(q.y)) < 400.0 and p.creusable(q) and v.profondeur(q) == 0.0 and b.filons.teneur(q) > mieux:
+				mieux = b.filons.teneur(q)
+				coin = q
+	var bon := Vector2(INF, INF)
+	var etats := {}
+	for z in range(-60, 61):
+		for x in range(-60, 61):
+			var q := coin + Vector2(x, z) * 0.5
+			var j := p.rampe.juger(q)
+			etats[j] = etats.get(j, 0) + 1
+			if j == Rampe.BON and q.distance_to(coin) < bon.distance_to(coin):
+				bon = q
+	print("rampe : bon endroit à %.1f m du coin riche ; avis autour (sec, profond, faible, bon, fort) : %s" % [bon.distance_to(coin), etats])
+	controle(bon.distance_to(coin) < 25.0, "un bon courant pas trop loin")
+	# Partout le long de la rivière, un bon courant assez large et tout près
+	var sans := 0
+	var points := 0
+	var larges := 0.0
+	for i in range(30, c.size() - 5, 25):
+		var o := Vector2(c[i], c[i + 1])
+		if absf(o.y) > 420.0:
+			continue
+		points += 1
+		var trouve := 0
+		for a in range(-12, 13, 2):
+			for t in range(-7, 8):
+				if p.rampe.juger(o + Vector2(t, a)) == Rampe.BON:
+					trouve += 1
+		sans += 1 if trouve < 4 else 0
+		larges += trouve * 2.0 / 25.0
+	print("bon courant : absent en %d points sur %d, large de %.1f m en moyenne" % [sans, points, larges / points])
+	controle(sans < points * 0.1, "on trouve partout où poser la rampe")
+	p.rampe.poser(bon, 0.0)
+	# Une séance : creuser, porter, verser, relever
+	m.poser(coin)
+	p.cible = coin
+	var t := 0.0
+	var pris := 0.0
+	var pelletees := 0
+	var trajet := 2.0 * maxf(bon.distance_to(coin) - 3.0, 0.0) / 2.4
+	var t0 := Time.get_ticks_usec()
+	while pelletees < 200 and not p.roche:
+		p.attente = 0.0
+		var avant := p.seau_or
+		var n := p.seau
+		p._creuser()
+		if p.seau == n:
+			break
+		pris += p.seau_or - avant
+		pelletees += 1
+		t += p.r.pelle.duree
+		p.rampe.avancer(p.r.pelle.duree)
+		if p.seau == p.r.seau.pelletees:
+			t += trajet + 1.5
+			p.rampe.avancer(trajet + 20.0)
+			m.poser(bon)
+			p.agir("rampe")
+			controle(p.seau == 0, "seau versé dans la rampe")
+			m.poser(coin)
+	print("pelle : %.1f ms par pelletée" % ((Time.get_ticks_usec() - t0) / 1000.0 / maxi(pelletees, 1)))
+	p.rampe.avancer(60.0)
+	var volume := 0.0
+	for k: Vector2i in p.fouille.cases:
+		for y: float in p.fouille.cases[k]:
+			volume += y * Fouille.PAS * Fouille.PAS
+	controle(absf(volume - pelletees * p.r.pelle.volume) < 0.03, "terre conservée (%.2f m³ pour %d pelletées)" % [volume, pelletees])
+	controle(absf(p.rampe.tapis + p.rampe.perdu + p.seau_or - pris) < 0.0001, "or conservé")
+	var parmin := p.rampe.tapis / (t + 25.0) * 60.0
+	var batee := mieux / 25.0 * 60.0
+	print("séance : %d pelletées, trou de %.2f m, %.2f g gardés sur %.2f en %.0f s ; %.3f g/min contre %.3f à la batée" % [pelletees, p.fouille.profondeur(coin), p.rampe.tapis, pris, t, parmin, batee])
+	controle(parmin > 4.0 * batee, "la rampe rapporte bien plus que la batée")
+	controle(pelletees > 20 and pelletees < 200, "un trou s'épuise")
+	controle(p.fouille.pelleter(coin, 0.02).volume < 0.012, "la roche arrête la pelle")
+	# On sort de son trou
+	var sorties := []
+	for k in 8:
+		m.poser(coin)
+		for i in 300:
+			m.avancer(1.0 / 60.0, Vector2.from_angle(k * TAU / 8.0))
+		sorties.append(snappedf(m.pos.distance_to(coin), 0.1))
+	print("sortie du trou, dans huit directions (m) : ", sorties)
+	controle(sorties.filter(func(x: float) -> bool: return x > 2.5).size() >= 4, "on ressort du trou")
+	# Concentré : tout l'or du tapis arrive dans la batée
+	var g := p.rampe.tapis
+	m.poser(bon)
+	p.seau = 0
+	p.agir("rampe")
+	controle(b.phase == Batee.PLEINE and absf(b.masse() - g) < 0.001, "concentré entier")
+	var e := var_to_str(p.etat())
+	var w := Prospecteur.new(v, m, Batee.new(v))
+	w.restaurer(str_to_var(e))
+	controle(absf(w.fouille.profondeur(coin) - p.fouille.profondeur(coin)) < 0.02 and w.rampe.pos.distance_to(bon) < 0.01, "trous et rampe gardés")
+	print("sauvegarde : %d ko pour %d cases" % [e.length() / 1024, p.fouille.cases.size()])
+	# Anciens lits
+	var haut := 0
+	var cumul := 0.0
+	for z in range(-440, 440, 4):
+		for x in range(-300, 300, 4):
+			if b.filons.ancien_lit(Vector2(x, z)) and p.creusable(Vector2(x, z)):
+				haut += 1
+				cumul += b.filons.teneur(Vector2(x, z))
+	print("anciens lits : %d m², une pelletée au ras de la roche %.3f g" % [haut * 16, cumul / maxi(haut, 1) * 3.55])
+	controle(haut > 60, "des anciens lits à creuser")
+	v.fouille = null

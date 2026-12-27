@@ -145,6 +145,10 @@ eau = np.where(eau > h + 0.01, eau, -99.0)
 gravier = np.maximum(gravier, 1 - lisse(1.4, 3.4, dr))
 gz, gx = np.gradient(h)
 pente = np.hypot(gx, gz)
+# Anciens lits : rubans de graviers nus sur les terrasses, riches seulement en profondeur
+lit = 134 + 9 * np.sin(Z / 38) + 5 * np.sin(Z / 15)
+ancien = (1 - lisse(3, 6, np.abs(a - lit))) * lisse(-0.15, 0.25, bruit(X, Z, 45, 61, 3)) * (1 - lisse(0.3, 0.45, pente)) * lisse(36, 44, e) * lisse(7, 10, dr)
+gravier = np.maximum(gravier, 0.85 * ancien)
 n = np.sqrt(gx ** 2 + gz ** 2 + 1)
 
 # --- Forêt : dense sur les versants, clairières et bosquets au fond
@@ -152,6 +156,7 @@ f = bruit(X, Z, 95, 21, 4)
 foret = lisse(-0.25, 0.25, f + 0.55 * lisse(120, 260, a) - 0.18)
 foret *= lisse(5, 14, e - banc) * lisse(3, 7, dr) * (1 - lisse(0.75, 1.0, pente))
 foret *= 1 - 0.75 * lisse(95, 125, h)
+foret *= 1 - lisse(0.05, 0.4, ancien)
 cab_j = np.argmin(np.abs(R[:, 1] - 120) + 0.3 * np.abs(R[:, 0]))
 # Cabane : sur la plaine, à une vingtaine de mètres de l'eau, au plus plat
 cand = (e > 15) & (e < 26) & (np.abs(Z - R[cab_j, 1]) < 60) & (dr > 25) & (a < 90)

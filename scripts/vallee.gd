@@ -8,9 +8,12 @@ var monde := Vallee.new()
 var joueur := Marcheur.new(monde)
 var vue := ValleeVue.new(monde)
 var batee := Batee.new(monde)
+var pro := Prospecteur.new(monde, joueur, batee)
+var trous := FouilleVue.new(pro.fouille, vue)
 var piquets := PiquetsVue.new()
 var plat := BateeVue.new(batee)
 var cam := Camera3D.new()
+var outils := OutilsVue.new(pro, cam)
 var cde := CommandesMarche.new()
 var cap := -PI / 2       ## vers la rivière
 var haut := -0.06
@@ -23,6 +26,8 @@ func _ready() -> void:
 	_finesse = get_viewport().scaling_3d_scale
 	_ciel()
 	add_child(vue)
+	add_child(trous)
+	add_child(outils)
 	cam.near = 0.07
 	cam.far = 2200
 	cam.physics_interpolation_mode = PHYSICS_INTERPOLATION_MODE_OFF
@@ -32,6 +37,7 @@ func _ready() -> void:
 	add_child(piquets)
 	cde.batee = batee
 	cde.joueur = joueur
+	cde.pro = pro
 	cde.cam = cam
 	RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
 	var couche := CanvasLayer.new()
@@ -51,6 +57,8 @@ func _ready() -> void:
 		cap = p.get_value("joueur", "cap", cap)
 		if p.has_section_key("joueur", "batee"):
 			batee.restaurer(p.get_value("joueur", "batee"))
+		if p.has_section_key("joueur", "travail"):
+			pro.restaurer(p.get_value("joueur", "travail"))
 
 
 func _cadrer() -> void:
@@ -75,6 +83,12 @@ func _process(dt: float) -> void:
 			_sauver()
 	cde.tour = 0.0
 	placer()
+	pro.viser(cam.position, -cam.basis.z)
+	pro.avancer(dt)
+	if cde.tenu == "creuser":
+		pro.agir("creuser")
+	trous.montrer()
+	outils.montrer()
 	plat.montrer(dt)
 	piquets.montrer(monde, batee.piquets)
 	_alleger(dt)
@@ -83,11 +97,9 @@ func _process(dt: float) -> void:
 		_sauver()
 
 
-func _agir() -> void:
-	if batee.phase == Batee.VIDE:
-		batee.remplir(joueur.pos)
-	else:
-		batee.laver()
+func _agir(nom: String) -> void:
+	pro.agir(nom)
+	if batee.phase == Batee.LAVAGE:
 		cde.lacher()
 		haut = minf(haut, -0.25)
 
@@ -127,6 +139,7 @@ func _sauver() -> void:
 	p.set_value("joueur", "pos", joueur.pos)
 	p.set_value("joueur", "cap", cap)
 	p.set_value("joueur", "batee", batee.etat())
+	p.set_value("joueur", "travail", pro.etat())
 	if p.save(PARTIE + ".tmp") == OK:  # jamais de partie à moitié écrite
 		DirAccess.rename_absolute(PARTIE + ".tmp", PARTIE)
 

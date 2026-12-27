@@ -16,6 +16,7 @@ var arbres := PackedFloat32Array()   ## x, z, taille, genre (0 épicéa, 1 boule
 var rochers := PackedFloat32Array()  ## x, z, taille, angle
 var cours: Array[PackedFloat32Array] = []  ## rivière puis ruisseaux : x, z, niveau, demi-largeur, courbure
 var cabane := Vector2.ZERO
+var fouille: Fouille                 ## trous creusés, ou null
 var info: Dictionary
 var _obstacles := {}                 ## maille -> [Vector3(x, z, rayon)]
 
@@ -69,14 +70,53 @@ func _lire(t: PackedFloat32Array, p: Vector2) -> float:
 	return lerpf(lerpf(t[i], t[i + 1], fx), lerpf(t[i + n], t[i + n + 1], fx), z - int(z))
 
 
-func hauteur(p: Vector2) -> float:
+## Relief d'origine, sans les trous.
+func surface(p: Vector2) -> float:
 	return _lire(h, p)
+
+
+func hauteur(p: Vector2) -> float:
+	return _lire(h, p) - (fouille.profondeur(p) if fouille else 0.0)
 
 
 ## Profondeur d'eau (m), 0 au sec.
 func profondeur(p: Vector2) -> float:
 	var i := clampi(roundi(p.y + D), 0, n - 1) * n + clampi(roundi(p.x + D), 0, n - 1)
-	return maxf(niveau[i] - hauteur(p), 0.0) if niveau[i] > -50.0 else 0.0
+	if niveau[i] > -50.0:
+		return maxf(niveau[i] - hauteur(p), 0.0)
+	# Un trou près de la rivière se remplit jusqu'à son niveau
+	if fouille and fouille.profondeur(p) > 0.02:
+		return maxf(fouille.nappe(Fouille.case_de(p)) - hauteur(p), 0.0)
+	return 0.0
+
+
+## Niveau de l'eau la plus proche, à moins de 25 m de la rive ; sinon -99.
+func niveau_proche(p: Vector2) -> float:
+	var y := -99.0
+	var m := 25.0
+	for c in cours:
+		var i := Filons.proche(c, p)
+		var e := p.distance_to(Vector2(c[i], c[i + 1])) - c[i + 3]
+		if e < m:
+			m = e
+			y = c[i + 2]
+	return y
+
+
+## Vitesse de l'eau (m/s) : vive au milieu et dans les gués, lente au bord et dans les virages creux.
+func courant(p: Vector2) -> Vector2:
+	if profondeur(p) <= 0.0:
+		return Vector2.ZERO
+	for q in cours.size():
+		var c := cours[q]
+		var i := Filons.proche(c, p)
+		var u := p.distance_to(Vector2(c[i], c[i + 1])) / (c[i + 3] + (0.0 if q == 0 else 0.6))
+		if u < 1.0:
+			var a := maxi(i - 5, 0)
+			var b := mini(i + 5, c.size() - 5)
+			var d := Vector2(c[b] - c[a], c[b + 1] - c[a + 1]).normalized()
+			return d * (lerpf(1.7, 1.15, clampf(absf(c[i + 4]) / 0.026, 0.0, 1.0)) if q == 0 else 1.0) * (1.0 - u * u * u)
+	return Vector2.ZERO
 
 
 ## Part de graviers en surface, 0 à 1.
