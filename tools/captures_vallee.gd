@@ -27,8 +27,6 @@ func _init() -> void:
 		var d: Vector2 = lieux[i][1] - s.joueur.pos
 		s.cap = atan2(-d.x, -d.y)
 		s.haut = lieux[i][2]
-		s._ici = Vector3(s.joueur.pos.x, s.joueur.y, s.joueur.pos.y)
-		s._avant = s._ici
 		s.cde._aide = 1.0 if i == 0 else 0.0
 		await _attendre(4)
 		root.get_texture().get_image().save_png("/tmp/va%d%s.png" % [i, suf])

@@ -2,7 +2,7 @@
 x : travers de la vallée ; z : aval. Hauteurs en mètres, grille de 1 m sur 1 024 m, plus un lointain au pas de 24 m."""
 import gzip, json, sys
 import numpy as np
-from scipy.ndimage import gaussian_filter, map_coordinates
+from scipy.ndimage import distance_transform_edt, gaussian_filter, map_coordinates
 from scipy.spatial import cKDTree
 
 GRAINE = 7
@@ -202,7 +202,11 @@ loin = np.where(bord_ok, map_coordinates(h, [np.clip(LZ, -D, D) + D, np.clip(LX,
 
 masque = np.stack([gx / n * 127 + 128, gz / n * 127 + 128, gravier * 255, foret * 255], 2).clip(0, 255).astype(np.uint8)
 chemin = R[::4].copy()
-blocs = [("h", np.round(h, 2)), ("eau", np.round(eau, 2)), ("masque", masque), ("loin", np.round(loin, 1)), ("arbres", np.round(arbres, 2)),
+# Profondeur d'eau en 8 bits, prolongée sur les berges : (niveau de l'eau la plus proche - relief + 0,5 m) / 3 m
+j = distance_transform_edt(eau < -50, return_distances=False, return_indices=True)
+fond = ((eau[j[0], j[1]] - h + 0.5) / 3.0 * 255).clip(0, 255).round().astype(np.uint8)
+
+blocs = [("fond", fond), ("h", np.round(h, 2)), ("eau", np.round(eau, 2)), ("masque", masque), ("loin", np.round(loin, 1)), ("arbres", np.round(arbres, 2)),
          ("rochers", np.round(rochers, 2)), ("riviere", np.round(chemin, 3)), ("ruisseau0", np.round(petits[0][::3], 3)), ("ruisseau1", np.round(petits[1][::3], 3))]
 brut, info, o = b"", {}, 0
 for nom, t in blocs:

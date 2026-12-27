@@ -12,7 +12,7 @@ var vallee: Vallee
 var pos := Vector2.ZERO
 var vit := Vector2.ZERO
 var y := 0.0             ## hauteur des pieds, lissée
-var pas := 0.0           ## distance parcourue, pour le balancement
+var foulee := 0.0        ## avancée du pas (rad), pour le balancement
 
 
 func _init(v: Vallee) -> void:
@@ -52,8 +52,17 @@ func avancer(dt: float, ordre: Vector2) -> void:
 			if _passe(pos, q):
 				pos = q
 				break
-		pas += avant.distance_to(pos)
+		foulee = fmod(foulee + avant.distance_to(pos) * (4.2 - 1.9 * _elan()), TAU)
 	y = lerpf(y, _pied(pos), 1.0 - exp(-14.0 * dt))
+
+
+func _elan() -> float:
+	return clampf(vit.length() / COURSE, 0.0, 1.0)
+
+
+## Déplacement de la tête (m) : x de côté, y en hauteur. S'éteint à l'arrêt.
+func balancement() -> Vector2:
+	return Vector2(sin(foulee) * 0.022, sin(foulee * 2.0) * 0.032) * smoothstep(0.0, 0.35, _elan())
 
 
 func _passe(a: Vector2, b: Vector2) -> bool:

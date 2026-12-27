@@ -11,13 +11,13 @@ var cam := Camera3D.new()
 var cde := CommandesMarche.new()
 var cap := -PI / 2       ## vers la rivière
 var haut := -0.06
-var _bas := 0.0          ## accumulateur des pas de simulation
-var _avant := Vector3.ZERO
-var _ici := Vector3.ZERO
 var _depuis := 0.0
+var _lent := 0.0         ## durée (s) passée sous 55 ips à cause du dessin
+var _finesse := 1.0      ## finesse de l'image à l'entrée, rendue en sortant
 
 
 func _ready() -> void:
+	_finesse = get_viewport().scaling_3d_scale
 	_ciel()
 	add_child(vue)
 	cam.near = 0.07
@@ -25,6 +25,7 @@ func _ready() -> void:
 	cam.physics_interpolation_mode = PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(cam)
 	cam.make_current()
+	RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
 	var couche := CanvasLayer.new()
 	add_child(couche)
 	couche.add_child(cde)
@@ -36,8 +37,6 @@ func _ready() -> void:
 	if p.load(PARTIE) == OK:
 		joueur.poser(p.get_value("joueur", "pos", joueur.pos))
 		cap = p.get_value("joueur", "cap", cap)
-	_ici = Vector3(joueur.pos.x, joueur.y, joueur.pos.y)
-	_avant = _ici
 
 
 func _cadrer() -> void:
@@ -47,29 +46,39 @@ func _cadrer() -> void:
 	cde.lacher()
 
 
-func _physics_process(dt: float) -> void:
-	var d := Vector2(cde.manche.x, cde.manche.y).rotated(-cap)
-	joueur.avancer(dt, d)
-	_avant = _ici
-	_ici = Vector3(joueur.pos.x, joueur.y, joueur.pos.y)
+## Le marcheur avance au rythme des images : rien à interpoler, donc pas de saccade.
+func _process(dt: float) -> void:
+	cap = wrapf(cap - cde.regard.x * 0.0046, -PI, PI)
+	haut = clampf(haut - cde.regard.y * 0.0046, -1.35, 1.2)
+	cde.regard = Vector2.ZERO
+	var n := ceili(minf(dt, 0.1) * 60.0)
+	for i in n:
+		joueur.avancer(minf(dt, 0.1) / n, cde.manche.rotated(-cap))
+	placer()
+	_alleger(dt)
 	_depuis += dt
 	if _depuis > 30.0:
 		_sauver()
 
 
-func _process(_dt: float) -> void:
-	cap = wrapf(cap - cde.regard.x * 0.0046, -PI, PI)
-	haut = clampf(haut - cde.regard.y * 0.0046, -1.35, 1.2)
-	cde.regard = Vector2.ZERO
-	placer()
+## Si le dessin est trop lent, réduire un peu la finesse de l'image, par paliers, jusqu'à 50 %.
+func _alleger(dt: float) -> void:
+	var vp := get_viewport()
+	if not OS.has_feature("mobile") or vp.scaling_3d_scale <= 0.5:
+		return
+	_lent = _lent + dt if cde.ips < 55.0 and cde.gpu > 13.0 else 0.0
+	if _lent > 1.5:
+		_lent = 0.0
+		vp.scaling_3d_scale = maxf(vp.scaling_3d_scale - 0.05, 0.5)
+
+
+func _exit_tree() -> void:
+	get_viewport().scaling_3d_scale = _finesse
 
 
 func placer() -> void:
-	var p := _avant.lerp(_ici, Engine.get_physics_interpolation_fraction())
-	var allure := clampf(joueur.vit.length() / Marcheur.COURSE, 0.0, 1.0)
-	var pas := joueur.pas * (4.2 - 1.9 * allure)
-	p.y += OEIL + sin(pas * 2.0) * 0.032 * sqrt(allure)
-	cam.position = p + Vector3(cos(cap), 0, -sin(cap)) * sin(pas) * 0.022 * sqrt(allure)
+	var b := joueur.balancement()
+	cam.position = Vector3(joueur.pos.x, joueur.y + OEIL + b.y, joueur.pos.y) + Vector3(cos(cap), 0, -sin(cap)) * b.x
 	cam.rotation = Vector3(haut, cap, 0)
 
 
@@ -101,9 +110,8 @@ func _ciel() -> void:
 	soleil.light_color = Color(1.0, 0.92, 0.78)
 	soleil.light_energy = 1.75
 	soleil.shadow_enabled = true
-	soleil.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-	soleil.directional_shadow_max_distance = 70
-	soleil.directional_shadow_split_1 = 0.22
+	soleil.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	soleil.directional_shadow_max_distance = 50
 	soleil.shadow_normal_bias = 1.5
 	add_child(soleil)
 	var ciel := ProceduralSkyMaterial.new()

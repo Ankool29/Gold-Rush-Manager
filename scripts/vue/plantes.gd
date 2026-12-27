@@ -52,7 +52,7 @@ static func epicea(etages: int, cotes: int, tronc := true) -> ArrayMesh:
 	return s.commit()
 
 
-static func _boule(s: SurfaceTool, c: Vector3, r: Vector3, fin: bool, bas: Color, haut: Color, alea: RandomNumberGenerator, bosse := 0.22) -> void:
+static func _boule(s: SurfaceTool, c: Vector3, r: Vector3, fin: bool, bas: Color, haut: Color, alea: RandomNumberGenerator, bosse := 0.22, facettes := 0.6) -> void:
 	var t := (1.0 + sqrt(5.0)) / 2.0
 	var v := [Vector3(-1, t, 0), Vector3(1, t, 0), Vector3(-1, -t, 0), Vector3(1, -t, 0), Vector3(0, -1, t), Vector3(0, 1, t),
 			Vector3(0, -1, -t), Vector3(0, 1, -t), Vector3(t, 0, -1), Vector3(t, 0, 1), Vector3(-t, 0, -1), Vector3(-t, 0, 1)]
@@ -70,7 +70,7 @@ static func _boule(s: SurfaceTool, c: Vector3, r: Vector3, fin: bool, bas: Color
 		var k := []
 		var q := []
 		for a: Vector3 in p:
-			n.append((plat * 0.6 + a).normalized())
+			n.append((plat * facettes + a).normalized())
 			k.append(bas.lerp(haut, clampf(a.y * 0.5 + 0.5, 0.0, 1.0)))
 			q.append(c + a * r)
 		_tri(s, q, n, k)
@@ -130,5 +130,6 @@ static func galet() -> ArrayMesh:
 	var s := _outil()
 	var alea := RandomNumberGenerator.new()
 	alea.seed = 5
-	_boule(s, Vector3.ZERO, Vector3(0.09, 0.05, 0.07), true, Color(0.75, 0.7, 0.62), Color(1.15, 1.08, 0.96), alea, 0.1)
+	_boule(s, Vector3.ZERO, Vector3(0.09, 0.05, 0.07), true, Color(0.75, 0.7, 0.62), Color(1.15, 1.08, 0.96), alea, 0.1, 0.0)
+	s.index()
 	return s.commit()

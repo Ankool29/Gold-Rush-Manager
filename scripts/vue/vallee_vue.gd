@@ -5,8 +5,8 @@ extends Node3D
 const T := 64.0
 const PRES := 105.0     ## m : relief fin
 const MOYEN := 270.0
-const ARBRE := 62.0     ## m : arbres détaillés
-const ARBRE2 := 210.0
+const ARBRE := 50.0     ## m : arbres détaillés
+const ARBRE2 := 170.0
 
 var v: Vallee
 var _bas := PackedFloat32Array()  ## hauteurs extrêmes par tuile
@@ -26,7 +26,7 @@ func _ready() -> void:
 	var grain := SolVue.grain()
 	_relief(hauteurs, masque, grain)
 	_lointain()
-	_eau(hauteurs, grain)
+	_eau(ImageTexture.create_from_image(Image.create_from_data(v.n, v.n, false, Image.FORMAT_R8, v.fond)), grain)
 	_foret()
 	_proche(hauteurs, masque)
 	_cabane()
@@ -123,8 +123,8 @@ func _lointain() -> void:
 	add_child(mi)
 
 
-func _eau(hauteurs: Texture2D, grain: Texture2D) -> void:
-	var mat := _mat("riviere", {"hauteurs": hauteurs, "grain": grain})
+func _eau(fond: Texture2D, grain: Texture2D) -> void:
+	var mat := _mat("riviere", {"fond": fond, "grain": grain})
 	for q in v.cours.size():
 		var c := v.cours[q]
 		var n := c.size() / 5

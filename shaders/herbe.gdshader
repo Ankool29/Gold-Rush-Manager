@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode cull_disabled, world_vertex_coords, shadows_disabled;
+render_mode cull_disabled, world_vertex_coords, shadows_disabled, specular_disabled;
 // Touffes d'herbe ou galets : un carré qui se répète et suit la caméra, posé sur le relief.
 
 uniform highp sampler2D hauteurs : filter_nearest;
@@ -21,21 +21,31 @@ void vertex() {
 	vec3 v = VERTEX - o;
 	vec2 cam = CAMERA_POSITION_WORLD.xz;
 	vec2 p = o.xz + floor((cam - o.xz) / cote + 0.5) * cote;
-	vec4 k = textureLod(masque, (p + 512.5) / 1025.0, 0.0);
-	vec2 pn = (k.rg * 255.0 - 128.0) / 127.0;
-	float a = fract(sin(dot(p, vec2(12.9, 78.2))) * 437.5);
-	float t = 1.0 - smoothstep(cote * 0.32, cote * 0.5, distance(p, cam));
-	if (galets) {
-		t *= step(0.45 + a * 0.3, k.b);
-		teinte = mix(vec3(0.20, 0.19, 0.175), vec3(0.46, 0.44, 0.40), a) * COLOR.rgb;
+	vec2 ecart = p - cam;
+	if (dot(ecart, ecart) > cote * cote * 0.25 || dot(vec3(ecart.x, 0.0, ecart.y), INV_VIEW_MATRIX[2].xyz) > 3.0) {
+		VERTEX = vec3(cam.x, -1000.0, cam.y);  // trop loin ou derrière : point unique, rien à dessiner
+		teinte = vec3(0.0);
 	} else {
-		t *= (1.0 - smoothstep(0.1, 0.3, k.b)) * (1.0 - 0.6 * k.a) * step(dot(pn, pn), 0.3);
-		teinte = mix(vec3(0.10, 0.145, 0.035), vec3(0.27, 0.25, 0.09), fract(a * 5.7)) * COLOR.rgb;
-		v.xz += v.y * v.y * 0.5 * vec2(sin(TIME * 1.6 + p.x * 0.5), sin(TIME * 1.9 + p.y * 0.6));
-	}
-	VERTEX = vec3(p.x, haut(p) - (galets ? 0.02 : 0.0), p.y) + v * t;
-	if (!galets) {
-		NORMAL = vec3(0.0, 1.0, 0.0);
+		vec4 k = textureLod(masque, (p + 512.5) / 1025.0, 0.0);
+		vec2 pn = (k.rg * 255.0 - 128.0) / 127.0;
+		float a = fract(sin(dot(p, vec2(12.9, 78.2))) * 437.5);
+		float t = 1.0 - smoothstep(cote * 0.32, cote * 0.5, distance(p, cam));
+		if (galets) {
+			t *= step(0.45 + a * 0.3, k.b);
+			teinte = mix(vec3(0.20, 0.19, 0.175), vec3(0.46, 0.44, 0.40), a) * COLOR.rgb;
+		} else {
+			t *= (1.0 - smoothstep(0.1, 0.3, k.b)) * (1.0 - 0.6 * k.a) * step(dot(pn, pn), 0.3);
+			teinte = mix(vec3(0.10, 0.145, 0.035), vec3(0.27, 0.25, 0.09), fract(a * 5.7)) * COLOR.rgb;
+			v.xz += v.y * v.y * 0.5 * vec2(sin(TIME * 1.6 + p.x * 0.5), sin(TIME * 1.9 + p.y * 0.6));
+		}
+		if (t <= 0.0) {
+			VERTEX = vec3(cam.x, -1000.0, cam.y);
+		} else {
+			VERTEX = vec3(p.x, haut(p) - (galets ? 0.02 : 0.0), p.y) + v * t;
+		}
+		if (!galets) {
+			NORMAL = vec3(0.0, 1.0, 0.0);
+		}
 	}
 }
 

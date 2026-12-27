@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode cull_disabled;
+render_mode cull_disabled, specular_disabled;
 // Arbres, buissons, rochers : couleur par sommet, teinte propre à chaque pied, vent léger.
 
 uniform float vent = 0.0;

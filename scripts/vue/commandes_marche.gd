@@ -12,6 +12,8 @@ const BLANC := Color(1, 1, 1, 0.85)
 var manche := Vector2.ZERO           ## -1 à 1, y vers le bas de l'écran
 var regard := Vector2.ZERO           ## glissement du pouce droit depuis la dernière lecture (px)
 var ips := 0.0
+var gpu := 0.0
+var _cpu := 0.0                      ## durées mesurées par image (ms), pour les réglages
 var _doigt := -1
 var _oeil := -1
 var _centre := Vector2.ZERO
@@ -48,6 +50,9 @@ func _process(dt: float) -> void:
 	if ips == 0.0:
 		ips = 60.0
 	ips = lerpf(ips, Engine.get_frames_per_second(), 0.1)
+	var vp := get_viewport().get_viewport_rid()
+	_cpu = lerpf(_cpu, RenderingServer.viewport_get_measured_render_time_cpu(vp) + RenderingServer.get_frame_setup_time_cpu(), 0.1)
+	gpu = lerpf(gpu, RenderingServer.viewport_get_measured_render_time_gpu(vp), 0.1)
 	if _aide > 0.0 and manche != Vector2.ZERO:
 		_aide = maxf(_aide - dt * 0.25, 0.0)
 	queue_redraw()
@@ -113,6 +118,7 @@ func _draw() -> void:
 	draw_rect(Rect2(c - (Vector2(7, 11) if paysage() else Vector2(11, 7)), Vector2(14, 22) if paysage() else Vector2(22, 14)), BLANC, false, 3.0)
 	_texte("Portrait" if paysage() else "Paysage", c + Vector2(-6, 48), 18)
 	_texte("%d ips" % roundi(ips), Vector2(size.x / 2, _haut() + 6), 18, Color(1, 1, 1, 0.8))
+	_texte("calcul %.0f ms   dessin %.0f ms   finesse %.0f %%" % [_cpu, gpu, get_viewport().scaling_3d_scale * 100.0], Vector2(size.x / 2, _haut() + 28), 15, Color(1, 1, 1, 0.65))
 
 
 func _texte(s: String, p: Vector2, t := 22, c := Color.WHITE) -> void:

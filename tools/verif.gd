@@ -743,6 +743,16 @@ func _vallee() -> void:
 	controle(pire < Marcheur.GUE + 0.3, "pas d'eau profonde")
 	controle(ecart < 0.5, "pieds au sol")
 	controle(loin > 150.0, "on peut s'éloigner")
+	# Caméra sans à-coup après une longue marche, sur un terrain qui change l'allure
+	m.poser(v.cabane + Vector2(6, 0))
+	var saut := 0.0
+	var tete := m.balancement()
+	for i in 60 * 120:
+		m.avancer(1.0 / 60.0, Vector2.from_angle(i * 0.002) * (0.7 + 0.3 * sin(i * 0.05)))
+		saut = maxf(saut, m.balancement().distance_to(tete))
+		tete = m.balancement()
+	print("tête : au plus %.1f mm par image" % (saut * 1000.0))
+	controle(saut < 0.013, "caméra sans à-coup")
 	# Contre un arbre
 	var a := Vector2(v.arbres[0], v.arbres[1])
 	m.poser(a + Vector2(-4, 0))

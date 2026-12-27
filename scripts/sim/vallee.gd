@@ -10,6 +10,7 @@ var n := 1025
 var h := PackedFloat32Array()        ## relief (m)
 var niveau := PackedFloat32Array()   ## surface de l'eau (m), -99 au sec
 var masque := PackedByteArray()      ## normale x, normale z, graviers, forêt
+var fond := PackedByteArray()        ## profondeur prolongée sur les berges, pour l'affichage
 var loin := PackedFloat32Array()
 var arbres := PackedFloat32Array()   ## x, z, taille, genre (0 épicéa, 1 bouleau, 2 buisson)
 var rochers := PackedFloat32Array()  ## x, z, taille, angle
@@ -27,6 +28,7 @@ func _init() -> void:
 	h = _bloc(brut, "h").to_float32_array()
 	niveau = _bloc(brut, "eau").to_float32_array()
 	masque = _bloc(brut, "masque")
+	fond = _bloc(brut, "fond")
 	loin = _bloc(brut, "loin").to_float32_array()
 	arbres = _bloc(brut, "arbres").to_float32_array()
 	rochers = _bloc(brut, "rochers").to_float32_array()
