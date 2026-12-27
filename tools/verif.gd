@@ -964,6 +964,7 @@ func _main(m: Marcheur) -> void:
 	w.restaurer(str_to_var(e))
 	controle(absf(w.fouille.profondeur(coin) - p.fouille.profondeur(coin)) < 0.02 and w.rampe.pos.distance_to(bon) < 0.01, "trous et rampe gardés")
 	print("sauvegarde : %d ko pour %d cases" % [e.length() / 1024, p.fouille.cases.size()])
+	_comptoir(w, bon, parmin, mieux)
 	# Anciens lits
 	var haut := 0
 	var cumul := 0.0
@@ -975,3 +976,40 @@ func _main(m: Marcheur) -> void:
 	print("anciens lits : %d m², une pelletée au ras de la roche %.3f g" % [haut * 16, cumul / maxi(haut, 1) * 3.55])
 	controle(haut > 60, "des anciens lits à creuser")
 	v.fouille = null
+
+
+## Vente, achats et leurs effets, rythme de la progression, reprise.
+func _comptoir(p: Prospecteur, bon: Vector2, parmin: float, mieux: float) -> void:
+	var c := p.comptoir
+	controle(not c.peut(0), "pas d'achat sans argent")
+	p.batee.or_total = 10.0
+	var prix := c.prix_g()
+	c.vendre()
+	controle(p.batee.or_total == 0.0 and absf(c.argent - 10.0 * prix) < 1.0, "vente au cours")
+	c.argent = 4700.0
+	for i in 4:
+		c.acheter(i)
+		c.acheter(i)
+	controle(c.argent == 0.0 and c.achats.size() == 4, "chaque article une seule fois")
+	controle(p.r.seau.pelletees == 8 and p.rampe.r.tapis == 120 and p.r.pelle.duree < 0.7, "matériel utilisé")
+	p.rampe.poser(bon, 0.0)
+	p.joueur.poser(bon)
+	p.batee.phase = Batee.VIDE
+	p.rampe.file = 12.0
+	p.rampe.file_or = 0.0
+	p.seau = 8
+	p.seau_or = 0.8
+	p.agir("rampe")
+	controle(p.seau == 4 and absf(p.seau_or - 0.4) < 0.001, "seau versé en partie si la rampe est chargée")
+	var q := Prospecteur.new(p.vallee, p.joueur, Batee.new(p.vallee))
+	q.restaurer(str_to_var(var_to_str(p.etat())))
+	controle(q.comptoir.achats.size() == 4 and q.r.seau.pelletees == 8, "achats gardés")
+	var bas := INF
+	var haut := 0.0
+	for i in 300:
+		c.avancer(600.0)
+		bas = minf(bas, c.cours)
+		haut = maxf(haut, c.cours)
+	# Un coin moyen de virage vaut environ la moitié du meilleur ; un tiers du temps à marcher et chercher
+	var gain := parmin * prix * minf(0.05 / mieux, 1.0) * 0.65
+	print("comptoir : %.0f $ le gramme, cours de %.0f à %.0f $ l'once ; environ %.0f $/min, premier achat en %.0f min de travail, tout en %.0f min" % [prix, bas, haut, gain, 300.0 / gain, 4700.0 / gain])

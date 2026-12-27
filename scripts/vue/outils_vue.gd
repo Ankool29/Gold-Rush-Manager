@@ -86,6 +86,7 @@ func montrer() -> void:
 	var eau := p.vallee.profondeur(q)
 	_rampe.position = Vector3(q.x, fond + maxf(eau - 0.05, 0.05), q.y)
 	_rampe.rotation = Vector3(0.07, cap, 0)
+	_rampe.scale.z = p.r.rampe.longueur
 	_eau.visible = eau > 0.05
 	_sable.visible = r.charge > 0.0
 	_sable.scale.y = 0.4 + 1.6 * minf(r.charge / r.capacite(), 1.5)

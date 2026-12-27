@@ -1,5 +1,5 @@
 # Étape 8 — Vivre de ses mains
-Statut : En cours (cahier validé le 27/12/2026) ; livraison 1 (creuser, seau, rampe, épuisement) à tester
+Statut : En cours (cahier validé le 27/12/2026) ; livraison 1 (creuser, seau, rampe, épuisement) validée par le joueur, livraison 2 (comptoir : vente et achats) à tester
 
 **Objectif** : passer de la batée à une petite production à la main, vendre son or, s'acheter du matériel. Boucle : prospecter, creuser, laver, vendre, mieux s'équiper.
 

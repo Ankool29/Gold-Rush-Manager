@@ -49,6 +49,7 @@ func _ready() -> void:
 	cde.arreter.connect(func() -> void: batee.phase = Batee.PLEINE)
 	cde.planter.connect(_finir.bind(true))
 	cde.continuer.connect(_finir.bind(false))
+	cde.sauver.connect(_sauver)
 	get_window().size_changed.connect(_cadrer)
 	_cadrer()
 	var p := ConfigFile.new()
@@ -99,6 +100,8 @@ func _process(dt: float) -> void:
 
 func _agir(nom: String) -> void:
 	pro.agir(nom)
+	if pro.au_comptoir:
+		cde.lacher()
 	if batee.phase == Batee.LAVAGE:
 		cde.lacher()
 		haut = minf(haut, -0.25)
@@ -153,7 +156,10 @@ func _notification(quoi: int) -> void:
 	if not is_node_ready():
 		return
 	if quoi == NOTIFICATION_WM_GO_BACK_REQUEST:
-		_accueil()
+		if pro.au_comptoir:
+			pro.au_comptoir = false
+		else:
+			_accueil()
 	elif quoi in [NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_WM_CLOSE_REQUEST]:
 		_sauver()
 

@@ -138,7 +138,26 @@ func _init() -> void:
 		await _attendre(3)
 		root.get_texture().get_image().save_png("/tmp/vc%d%s.png" % [etape, suf])
 	print("dessins avec trous : %d" % RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME))
+	# Comptoir : vendre puis acheter au doigt
 	pro.rampe.portee = false
+	s.joueur.poser(pro.comptoir.porte + Vector2(2.8, 0.6))
+	s.cap = PI / 2
+	s.haut = 0.0
+	s.batee.or_total = 9.5
+	await _attendre(3)
+	root.get_texture().get_image().save_png("/tmp/vd0%s.png" % suf)
+	_toucher(0, e.place_action(0), true)
+	_toucher(0, e.place_action(0), false)
+	await _attendre(3)
+	for i: int in [-1, 0]:
+		_toucher(0, e.place_achat(i).get_center(), true)
+		_toucher(0, e.place_achat(i).get_center(), false)
+		await _attendre(3)
+	root.get_texture().get_image().save_png("/tmp/vd1%s.png" % suf)
+	print("COMPTOIR ", "OK" if pro.comptoir.achats == ["Second seau"] and s.batee.or_total == 0.0 else "ÉCHEC", " ", pro.comptoir.argent)
+	_toucher(0, e.place_achat(-2).get_center(), true)
+	_toucher(0, e.place_achat(-2).get_center(), false)
+	await _attendre(2)
 	pro.seau = 0
 	# Marche au doigt
 	s.joueur.poser(v.cabane + Vector2(8, 0))

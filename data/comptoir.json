@@ -1,0 +1,16 @@
+{
+	"once_g": 31.1035,
+	"commission": 0.1,
+	"cours_depart": 3650.0,
+	"cours_rappel": 0.15,
+	"cours_ecart": 120.0,
+	"cours_bornes": [2400.0, 5200.0],
+	"cours_duree_s": 600.0,
+	"acces": 4.0,
+	"articles": [
+		{ "nom": "Second seau", "effet": "8 pelletées par voyage au lieu de 4", "prix": 300, "change": { "seau": { "pelletees": 8 } } },
+		{ "nom": "Pelle en acier", "effet": "Creuse un tiers plus vite", "prix": 700, "change": { "pelle": { "duree": 0.65, "duree_eau": 1.0 } } },
+		{ "nom": "Tapis fin", "effet": "Retient mieux l'or, même en mauvais courant", "prix": 1200, "change": { "rampe": { "rendement": 0.97, "rendement_faible": 0.7, "rendement_fort": 0.7 } } },
+		{ "nom": "Rampe longue", "effet": "Lave plus vite, tapis à relever 2,5 fois moins", "prix": 2500, "change": { "rampe": { "tapis": 120, "pelletee_s": 0.45, "tremie": 16, "longueur": 1.6 } } }
+	]
+}

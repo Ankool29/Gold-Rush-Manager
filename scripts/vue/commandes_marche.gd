@@ -8,6 +8,7 @@ signal agir(nom: String)             ## un des boutons de Prospecteur.actions()
 signal arreter                       ## reposer la batée pleine
 signal planter
 signal continuer
+signal sauver
 
 const R := 88.0
 const FOND := Color(0, 0, 0, 0.32)
@@ -96,6 +97,9 @@ func _input(ev: InputEvent) -> void:
 	if batee.phase >= Batee.LAVAGE:
 		_laver(ev)
 		return
+	if pro.au_comptoir:
+		_acheter(ev)
+		return
 	if ev is InputEventScreenTouch and ev.pressed:
 		if ev.position.distance_to(_place_accueil()) < 44.0:
 			accueil.emit()
@@ -127,6 +131,35 @@ func _input(ev: InputEvent) -> void:
 			manche = d.limit_length(R) / R
 		elif ev.index == _oeil:
 			regard += ev.relative
+
+
+func _panneau() -> Rect2:
+	var t := Vector2(minf(size.x - 40.0, 660.0), 610.0)
+	return Rect2((size - t) / 2.0, t)
+
+
+## Bouton du panneau : -2 fermer, -1 vendre, 0 et plus : les articles.
+func place_achat(i: int) -> Rect2:
+	var p := _panneau()
+	if i == -2:
+		return Rect2(p.end.x - 66, p.position.y + 10, 56, 56)
+	return Rect2(p.end.x - 206, p.position.y + (92.0 if i == -1 else 208.0 + i * 98.0), 186, 62)
+
+
+func _acheter(ev: InputEvent) -> void:
+	if not (ev is InputEventScreenTouch and ev.pressed):
+		return
+	if place_achat(-2).has_point(ev.position) or not _panneau().has_point(ev.position):
+		pro.au_comptoir = false
+		sauver.emit()
+	elif place_achat(-1).has_point(ev.position) and batee.or_total > 0.0:
+		pro.comptoir.vendre()
+		sauver.emit()
+	else:
+		for i in pro.comptoir.r.articles.size():
+			if place_achat(i).has_point(ev.position) and pro.comptoir.peut(i):
+				pro.comptoir.acheter(i)
+				sauver.emit()
 
 
 ## En lavant, tout l'écran sert : on suit le pouce qui tourne, où qu'il soit et dans les deux sens.
@@ -162,6 +195,9 @@ func _draw() -> void:
 	if batee.phase >= Batee.LAVAGE:
 		_dessin_lavage()
 		return
+	if pro.au_comptoir:
+		_dessin_comptoir()
+		return
 	for i in _actions.size():
 		_dessin_action(place_action(i), _actions[i])
 	_dessin_seau()
@@ -192,7 +228,8 @@ func _draw() -> void:
 	_texte("Portrait" if paysage() else "Paysage", c + Vector2(-6, 48), 18)
 	_texte("%d ips" % roundi(ips), Vector2(size.x / 2, _haut() + 6), 18, Color(1, 1, 1, 0.8))
 	if batee.essais:
-		_texte("Or : %s g" % virgule(batee.or_total), Vector2(size.x / 2, _haut() + 34), 21, Color(1.0, 0.86, 0.45))
+		var bourse := "" if pro.comptoir.vendu == 0.0 else "   ·   %s $" % milliers(pro.comptoir.argent)
+		_texte("Or : %s g" % virgule(batee.or_total) + bourse, Vector2(size.x / 2, _haut() + 34), 21, Color(1.0, 0.86, 0.45))
 
 
 func _dessin_action(o: Vector2, a: Array) -> void:
@@ -207,6 +244,9 @@ func _dessin_action(o: Vector2, a: Array) -> void:
 			draw_circle(Vector2(0, 4), 26, k)
 			draw_circle(Vector2(0, -2), 19, Color(0.45, 0.33, 0.16))
 			draw_set_transform(Vector2.ZERO)
+		"cabane":
+			draw_colored_polygon([o + Vector2(-24, -1), o + Vector2(0, -22), o + Vector2(24, -1)], k)
+			draw_rect(Rect2(o + Vector2(-16, -1), Vector2(32, 20)), k)
 		"rampe":
 			draw_line(o + Vector2(-24, -12), o + Vector2(24, 10), k, 5.0)
 			draw_line(o + Vector2(-24, -1), o + Vector2(24, 21), k, 5.0)
@@ -231,6 +271,57 @@ func _dessin_seau() -> void:
 	var i := pro.conseil()
 	if i:
 		_texte(i[0], o + Vector2(0, -44), 23, i[1])
+
+
+static func milliers(x: float) -> String:
+	var s := str(roundi(x))
+	return s if s.length() < 4 else s.left(-3) + " " + s.right(3)
+
+
+func _dessin_comptoir() -> void:
+	var c := pro.comptoir
+	var p := _panneau()
+	var s := StyleBoxFlat.new()
+	s.bg_color = Color(0.07, 0.10, 0.11, 0.94)
+	s.set_corner_radius_all(20)
+	draw_style_box(s, p)
+	var g := p.position.x + 24.0
+	_gauche("%s $" % milliers(c.argent), Vector2(g, p.position.y + 50), 34, Color(0.6, 0.95, 0.55))
+	var x := place_achat(-2).get_center()
+	draw_line(x + Vector2(-11, -11), x + Vector2(11, 11), BLANC, 4.0)
+	draw_line(x + Vector2(11, -11), x + Vector2(-11, 11), BLANC, 4.0)
+	var y := place_achat(-1).position.y
+	_gauche("%s g d'or" % virgule(batee.or_total), Vector2(g, y + 26), 25, Color(1.0, 0.86, 0.45))
+	_gauche(("Cours du jour : %.1f $ le gramme" % c.prix_g()).replace(".", ","), Vector2(g, y + 54), 18, Color(1, 1, 1, 0.7))
+	_dessin_achat(-1, "Vendre", "+ %s $" % milliers(batee.or_total * c.prix_g()), batee.or_total > 0.0)
+	draw_line(Vector2(g, y + 88), Vector2(p.end.x - 24, y + 88), Color(1, 1, 1, 0.2), 2.0)
+	for i in c.r.articles.size():
+		var a: Dictionary = c.r.articles[i]
+		y = place_achat(i).position.y
+		var eu: bool = a.nom in c.achats
+		_gauche(a.nom, Vector2(g, y + 24), 24, Color(1, 1, 1, 0.6 if eu else 1.0))
+		_gauche(a.effet, Vector2(g, y + 51), 17, Color(1, 1, 1, 0.65), place_achat(i).position.x - g - 12)
+		if eu:
+			_texte("Acheté", place_achat(i).get_center() + Vector2(0, 8), 22, Color(0.6, 0.95, 0.55))
+		else:
+			_dessin_achat(i, "Acheter", "%s $" % milliers(a.prix), c.peut(i))
+
+
+func _dessin_achat(i: int, mot: String, prix: String, actif: bool) -> void:
+	var b := place_achat(i)
+	var s := StyleBoxFlat.new()
+	s.bg_color = Color(0.93, 0.62, 0.07) if actif else Color(1, 1, 1, 0.12)
+	s.set_corner_radius_all(12)
+	draw_style_box(s, b)
+	var k := Color.WHITE if actif else Color(1, 1, 1, 0.5)
+	_texte(mot, b.get_center() + Vector2(0, -4), 19, k)
+	_texte(prix, b.get_center() + Vector2(0, 21), 21, k)
+
+
+func _gauche(s: String, p: Vector2, t: int, c: Color, large := -1.0) -> void:
+	while large > 0.0 and t > 11 and _police.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, t).x > large:
+		t -= 1
+	draw_string(_police, p, s, HORIZONTAL_ALIGNMENT_LEFT, -1, t, c)
 
 
 static func virgule(g: float) -> String:
@@ -279,6 +370,11 @@ func _dessin_lavage() -> void:
 
 ## Résultat au-dessus de chaque piquet proche.
 func _piquets() -> void:
+	var o := pro.comptoir.porte
+	var e := joueur.pos.distance_to(o)
+	var h := Vector3(o.x, joueur.vallee.surface(o) + 2.6, o.y)
+	if e < 60.0 and not cam.is_position_behind(h):
+		_texte("Comptoir", cam.unproject_position(h), 20, Color(1, 1, 1, 1.0 - smoothstep(40.0, 60.0, e)))
 	for q: Array in batee.piquets:
 		var d := joueur.pos.distance_to(q[0])
 		if d > 60.0:

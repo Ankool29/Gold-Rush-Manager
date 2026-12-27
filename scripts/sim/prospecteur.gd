@@ -8,6 +8,8 @@ var joueur: Marcheur
 var batee: Batee
 var fouille: Fouille
 var rampe: Rampe
+var comptoir: Comptoir
+var au_comptoir := false     ## panneau de la cabane ouvert
 var seau := 0                ## pelletées dans le seau
 var seau_or := 0.0
 var cible := Vector2.ZERO    ## point du sol visé
@@ -23,6 +25,7 @@ func _init(v: Vallee, m: Marcheur, b: Batee) -> void:
 	rampe = Rampe.new(v, r.rampe)
 	rampe.poser(v.cabane + Vector2(4.6, -2.6), 0.0)
 	cible = m.pos
+	comptoir = Comptoir.new(self)
 
 
 ## Où le regard touche le sol, à portée de bras.
@@ -59,13 +62,15 @@ func actions() -> Array:
 	if rampe.portee:
 		return [["rampe", "Poser", rampe.juger(cible) != Rampe.PROFOND]]
 	var l := []
+	if comptoir.ici():
+		l.append(["cabane", "Comptoir", true])
 	if creusable(cible):
 		var direct := _pres_rampe() and rampe.place() > 0
 		l.append(["creuser", "Roche" if roche else "Creuser" if direct or seau < r.seau.pelletees else "Seau plein", not roche and (direct or seau < r.seau.pelletees)])
 		l.append(["batee", "Batée", true])
 	if _pres_rampe():
 		if seau > 0 and rampe.courant != Rampe.SEC:
-			l.append(["rampe", "Verser", rampe.place() >= seau])
+			l.append(["rampe", "Verser", rampe.place() > 0])
 		elif rampe.charge > 0.0 or rampe.file > 0.0:
 			l.append(["rampe", "Relever", rampe.file == 0.0])
 		else:
@@ -107,12 +112,16 @@ func agir(nom: String) -> void:
 			batee.laver()
 		"Poser":
 			rampe.poser(cible, 0.0)
+		"Comptoir":
+			au_comptoir = true
 		"Prendre":
 			rampe.portee = true
 		"Verser":
-			rampe.verser(seau, seau_or)
-			seau = 0
-			seau_or = 0.0
+			var n := mini(seau, rampe.place())
+			var g := seau_or * n / seau
+			rampe.verser(n, g)
+			seau -= n
+			seau_or = seau_or - g if seau > 0 else 0.0
 		"Relever":
 			batee.concentre(rampe.relever())
 
@@ -137,11 +146,12 @@ func _creuser() -> void:
 func avancer(dt: float) -> void:
 	attente = maxf(attente - dt, 0.0)
 	rampe.avancer(dt)
+	comptoir.avancer(dt)
 	joueur.poids = r.rampe.poids if rampe.portee else r.seau.poids * seau / r.seau.pelletees
 
 
 func etat() -> Dictionary:
-	return {"seau": seau, "seau_or": seau_or, "rampe": rampe.etat(), "trous": fouille.etat()}
+	return {"seau": seau, "seau_or": seau_or, "rampe": rampe.etat(), "trous": fouille.etat(), "comptoir": comptoir.etat()}
 
 
 func restaurer(d: Dictionary) -> void:
@@ -149,3 +159,5 @@ func restaurer(d: Dictionary) -> void:
 	seau_or = d.seau_or
 	rampe.restaurer(d.rampe)
 	fouille.restaurer(d.trous)
+	if d.has("comptoir"):
+		comptoir.restaurer(d.comptoir)
